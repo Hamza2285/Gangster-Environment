@@ -233,14 +233,48 @@ public class PhoneUI : MonoBehaviour
     // ---------- Calls ----------
 
     /// <summary>The contact rings: a small badge (their picture, a phone icon) until answered (Enter or a tap); then the
-    /// lines play as subtitles on the call screen ("NAME:  text"), the call ends and <paramref name="done"/> runs.</summary>
-    public void IncomingCall(Contact from, string[] lines, Action done)
+    /// lines play as subtitles on the call screen ("NAME:  text"), the call ends and <paramref name="done"/> runs.
+    /// <paramref name="voices"/> (optional, same order as the lines): each line's subtitle stays up exactly as long as its
+    /// recording plays, clean, with every other sound in the scene ducked under it (VoiceDucker).</summary>
+    public void IncomingCall(Contact from, string[] lines, Action done, AudioClip[] voices = null)
     {
         if (callRoutine != null) StopCoroutine(callRoutine);
-        callRoutine = StartCoroutine(IncomingRoutine(from, lines, done));
+        callRoutine = StartCoroutine(IncomingRoutine(from, lines, done, voices));
     }
 
-    IEnumerator IncomingRoutine(Contact from, string[] lines, Action done)
+    AudioSource callerVoice, ownVoice;
+
+    // Two clean voice sources (the caller and the player), registered with the ducker so the game drops under them.
+    void EnsureVoices()
+    {
+        if (callerVoice != null) return;
+        callerVoice = NewVoice("Caller Voice");
+        ownVoice = NewVoice("Own Voice");
+        VoiceDucker.Speak(callerVoice);
+        VoiceDucker.Speak(ownVoice);
+    }
+
+    AudioSource NewVoice(string name)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(transform, false);
+        var source = go.AddComponent<AudioSource>();
+        source.playOnAwake = false;
+        source.spatialBlend = 0f;
+        source.loop = false;
+        source.volume = 1f;
+        source.priority = 0;
+        source.ignoreListenerPause = true;
+        return source;
+    }
+
+    void StopVoices()
+    {
+        if (callerVoice != null) callerVoice.Stop();
+        if (ownVoice != null) ownVoice.Stop();
+    }
+
+    IEnumerator IncomingRoutine(Contact from, string[] lines, Action done, AudioClip[] voices)
     {
         caller = from;
         ringing = true;
@@ -275,18 +309,35 @@ public class PhoneUI : MonoBehaviour
         Open(true);
         ShowCall(from, "00:00", false);
         float started = Time.unscaledTime;
-        foreach (string line in lines)
+        EnsureVoices();
+        yield return new WaitForSecondsRealtime(0.35f);   // the line connects
+        for (int i = 0; i < lines.Length; i++)
         {
             if (hangUp) break;
+            string line = lines[i];
             ShowLine(line);
-            float seconds = Mathf.Clamp(1.4f + line.Length * 0.055f, 2.4f, 5.5f);
+            AudioClip voice = voices != null && i < voices.Length ? voices[i] : null;
+            float seconds;
+            if (voice != null)
+            {
+                // The subtitle is up while the line is spoken, then a short beat before the reply.
+                bool fromCaller = caller != null && line.StartsWith(caller.name.ToUpperInvariant());
+                AudioSource source = fromCaller ? callerVoice : ownVoice;
+                StopVoices();
+                source.clip = voice;
+                source.Play();
+                seconds = voice.length + 0.3f;
+            }
+            else seconds = Mathf.Clamp(1.4f + line.Length * 0.055f, 2.4f, 5.5f);
             for (float t = 0f; t < seconds && !hangUp; t += Time.unscaledDeltaTime)
             {
                 callStatus.text = CallTime(Time.unscaledTime - started);
                 if (GameInput.EnterDown && t > 0.4f) break;     // Enter skips ahead
+                if (voice != null && t > voice.length + 0.15f && subtitle.text.Length > 0) ShowLine("");   // spoken: off
                 yield return null;
             }
         }
+        StopVoices();
         ShowLine("");
         callStatus.text = "Call ended";
         endCallButton.interactable = false;

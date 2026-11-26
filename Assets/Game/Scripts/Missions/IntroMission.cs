@@ -50,6 +50,15 @@ public class IntroMission : MonoBehaviour
     [Tooltip("The first drive teaches the controls one at a time (accelerator, steering, brake, then all of them).")]
     public bool driveTutorial = true;
 
+    [Header("Voices")]
+    [Tooltip("Recorded lines of the chase, in the order of the subtitles: cutscene (Mia, Jason, Mia), then Mia's split-up " +
+             "line during the chase. Each cutscene shot with a line lasts at least as long as its recording.")]
+    public AudioClip[] chaseVoices = new AudioClip[0];
+
+    [Header("Mia's call")]
+    [Tooltip("Recorded lines of the call, in the order of the call's lines (Mia, Jason, Mia, ...). Empty: subtitles only.")]
+    public AudioClip[] callVoices = new AudioClip[0];
+
     [Header("Mia")]
     [Tooltip("Seated driver pose (the vehicle exit clip, held on its first frame: the same pose Jason drives in).")]
     public AnimationClip driveClip;
@@ -403,7 +412,7 @@ public class IntroMission : MonoBehaviour
         // Mia calls.
         bool callOver = false;
         var phone = PhoneUI.Ensure();
-        phone.IncomingCall(phone.Mia, CallLines, () => callOver = true);
+        phone.IncomingCall(phone.Mia, CallLines, () => callOver = true, callVoices);
         while (!callOver) yield return null;
         Cleanup();
     }
@@ -814,8 +823,42 @@ public class IntroMission : MonoBehaviour
         if (subtitle == null) yield break;
         string text = Subtitles[line];
         subtitle.text = text;
-        yield return new WaitForSeconds(seconds);
+        AudioClip clip = PlayVoice(line);
+        if (clip != null) seconds = clip.length + 0.4f;   // on screen while it is said
+        yield return new WaitForSecondsRealtime(seconds);  // real time, like the voice (slow motion must not stretch it)
         if (subtitle != null && subtitle.text == text) subtitle.text = "";
+    }
+
+    // ---------- Voices ----------
+
+    AudioSource voice;
+
+    AudioClip ChaseVoice(int line) => line >= 0 && chaseVoices != null && line < chaseVoices.Length ? chaseVoices[line] : null;
+
+    // A line's recording (2D, clean, everything else ducked under it), cutting off whatever line was still playing.
+    AudioClip PlayVoice(int line)
+    {
+        AudioClip clip = ChaseVoice(line);
+        if (clip == null) return null;
+        if (voice == null)
+        {
+            voice = gameObject.AddComponent<AudioSource>();
+            voice.playOnAwake = false;
+            voice.spatialBlend = 0f;
+            voice.priority = 0;
+            voice.volume = 1f;
+            voice.ignoreListenerPause = true;
+        }
+        voice.Stop();
+        voice.clip = clip;
+        VoiceDucker.Speak(voice);    // engines, sirens and the radio drop under the line
+        voice.Play();
+        return clip;
+    }
+
+    void StopVoice()
+    {
+        if (voice != null) voice.Stop();
     }
 
     // ---------- Driving ----------
@@ -1347,10 +1390,11 @@ public class IntroMission : MonoBehaviour
 
         // 7. Long lens, low and far ahead: the two cars side by side, the cruisers stacked up behind. "I'll pull them off you!"
         Vector3 headOn = Vector3.zero;
-        shots.Add(new Shot { seconds = 1.8f, fovFrom = 26f, fovTo = 19f, shake = 0.12f, subtitle = two ? 2 : 1,
+        Shot headOnShot = null;
+        shots.Add(headOnShot = new Shot { seconds = 1.8f, fovFrom = 26f, fovTo = 19f, shake = 0.12f, subtitle = two ? 2 : 1,
             onStart = () =>
             {
-                float ahead = cutsceneSpeed * 1.8f + 10f;     // they end the shot about 10 m off the lens
+                float ahead = cutsceneSpeed * headOnShot.seconds + 10f;     // they end the shot about 10 m off the lens
                 Vector3 heading = road.Heading(heroDistance + ahead);
                 Vector3 across = two ? Across : Vector3.Cross(Vector3.up, heading);
                 headOn = Sample(heroDistance + ahead) + across * (two ? Spread * 0.5f : 0f) + Vector3.up * 1.3f;
@@ -1372,8 +1416,12 @@ public class IntroMission : MonoBehaviour
         foreach (var shot in shots)
         {
             if (skip) break;
+            // A shot with a line runs at least until the line has been said (and a beat after).
+            AudioClip line = ChaseVoice(shot.subtitle);
+            if (line != null) shot.seconds = Mathf.Max(shot.seconds, line.length + 0.15f);
             shot.onStart?.Invoke();
             subtitle.text = shot.subtitle >= 0 && shot.subtitle < Subtitles.Length ? Subtitles[shot.subtitle] : "";
+            if (line != null) PlayVoice(shot.subtitle);
             for (float t = 0f; t < shot.seconds && !skip; t += Time.unscaledDeltaTime)
             {
                 HideGameView();   // the car's touch pedals and dashboard switch on a moment after he is seated
@@ -1395,6 +1443,7 @@ public class IntroMission : MonoBehaviour
                 yield return null;
             }
         }
+        if (skip) StopVoice();          // SKIP cuts the line short too
         if (shots.Count > 0 && !skip)   // where the last shot has got to, so the hand-over to the car does not jump
         {
             Vector3 end = shots[shots.Count - 1].position(1f);
@@ -1522,6 +1571,7 @@ public class IntroMission : MonoBehaviour
     void TearDown()
     {
         phase = Phase.None;
+        StopVoice();
         if (tutorial != null) Destroy(tutorial);
         tutorial = null;
         if (miaGraph.IsValid()) miaGraph.Destroy();
@@ -1563,6 +1613,7 @@ public class IntroMission : MonoBehaviour
         GamePlayer.MenuOpen = false;
         CharacterSwitcher.BlockedReason = null;
         RemoveCabinLights();
+        if (bannerRoutine != null) { StopCoroutine(bannerRoutine); bannerRoutine = null; }
         if (hud != null) Destroy(hud.gameObject);
     }
 
@@ -1597,15 +1648,16 @@ public class IntroMission : MonoBehaviour
     {
         banner.gameObject.SetActive(true);
         bannerSub.gameObject.SetActive(true);
-        for (float t = 0f; t < seconds; t += Time.deltaTime)
+        for (float t = 0f; t < seconds; t += Time.unscaledDeltaTime)
         {
+            if (banner == null || bannerSub == null) yield break;   // the HUD went with a restart
             float a = Mathf.Clamp01(t / 0.3f) * Mathf.Clamp01((seconds - t) / 0.5f);
             banner.color = new Color(1f, 0.82f, 0.25f, a);
             bannerSub.color = new Color(0.45f, 1f, 0.55f, a);
             yield return null;
         }
-        banner.gameObject.SetActive(false);
-        bannerSub.gameObject.SetActive(false);
+        if (banner != null) banner.gameObject.SetActive(false);
+        if (bannerSub != null) bannerSub.gameObject.SetActive(false);
     }
 
     void BuildHud()
