@@ -236,10 +236,11 @@ public class PhoneUI : MonoBehaviour
     /// lines play as subtitles on the call screen ("NAME:  text"), the call ends and <paramref name="done"/> runs.
     /// <paramref name="voices"/> (optional, same order as the lines): each line's subtitle stays up exactly as long as its
     /// recording plays, clean, with every other sound in the scene ducked under it (VoiceDucker).</summary>
-    public void IncomingCall(Contact from, string[] lines, Action done, AudioClip[] voices = null)
+    /// <paramref name="ringSeconds"/> above 0: not answered by then, it stops ringing and <paramref name="missed"/> runs instead.
+    public void IncomingCall(Contact from, string[] lines, Action done, AudioClip[] voices = null, float ringSeconds = 0f, Action missed = null)
     {
         if (callRoutine != null) StopCoroutine(callRoutine);
-        callRoutine = StartCoroutine(IncomingRoutine(from, lines, done, voices));
+        callRoutine = StartCoroutine(IncomingRoutine(from, lines, done, voices, ringSeconds, missed));
     }
 
     AudioSource callerVoice, ownVoice;
@@ -274,7 +275,7 @@ public class PhoneUI : MonoBehaviour
         if (ownVoice != null) ownVoice.Stop();
     }
 
-    IEnumerator IncomingRoutine(Contact from, string[] lines, Action done, AudioClip[] voices)
+    IEnumerator IncomingRoutine(Contact from, string[] lines, Action done, AudioClip[] voices, float ringSeconds, Action missed)
     {
         caller = from;
         ringing = true;
@@ -290,8 +291,20 @@ public class PhoneUI : MonoBehaviour
 #if UNITY_ANDROID || UNITY_IOS
         float buzz = 0f;
 #endif
+        float rang = 0f;
         while (!answer)
         {
+            rang += Time.unscaledDeltaTime;
+            if (ringSeconds > 0f && rang >= ringSeconds)
+            {
+                // Missed call.
+                ringing = false;
+                incoming.gameObject.SetActive(false);
+                audioSource.Stop();
+                callRoutine = null;
+                missed?.Invoke();
+                yield break;
+            }
             // Rings on through a cutscene or a menu, but it is answered only once the game is back.
 #if UNITY_ANDROID || UNITY_IOS
             buzz -= Time.unscaledDeltaTime;

@@ -320,6 +320,7 @@ public class IntroMission : MonoBehaviour
         if (driver == null || driver.State != VehicleInteractionState.OnFoot) { RestoreGameView(); if (blink != null) yield return blink.Open(0.4f); yield break; }
 
         BuildHud();
+        MuteRadio(true);   // the car radio switches itself on as Jason is seated: silent until the player has the wheel
         if (!SetUpChase(chaseStart)) { TearDown(); if (blink != null) yield return blink.Open(0.4f); yield break; }
         CharacterSwitcher.BlockedReason = "Mia needs you";
 
@@ -367,6 +368,7 @@ public class IntroMission : MonoBehaviour
         skipButton.SetActive(false);
         RestoreGameView();
         GamePlayer.MenuOpen = false;
+        MuteRadio(false);  // the radio comes in (mid-song: it kept playing silently, like a live station)
         if (teach && carRcc != null) tutorial = DriveTutorial.Begin(gameObject, carRcc, AutoSteerInput, hud, font);
         else ReleaseCopsBehindJason();
         if (carRcc != null && tutorial == null) carRcc.externalController = false;
@@ -692,10 +694,24 @@ public class IntroMission : MonoBehaviour
             miaRcc.externalController = true;
             miaSteer = Mathf.Lerp(miaSteer, Mathf.Clamp(steer / Mathf.Max(5f, miaRcc.steerAngle), -1f, 1f), 1f - Mathf.Exp(-10f * dt));
             miaRcc.steerInput = miaSteer;
-            miaRcc.throttleInput = Mathf.Clamp01(0.35f + (target - miaSpeed) * 0.25f);
+            miaRcc.throttleInput = Mathf.Clamp01(0.3f + (target - miaSpeed) * 0.2f);
+            CruiseGear(miaRcc, miaSpeed);
             miaRcc.brakeInput = 0f;
             miaRcc.handbrakeInput = 0f;
         }
+    }
+
+    // A car pushed along by the script never reaches RCC's own upshift speed, so it would sit in 2nd at the rev limiter (a
+    // screaming engine all through the cutscene). It gets the gear a driver would cruise in at that speed: the first gear
+    // whose top speed is well above it (revs in the middle of the range).
+    static void CruiseGear(RCC_CarControllerV3 rcc, float metresPerSecond)
+    {
+        if (rcc == null || rcc.gears == null || rcc.gears.Length == 0) return;
+        float kmh = Mathf.Abs(metresPerSecond) * 3.6f;
+        int gear = rcc.gears.Length - 1;
+        for (int i = 0; i < rcc.gears.Length; i++)
+            if (rcc.gears[i].maxSpeed >= kmh * 1.7f) { gear = i; break; }
+        if (rcc.currentGear != gear) rcc.currentGear = gear;
     }
 
     // Slower into a bend: the sharpest turn of the road over the next stretch sets the speed.
@@ -829,6 +845,26 @@ public class IntroMission : MonoBehaviour
         if (subtitle != null && subtitle.text == text) subtitle.text = "";
     }
 
+    // ---------- Radio ----------
+
+    // Mutes the car radio's own sources (music and tuning static). Mute, not volume: the radio fades its volume itself, and
+    // keeps running underneath, so it is back on air the moment it is unmuted.
+    readonly List<AudioSource> mutedRadio = new List<AudioSource>();
+
+    void MuteRadio(bool mute)
+    {
+        if (!mute)
+        {
+            foreach (var source in mutedRadio) if (source != null) source.mute = false;
+            mutedRadio.Clear();
+            return;
+        }
+        var radio = FindFirstObjectByType<OpenworldCrime.Audio.RadioManager>(FindObjectsInactive.Include);
+        if (radio == null) return;
+        foreach (var source in radio.GetComponentsInChildren<AudioSource>(true))
+            if (!source.mute) { source.mute = true; mutedRadio.Add(source); }
+    }
+
     // ---------- Voices ----------
 
     AudioSource voice;
@@ -879,10 +915,11 @@ public class IntroMission : MonoBehaviour
             float steer = Drive(carBody, road, heroDistance, 0f, cutsceneSpeed);
             if (carRcc != null)
             {
-                // The game drives: his wheel and the front wheels turn with the road, the engine pulls.
+                // The game drives: his wheel and the front wheels turn with the road, the engine pulls in a cruising gear.
                 carRcc.externalController = true;
                 carRcc.steerInput = Mathf.Clamp(steer / Mathf.Max(5f, carRcc.steerAngle), -1f, 1f);
-                carRcc.throttleInput = 0.6f;
+                carRcc.throttleInput = 0.4f;
+                CruiseGear(carRcc, cutsceneSpeed);
                 carRcc.brakeInput = 0f;
                 carRcc.handbrakeInput = 0f;
             }
@@ -1608,6 +1645,7 @@ public class IntroMission : MonoBehaviour
 
     void Cleanup()
     {
+        MuteRadio(false);
         if (miaGraph.IsValid()) miaGraph.Destroy();
         RestoreGameView();
         GamePlayer.MenuOpen = false;
@@ -1619,6 +1657,7 @@ public class IntroMission : MonoBehaviour
 
     void OnDestroy()
     {
+        MuteRadio(false);
         if (miaGraph.IsValid()) miaGraph.Destroy();
         if (phase != Phase.None && phase != Phase.Done) CharacterSwitcher.BlockedReason = null;
     }

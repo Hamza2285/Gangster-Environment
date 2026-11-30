@@ -2,21 +2,20 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Dialogue over everything: while a registered voice source is speaking, every other sound in the scene (engines, sirens,
-// tyres, the car radio, traffic, footsteps, music) moves into the background - turned down to Duck Level and muffled (a
-// low-pass on the listener, so the engine keeps its rumble but the sirens' and tyres' highs stop fighting the words) - and
-// comes back once nobody speaks. The voices skip the listener's filter, so they stay clean.
+// tyres, the car radio, traffic, footsteps, music) is turned down to Duck Level - steadily: it stays down through the short
+// gaps between lines (no pumping up and down between them) and comes back gently afterwards.
 // Works on any AudioSource without an audio mixer: each one's own volume is remembered and scaled. A script that sets its
-// source's volume every frame (RCC engine sounds) is followed: its new value becomes the one that is scaled.
+// source's volume every frame or physics step (RCC engine sounds, in FixedUpdate) is followed - this runs after it in both,
+// so the engine never flickers back to full volume between our writes.
 // Voices register with Speak(source) (the source is kept as a voice for good) and are never ducked themselves.
 [DisallowMultipleComponent]
 [DefaultExecutionOrder(32000)]   // after every other script has set its sounds' volumes for the frame (RCC engines do it late)
 public class VoiceDucker : MonoBehaviour
 {
-    const float DuckLevel = 0.4f;      // other sounds at 40 % (about -8 dB) under a line: still there, behind the words
-    const float MuffleCutoff = 1500f;  // Hz: the background's top end under a line (engine rumble stays, screech goes)
-    const float OpenCutoff = 22000f;
-    const float FadeDown = 0.15f;      // seconds to get out of the way of a line
-    const float FadeUp = 0.6f;         // seconds to come back after it
+    const float DuckLevel = 0.45f;     // other sounds at 45 % (about -7 dB) under a line: still there, behind the words
+    const float FadeDown = 0.25f;      // seconds to get out of the way of a line
+    const float Hold = 1.2f;           // stays down this long after a line, so the gap to the next one does not pump
+    const float FadeUp = 1.2f;         // seconds to come back after that
     const float Rescan = 0.5f;         // how often new sound sources are picked up while ducking
 
     static VoiceDucker instance;
@@ -25,9 +24,7 @@ public class VoiceDucker : MonoBehaviour
     class Ducked { public float baseVolume, lastSet; }
     readonly Dictionary<AudioSource, Ducked> ducked = new Dictionary<AudioSource, Ducked>();
     readonly List<AudioSource> scratch = new List<AudioSource>();
-    float level = 1f, nextScan;
-    AudioListener listener;
-    AudioLowPassFilter muffle;
+    float level = 1f, nextScan, lastSpoke = -100f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() => instance = null;
@@ -55,11 +52,18 @@ public class VoiceDucker : MonoBehaviour
         return false;
     }
 
+    // Re-applied right after the physics step too: RCC writes its engine volumes in FixedUpdate.
+    void FixedUpdate()
+    {
+        if (ducked.Count > 0 && level < 0.999f) Apply();
+    }
+
     void LateUpdate()
     {
-        bool speaking = Speaking();
-        float target = speaking ? DuckLevel : 1f;
-        float rate = (1f - DuckLevel) / (speaking ? FadeDown : FadeUp);
+        if (Speaking()) lastSpoke = Time.unscaledTime;
+        bool down = Time.unscaledTime - lastSpoke < Hold;
+        float target = down ? DuckLevel : 1f;
+        float rate = (1f - DuckLevel) / (down ? FadeDown : FadeUp);
         level = Mathf.MoveTowards(level, target, rate * Time.unscaledDeltaTime);
 
         if (level < 0.999f && Time.unscaledTime >= nextScan)
@@ -70,6 +74,11 @@ public class VoiceDucker : MonoBehaviour
                     ducked[source] = new Ducked { baseVolume = source.volume, lastSet = -1f };
         }
 
+        Apply();
+    }
+
+    void Apply()
+    {
         scratch.Clear();
         foreach (var pair in ducked)
         {
@@ -88,42 +97,12 @@ public class VoiceDucker : MonoBehaviour
             source.volume = d.lastSet;
         }
         foreach (var source in scratch) ducked.Remove(source);
-        Muffle();
-    }
-
-    // The low-pass sits on whichever listener is hearing the game (the camera changes in cutscenes); off when not needed.
-    void Muffle()
-    {
-        float amount = Mathf.InverseLerp(1f, DuckLevel, level);   // 0 normal .. 1 fully under a line
-        if (amount <= 0.001f)
-        {
-            if (muffle != null && muffle.enabled) muffle.enabled = false;
-            return;
-        }
-        if (listener == null || !listener.isActiveAndEnabled)
-        {
-            listener = null;
-            foreach (var l in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
-                if (l.isActiveAndEnabled) { listener = l; break; }
-            if (listener == null) return;
-            if (muffle != null && muffle.gameObject != listener.gameObject) { Destroy(muffle); muffle = null; }
-        }
-        if (muffle == null)
-        {
-            muffle = listener.GetComponent<AudioLowPassFilter>();
-            if (muffle == null) muffle = listener.gameObject.AddComponent<AudioLowPassFilter>();
-            muffle.lowpassResonanceQ = 1f;
-        }
-        muffle.enabled = true;
-        // Exponential sweep: sounds even, not a sudden drop.
-        muffle.cutoffFrequency = Mathf.Exp(Mathf.Lerp(Mathf.Log(OpenCutoff), Mathf.Log(MuffleCutoff), amount));
     }
 
     void OnDestroy()
     {
         foreach (var pair in ducked) if (pair.Key != null) pair.Key.volume = pair.Value.baseVolume;
         ducked.Clear();
-        if (muffle != null) Destroy(muffle);
         if (instance == this) instance = null;
     }
 }
