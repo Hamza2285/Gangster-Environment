@@ -55,6 +55,9 @@ namespace OpenworldCrime.Player
         private const int DoorCueNone = 0;
         private const int DoorCueOpened = 1;
         private const int DoorCueClosed = 2;
+        // Passenger-side climb: shares of the climb over which the body turns to face forward and blends into the seated pose.
+        private const float PassengerClimbTurnShare = 0.5f;
+        private const float PassengerClimbPoseShare = 0.85f;
 
         [Header("Player References")]
         [SerializeField] private PlayerManager playerManager;
@@ -242,6 +245,29 @@ namespace OpenworldCrime.Player
         [Tooltip("Getting out: seconds the camera takes to swing round to the boarding view before the door opens.")]
         [SerializeField, Min(0f)] private float boardingViewSettleSeconds = 0.6f;
 
+        [Header("Passenger Side Entry (cars, IVehiclePassengerSide)")]
+        [Tooltip("Cars can also be entered from the passenger side when that door is nearer: the character opens the passenger door, " +
+                 "climbs into the passenger seat (the mirror of the driver seat), slides across to the wheel and the passenger door " +
+                 "shuts. A driver at the wheel scrambles out of his own door first.")]
+        [SerializeField] private bool passengerSideEntry = true;
+        [Tooltip("Max seconds to wait (seated on the passenger side) for a driver at the wheel to get out of his door before the slide over.")]
+        [SerializeField, Min(0f)] private float passengerDriverFleeSeconds = 1.2f;
+        [Tooltip("Seconds the open passenger door is seen before the character climbs in.")]
+        [SerializeField, Min(0f)] private float passengerDoorHoldSeconds = 0.15f;
+        [Tooltip("Seconds of the climb from the passenger door into the passenger seat (turning to sit, ducking under the roof line, " +
+                 "blending into the seated pose).")]
+        [SerializeField, Min(0.1f)] private float passengerClimbSeconds = 0.75f;
+        [Tooltip("Share of the climb spent turning and starting to sit beside the door before the body moves in.")]
+        [SerializeField, Range(0f, 0.5f)] private float passengerClimbDuckShare = 0.12f;
+        [Tooltip("Seconds seated on the passenger side before sliding over.")]
+        [SerializeField, Min(0f)] private float passengerSeatPauseSeconds = 0.15f;
+        [Tooltip("Seconds of the slide across from the passenger seat to the driver seat.")]
+        [SerializeField, Range(0.3f, 1.5f)] private float passengerSlideSeconds = 0.8f;
+        [Tooltip("Metres the hips lift mid-slide (over the centre console).")]
+        [SerializeField, Min(0f)] private float passengerSlideLift = 0.07f;
+        [Tooltip("Degrees the body leans toward the driver seat mid-slide.")]
+        [SerializeField, Range(0f, 20f)] private float passengerSlideLean = 7f;
+
         [Header("Jumping Out In The Air (helicopter, IVehicleExitRule.AllowsAirJump)")]
         [Tooltip("Free fall after jumping out: stable skydiving pose with a parachute bag, screaming ragdoll without.")]
         [SerializeField] private PlayerFreeFall freeFall;
@@ -423,6 +449,8 @@ namespace OpenworldCrime.Player
         public IVehicleController CurrentVehicle { get; private set; }
         public IVehicleInteractionTarget FocusedVehicle { get; private set; }
         public bool IsInVehicle => State == VehicleInteractionState.InVehicle;
+        /// <summary>True while getting into a car through its passenger door (until seated at the wheel).</summary>
+        public bool IsEnteringFromPassengerSide => enteringFromPassengerSide;
         public bool IsBusy => State == VehicleInteractionState.Approaching || State == VehicleInteractionState.Carjacking
                               || State == VehicleInteractionState.Entering || State == VehicleInteractionState.Exiting
                               || State == VehicleInteractionState.Bailing;
@@ -454,6 +482,7 @@ namespace OpenworldCrime.Player
         private bool savedLockInStrafe;
         private bool approachLocomotionApplied;
         private bool weaponStowed;
+        private bool enteringFromPassengerSide;
 
         private void Awake()
         {
@@ -551,6 +580,7 @@ namespace OpenworldCrime.Player
             if (State != VehicleInteractionState.OnFoot || target == null || (target as UnityEngine.Object) == null || !target.CanEnter || !CanActOnFoot()) return false;
             if (target.GetEnterPoint() == null) return false;
 
+            enteringFromPassengerSide = ShouldUsePassengerSide(target);
             target.ReserveForEntry();
             reservedTarget = target;
             originalParent = transform.parent;
@@ -581,8 +611,26 @@ namespace OpenworldCrime.Player
 
         private Transform GetApproachGoal(IVehicleInteractionTarget target)
         {
+            if (enteringFromPassengerSide && target is IVehiclePassengerSide side)
+            {
+                Transform passengerPoint = side.GetPassengerEnterPoint();
+                if (passengerPoint != null) return passengerPoint;
+            }
             Transform stealPoint = target.GetStealPoint();
             return stealPoint != null ? stealPoint : GetEnterPointFor(target);
+        }
+
+        // Cars: the passenger door when it is nearer than the driver door (or the spot a seated driver is pulled out from).
+        private bool ShouldUsePassengerSide(IVehicleInteractionTarget target)
+        {
+            if (!passengerSideEntry || !(target is IVehiclePassengerSide side)) return false;
+            if (target is IVehicleController drivable && drivable.UsesQuickMount) return false;
+            Transform passengerPoint = side.GetPassengerEnterPoint();
+            if (passengerPoint == null) return false;
+            Transform driverGoal = target.GetStealPoint();
+            if (driverGoal == null) driverGoal = target.GetEnterPoint();
+            Vector3 position = transform.position;
+            return Flat(passengerPoint.position - position).sqrMagnitude < Flat(driverGoal.position - position).sqrMagnitude;
         }
 
         // Bikes can be got on from either side: the side the character stands on.
@@ -781,6 +829,14 @@ namespace OpenworldCrime.Player
             CurrentVehicle = vehicle;
             vehicle.SetOccupied(true);
 
+            if (enteringFromPassengerSide && !vehicle.UsesQuickMount && vehicle is IVehiclePassengerSide passengerSide
+                && passengerSide.GetPassengerEnterPoint() != null)
+            {
+                StartPassengerEnter(vehicle, passengerSide);
+                return;
+            }
+            enteringFromPassengerSide = false;
+
             TrafficVehicleDriver driver = vehicle.GetNpcDriver();
             if (driver != null && driver.HasLivingDriver && driver.CarjackStandPoint != null)
             {
@@ -800,6 +856,7 @@ namespace OpenworldCrime.Player
 
             IVehicleInteractionTarget target = reservedTarget;
             reservedTarget = null;
+            enteringFromPassengerSide = false;
             RestoreLocomotion();
             UnlockPlayer();
             RestoreWeapon();
@@ -964,6 +1021,7 @@ namespace OpenworldCrime.Player
             }
             if (vehicleIK != null) vehicleIK.SetHandTarget(carjackGrabHand, null);
             animator.speed = 1f;
+            enteringFromPassengerSide = false;
             controller.lockMovement = false;
             controller.lockRotation = false;
             UnlockPlayer();
@@ -971,6 +1029,151 @@ namespace OpenworldCrime.Player
             CurrentVehicle = null;
             SetState(VehicleInteractionState.OnFoot);
             return true;
+        }
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // Passenger side (cars): line up at the passenger door -> pull it open (the carjack door-open clip; a driver at the wheel
+        // scrambles out of his own door meanwhile) -> climb into the passenger seat (the mirror of the driver seat, seated pose)
+        // -> once the driver is clear, slide across to the wheel -> the vehicle camera blends in from the get-in view while the
+        // passenger door swings shut. No fade. Exit is unchanged (driver side).
+        // ---------------------------------------------------------------------------------------------------------------
+
+        private void StartPassengerEnter(IVehicleController vehicle, IVehiclePassengerSide side)
+        {
+            SetState(VehicleInteractionState.Entering);
+            OnVehicleEnterStarted?.Invoke(vehicle);
+            LockPlayer();
+            StowWeapon();
+            controller.input = Vector3.zero;
+            SetVehicleCollisionIgnored(vehicle, true);
+            StartCoroutine(PassengerEnterRoutine(vehicle, side));
+        }
+
+        private IEnumerator PassengerEnterRoutine(IVehicleController vehicle, IVehiclePassengerSide side)
+        {
+            Transform point = side.GetPassengerEnterPoint();
+            VehicleDoor door = side.GetPassengerDoor();
+            TrafficVehicleDriver driver = vehicle.GetNpcDriver();
+            bool driverFlees = driver != null && driver.HasLivingDriver;
+
+            // 1. Short slide/turn onto the passenger enter point, facing the door.
+            yield return AlignRoutine(GetGroundedPosition(point.position), FlatRotation(point.forward));
+            if (IsCarjackAborted(vehicle)) yield break;
+
+            // 2. Pull the door open; a driver at the wheel throws his own (driver) door open and bails out of it.
+            VehicleDoor driverDoor = driverFlees ? GetUsableDriverDoor(vehicle) : null;
+            if (driverFlees)
+            {
+                if (driverDoor != null) driverDoor.Open(carjackDoorOpenDuration);
+                // The driver is spawned through the pedestrian system here; a failure there must not leave the player stuck
+                // half-way into the car (the slide over just does not wait for him then).
+                try { driver.Eject(); }
+                catch (Exception e)
+                {
+                    Debug.LogException(e, this);
+                    driverFlees = false;
+                }
+            }
+            animator.CrossFadeInFixedTime(carjackOpenDoorHash, carjackCrossFade, BaseLayer, 0f);
+            yield return WaitForState(carjackOpenDoorHash);
+            animator.speed = carjackOpenDoorSpeed;
+            bool doorCued = door == null;
+            float elapsed = 0f;
+            Vector3 standPosition = transform.position;
+            while (stateWaitSucceeded && GetNormalizedTime(carjackOpenDoorHash) < carjackOpenDoorEndTime && elapsed < 3f)
+            {
+                if (!doorCued && GetNormalizedTime(carjackOpenDoorHash) >= carjackDoorOpenTime) doorCued = door.Open(carjackDoorOpenDuration);
+                if (IsCarjackAborted(vehicle)) yield break;
+                HoldPosition(standPosition);
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+            animator.speed = 1f;
+            if (!doorCued && door != null) door.Open(carjackDoorOpenDuration);
+
+            // 3. Let the door finish its swing.
+            for (elapsed = 0f; elapsed < passengerDoorHoldSeconds || (door != null && door.IsMoving && elapsed < DoorTimeout); elapsed += Time.deltaTime)
+            {
+                if (IsCarjackAborted(vehicle)) yield break;
+                HoldPosition(standPosition);
+                yield return null;
+            }
+            if (IsCarjackAborted(vehicle)) yield break;
+
+            // 4. Climb into the passenger seat (the mirror of the driver seat): turn to sit and move in through the door while
+            //    blending into the seated pose. The camera swings to its passenger-side get-in view.
+            Transform seat = vehicle.GetDriverSeat();
+            Vector3 passengerSeat = seat.InverseTransformPoint(VehiclePassengerSide.MirrorPoint(vehicle.transform, seat.position));
+            controller.DisableGravityAndCollision();
+            transform.SetParent(seat, true);
+            OnVehicleClimbStarted?.Invoke(vehicle);
+            // The pose sits down over most of the climb while the body moves in, so he is never seen sitting in mid-air
+            // beside the car, and the head is already low when it passes the roof line.
+            animator.CrossFadeInFixedTime(seatedStateHash, passengerClimbSeconds * PassengerClimbPoseShare, BaseLayer, 0f);
+            if (vehicleIK != null) vehicleIK.SetSeatedLean(1f, passengerClimbSeconds, false);
+            Vector3 fromLocal = transform.localPosition;
+            Quaternion fromRotation = transform.localRotation;
+            for (float t = 0f; t < passengerClimbSeconds; t += Time.deltaTime)
+            {
+                if (IsPassengerClimbAborted(vehicle)) yield break;
+                float k = t / passengerClimbSeconds;
+                float turn = Mathf.SmoothStep(0f, 1f, k / PassengerClimbTurnShare);
+                float down = Mathf.SmoothStep(0f, 1f, k / PassengerClimbPoseShare);
+                float inward = Mathf.SmoothStep(0f, 1f, (k - passengerClimbDuckShare) / Mathf.Max(0.01f, 1f - passengerClimbDuckShare));
+                transform.localPosition = new Vector3(Mathf.Lerp(fromLocal.x, passengerSeat.x, inward),
+                    Mathf.Lerp(fromLocal.y, passengerSeat.y, down), Mathf.Lerp(fromLocal.z, passengerSeat.z, inward));
+                transform.localRotation = Quaternion.Slerp(fromRotation, Quaternion.identity, turn);
+                yield return null;
+            }
+            transform.localPosition = passengerSeat;
+            transform.localRotation = Quaternion.identity;
+
+            // 5. Seated on the passenger side: a driver at the wheel gets clear of his door first.
+            for (elapsed = 0f; ; elapsed += Time.deltaTime)
+            {
+                if (IsPassengerClimbAborted(vehicle)) yield break;
+                bool driverClear = !driverFlees || driver == null || driver.IsPulledOut || !driver.IsEjecting || elapsed >= passengerDriverFleeSeconds;
+                if (elapsed >= passengerSeatPauseSeconds && driverClear) break;
+                yield return null;
+            }
+
+            // 6. Slide across to the wheel in the seated pose: the hips lift a little over the console and the body leans
+            //    toward the driver seat on the way.
+            float leanSign = passengerSeat.x > 0f ? 1f : -1f;
+            for (float t = 0f; t < passengerSlideSeconds; t += Time.deltaTime)
+            {
+                if (IsPassengerClimbAborted(vehicle)) yield break;
+                float k = t / passengerSlideSeconds;
+                float arc = Mathf.Sin(k * Mathf.PI);
+                transform.localPosition = Vector3.Lerp(passengerSeat, Vector3.zero, Mathf.SmoothStep(0f, 1f, k)) + Vector3.up * (passengerSlideLift * arc);
+                transform.localRotation = Quaternion.AngleAxis(leanSign * passengerSlideLean * arc, Vector3.forward);
+                yield return null;
+            }
+
+            // 7. At the wheel: the vehicle takes control (its camera blends in from the get-in view) and the doors shut.
+            enteringFromPassengerSide = false;
+            FinishSeating(vehicle);
+            if (door != null) StartCoroutine(CloseDoorWhenStill(door));
+            if (driverDoor != null) StartCoroutine(CloseDoorWhenStill(driverDoor));
+        }
+
+        // Died while climbing in / sliding over (the character is parented to the seat): back out beside the car first.
+        private bool IsPassengerClimbAborted(IVehicleController vehicle)
+        {
+            bool vehicleGone = (vehicle as UnityEngine.Object) == null;
+            if (!vehicleGone && playerManager.CurrentState != PlayerState.Dead) return false;
+            transform.SetParent(originalParent, true);
+            transform.rotation = FlatRotation(transform.forward);
+            controller.EnableGravityAndCollision();
+            if (vehicleIK != null) vehicleIK.SetSeatedLean(0f, 0f, true);
+            return IsCarjackAborted(vehicle);
+        }
+
+        // The door may still be swinging open: it shuts once it has stopped.
+        private IEnumerator CloseDoorWhenStill(VehicleDoor door)
+        {
+            for (float timer = 0f; door != null && door.IsMoving && timer < DoorTimeout; timer += Time.deltaTime) yield return null;
+            if (door != null && door.IsOpen) door.Close(enterDoorCloseDuration);
         }
 
         private IEnumerator AlignRoutine(Vector3 targetPosition, Quaternion targetRotation)

@@ -11,7 +11,7 @@ namespace OpenworldCrime.Vehicles
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-50)] // Awake before RCC's own, so the handling profile is in place when RCC initialises
-    public class RCCVehicleAdapter : MonoBehaviour, IVehicleController, IVehicleEntrySide
+    public class RCCVehicleAdapter : MonoBehaviour, IVehicleController, IVehicleEntrySide, IVehiclePassengerSide
     {
         private const float KmhToMs = 1f / 3.6f;
 
@@ -52,6 +52,15 @@ namespace OpenworldCrime.Vehicles
         [SerializeField] private VehicleDoor driverDoor;
         [Tooltip("Cabin floor at the driver door sill (up = floor normal, right = into the cabin). Keeps the driver's feet inside the car. Optional.")]
         [SerializeField] private Transform cabinFloor;
+
+        [Header("Passenger Side")]
+        [Tooltip("Cars: the player may also get in from the passenger side (whichever door is nearer); he opens the passenger door " +
+                 "and slides over to the wheel. Ignored for quick-mount vehicles (bikes, helicopter).")]
+        [SerializeField] private bool passengerSideEntry = true;
+        [Tooltip("Optional. Empty = mirrored from the Enter Point across the car's centre line at runtime.")]
+        [SerializeField] private Transform passengerEnterPoint;
+        [Tooltip("Optional. Empty = the door mesh mirroring the driver door is hinged at runtime (none found = no door animation).")]
+        [SerializeField] private VehicleDoor passengerDoor;
 
         [Header("Driver Visual")]
         [Tooltip("Static seated character (CarPlayer) shown while driving. Inactive by default.")]
@@ -120,6 +129,7 @@ namespace OpenworldCrime.Vehicles
         public VehicleEntryPrompt EntryPrompt => npcDriver != null && npcDriver.HasLivingDriver ? VehicleEntryPrompt.Steal : VehicleEntryPrompt.Enter;
 
         private bool missingCameraReported;
+        private bool passengerSideBuilt;
 
         private void Awake()
         {
@@ -282,6 +292,21 @@ namespace OpenworldCrime.Vehicles
         }
         public Transform GetExitPoint() => exitPoint;
         public Transform GetAlternateExitPoint() => alternateExitPoint;
+
+        public Transform GetPassengerEnterPoint()
+        {
+            if (!passengerSideEntry || quickMount || !isValid) return null;
+            if (!passengerSideBuilt)
+            {
+                passengerSideBuilt = true;
+                if (passengerEnterPoint == null) passengerEnterPoint = VehiclePassengerSide.CreateMirroredPoint(transform, enterPoint, "PassengerEnterPoint");
+                if (passengerDoor == null) passengerDoor = VehiclePassengerSide.CreateMirroredDoor(transform, driverDoor);
+            }
+            return passengerEnterPoint;
+        }
+
+        public VehicleDoor GetPassengerDoor() =>
+            GetPassengerEnterPoint() != null && passengerDoor != null && passengerDoor.IsAvailable ? passengerDoor : null;
         public Transform GetInteractionPoint() => interactionPoint != null ? interactionPoint : transform;
         public IReadOnlyList<Collider> GetColliders() => vehicleColliders;
         public VehicleDoor GetDriverDoor() => driverDoor;
@@ -429,6 +454,24 @@ namespace OpenworldCrime.Vehicles
             {
                 rccCamera.SetTarget(carController.gameObject);
             }
+            SnapCameraBehindCar();
+        }
+
+        // RCC_Camera eases its yaw from wherever it was left on the previous car, so a fresh entry swung the chase view out to
+        // the side before settling. Its rotation state is private (RCC source is not edited), so it is reset by reflection.
+        private static readonly System.Reflection.FieldInfo CameraCurrentRotation =
+            typeof(RCC_Camera).GetField("currentRotation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        private static readonly System.Reflection.FieldInfo CameraWantedRotation =
+            typeof(RCC_Camera).GetField("wantedRotation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        private void SnapCameraBehindCar()
+        {
+            if (rccCamera == null) return;
+            Quaternion heading = carController.transform.rotation;
+            if (CameraCurrentRotation != null) CameraCurrentRotation.SetValue(rccCamera, heading);
+            if (CameraWantedRotation != null) CameraWantedRotation.SetValue(rccCamera, heading);
+            rccCamera.orbitX = 0f;
+            rccCamera.orbitY = 0f;
         }
 
         public void DisableControl()

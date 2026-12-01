@@ -44,6 +44,15 @@ namespace OpenworldCrime.Player
         [Tooltip("Seconds of the swing into that view (it starts as the character climbs in, so keep it short enough to turn " +
                  "away before the legs pass the door sill).")]
         [SerializeField, Min(0.05f)] private float enterPullDuration = 0.6f;
+        [Header("Passenger Side Get-in View")]
+        [Tooltip("Getting in through the passenger door, the camera swings smoothly to straight behind the car (the climb in and " +
+                 "the slide across are hidden by the car body). Horizontal distance (m) behind the middle of the front seats.")]
+        [SerializeField, Min(1f)] private float passengerViewDistance = 4.5f;
+        [Tooltip("Height (m) of that view above the seats (the character's root, at the floor). Around the rear window line: " +
+                 "much higher and the slide across shows through the rear glass (and through glass roofs); 0.9 sat at bumper height.")]
+        [SerializeField] private float passengerViewHeight = 1.25f;
+        [Tooltip("Height (m) above the seats the view looks at.")]
+        [SerializeField] private float passengerViewLookHeight = 0.95f;
         [Tooltip("Layers that keep the view in front of walls.")]
         [SerializeField] private LayerMask pullBackObstacles = 1;
         [Tooltip("Seconds of the blend from the player camera into the vehicle camera once seated.")]
@@ -221,9 +230,22 @@ namespace OpenworldCrime.Player
             Vector3 behind = -car.forward;
             behind.y = 0f;
             behind.Normalize();
-            Vector3 direction = Quaternion.AngleAxis(seatSide * enterViewYaw, Vector3.up) * behind;
-            Vector3 focus = seat.position + Vector3.up * enterViewLookHeight;
-            Vector3 position = seat.position + direction * enterViewDistance + Vector3.up * enterViewHeight;
+            Vector3 focus, position;
+            Vector3 pivot = seat.position;
+            if (vehicleInteraction.IsEnteringFromPassengerSide)
+            {
+                // Straight behind the car: the body hides the climb in and the slide across to the wheel.
+                Vector3 middle = (seat.position + VehiclePassengerSide.MirrorPoint(car, seat.position)) * 0.5f;
+                focus = middle + Vector3.up * passengerViewLookHeight;
+                pivot = middle;
+                position = middle + behind * passengerViewDistance + Vector3.up * passengerViewHeight;
+            }
+            else
+            {
+                Vector3 direction = Quaternion.AngleAxis(seatSide * enterViewYaw, Vector3.up) * behind;
+                focus = seat.position + Vector3.up * enterViewLookHeight;
+                position = seat.position + direction * enterViewDistance + Vector3.up * enterViewHeight;
+            }
 
             // Keep the view in front of walls.
             Vector3 toView = position - focus;
@@ -232,7 +254,7 @@ namespace OpenworldCrime.Player
                 && !hit.transform.IsChildOf(car))
                 position = focus + toView / length * Mathf.Max(1f, hit.distance - 0.1f);
 
-            viewPivot = seat.position;
+            viewPivot = pivot;
             viewStartPosition = playerCamera.transform.position;
             viewStartRotation = playerCamera.transform.rotation;
             viewTargetPosition = position;

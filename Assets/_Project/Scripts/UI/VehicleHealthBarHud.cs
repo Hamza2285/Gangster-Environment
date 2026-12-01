@@ -26,6 +26,7 @@ namespace OpenworldCrime.UI
             public float Chip;
             public float ChipHoldTimer;
             public float LastShown;
+            public float Age;
         }
 
         [Header("References")]
@@ -38,6 +39,8 @@ namespace OpenworldCrime.UI
         [Header("Timing")]
         [Tooltip("Seconds a bar stays fully visible after the last hit.")]
         [SerializeField, Min(0.1f)] private float visibleSeconds = 2.2f;
+        [Tooltip("Seconds a new bar takes to fade in.")]
+        [SerializeField, Min(0f)] private float fadeInSeconds = 0.12f;
         [Tooltip("Seconds it then takes to fade out.")]
         [SerializeField, Min(0.05f)] private float fadeSeconds = 0.5f;
         [Tooltip("Seconds the light 'chip' waits before it slides down to the new health.")]
@@ -89,7 +92,7 @@ namespace OpenworldCrime.UI
             if (entry == null)
             {
                 entry = Free();
-                Bind(entry, car);
+                Bind(entry, car, amount);
             }
             entry.ShowTimer = visibleSeconds + fadeSeconds;
             entry.ChipHoldTimer = chipHoldSeconds;
@@ -114,15 +117,17 @@ namespace OpenworldCrime.UI
             return false;
         }
 
-        private void Bind(Entry entry, VehicleHealth car)
+        // The chip starts at the health before this hit, so the first hit already shows the trailing loss.
+        private void Bind(Entry entry, VehicleHealth car, float hitAmount)
         {
             entry.Car = car;
             entry.CarTransform = car.transform;
             entry.RoofHeight = MeasureRoof(entry.CarTransform) + roofClearance;
-            entry.Chip = car.MaxHealth > 0f ? Mathf.Clamp01((car.CurrentHealth + 1f) / car.MaxHealth) : 1f;
+            entry.Chip = car.MaxHealth > 0f ? Mathf.Clamp01((car.CurrentHealth + Mathf.Max(hitAmount, 1f)) / car.MaxHealth) : 1f;
+            entry.Age = 0f;
             if (entry.View != null)
             {
-                entry.View.SetAlpha(1f);
+                entry.View.SetAlpha(fadeInSeconds > 0f ? 0f : 1f);
                 entry.View.SetValues(car.CurrentHealth / car.MaxHealth, entry.Chip);
             }
         }
@@ -184,7 +189,9 @@ namespace OpenworldCrime.UI
                 if (entry.ChipHoldTimer > 0f) entry.ChipHoldTimer -= dt;
                 else entry.Chip = Mathf.MoveTowards(entry.Chip, health, chipSpeed * dt);
                 entry.View.SetValues(health, entry.Chip);
-                entry.View.SetAlpha(Mathf.Clamp01(entry.ShowTimer / fadeSeconds));
+                entry.Age += dt;
+                float fadeIn = fadeInSeconds > 0f ? Mathf.Clamp01(entry.Age / fadeInSeconds) : 1f;
+                entry.View.SetAlpha(Mathf.Min(fadeIn, Mathf.Clamp01(entry.ShowTimer / fadeSeconds)));
                 Place(entry, view);
             }
             if (visibleCount == 0) enabled = false;

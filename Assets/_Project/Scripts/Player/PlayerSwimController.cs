@@ -1,5 +1,7 @@
 using System;
+using System.Reflection;
 using Invector;
+using Invector.vCamera;
 using Invector.vCharacterController;
 using Invector.vShooter;
 using OpenworldCrime.Environment;
@@ -29,7 +31,7 @@ namespace OpenworldCrime.Player
     /// Costs a few float compares per physics step on land; one raycast per step while swimming (two while pushing forward).
     /// </summary>
     [DisallowMultipleComponent]
-    [DefaultExecutionOrder(1001)] // after Invector (movement / camera) and SmoothPlayerMotion (1000)
+    [DefaultExecutionOrder(1001)] // after Invector (movement / camera: the swim camera floor re-targets its step) and SmoothPlayerMotion (1000)
     public class PlayerSwimController : MonoBehaviour
     {
         private enum Mode { Dry, Swimming, Climbing, DeadFloat }
@@ -103,6 +105,10 @@ namespace OpenworldCrime.Player
         [Header("Camera")]
         [Tooltip("The third-person camera stays at least this high (m) above the surface while swimming.")]
         [SerializeField] private float cameraMinAboveSurface = 0.3f;
+        [Tooltip("The camera eases onto that floor over this height (m) instead of stopping hard on it.")]
+        [SerializeField, Min(0.01f)] private float cameraFloorSoftness = 0.25f;
+        [Tooltip("How fast (m/s) the camera lift lets go once out of the water.")]
+        [SerializeField, Min(0.1f)] private float cameraReleaseSpeed = 1.5f;
 
         [Header("Ragdoll")]
         [Tooltip("A ragdoll in the water floats this long (s) before it becomes a swimmer again.")]
@@ -256,6 +262,12 @@ namespace OpenworldCrime.Player
         // ------------------------------------------------------------------ physics step
 
         private void FixedUpdate()
+        {
+            Step();
+            KeepCameraAboveWater();
+        }
+
+        private void Step()
         {
             if (vehicleInteraction != null && IsSeated(vehicleInteraction.State))
             {
@@ -714,17 +726,72 @@ namespace OpenworldCrime.Player
             if (animWeight <= 0f && animTarget <= 0f) DestroyGraph();
         }
 
-        // Keeps the camera rig above the water while swimming (after Invector's camera and SmoothPlayerMotion).
         private void LateUpdate()
         {
             // After the Animator (and SmoothPlayerMotion): write the swim pose over the controller's, then lean it.
             if (graph.IsValid() && animWeight > 0f) graph.Evaluate(Time.deltaTime);
             TiltBody();
-            if (!IsSwimming || input.tpCamera == null) return;
-            Transform rig = input.tpCamera.transform;
-            float minY = surfaceY + cameraMinAboveSurface;
-            Vector3 p = rig.position;
-            if (p.y < minY) rig.position = new Vector3(p.x, minY, p.z);
+        }
+
+        // ------------------------------------------------------------------ camera above the water
+
+        // Invector's camera rig is a kinematic Rigidbody moved in its FixedUpdate (MovePosition), and SmoothPlayerMotion draws
+        // the rendered camera between the rig's last two step poses. So the floor is applied here, in the same physics step
+        // right after Invector's (execution order 1001), by re-targeting that MovePosition. (It used to push the rig up in
+        // LateUpdate: SmoothPlayerMotion then saw a rig moved by someone else and alternated between its interpolated and the
+        // raw pose - a jitter of up to almost a metre while the floor held the camera, i.e. most of the time when swimming.)
+        // The orbit centre and side offset Invector used this step are protected members, read once by reflection.
+        private Transform cameraPivot;                       // Invector's targetLookAt
+        private Func<vThirdPersonCamera, float> cameraSide;  // Invector's currentSwitchRight
+        private bool cameraHooksMissing;
+        private float cameraLift;
+
+        private void KeepCameraAboveWater()
+        {
+            bool swimming = IsSwimming;
+            if (!swimming && cameraLift <= 0f) return;
+            vThirdPersonCamera cam = input.tpCamera;
+            if (cam == null || !cam.isInit || cam.isFreezed || cam.currentState == null
+                || cam.currentState.cameraMode == TPCameraMode.FixedPoint || !ResolveCameraHooks(cam))
+            {
+                cameraLift = 0f;
+                return;
+            }
+            vThirdPersonCameraState state = cam.currentState;
+            Vector3 direction = (state.forward * cameraPivot.forward + state.right * cameraSide(cam) * cameraPivot.right).normalized;
+            Vector3 target = cameraPivot.position + direction * cam.distance; // where Invector just sent the rig
+
+            if (swimming)
+            {
+                // Soft floor: eases onto Min Above Surface instead of stopping hard (no kink when tilting the view).
+                float floor = surfaceY + cameraMinAboveSurface, soft = cameraFloorSoftness;
+                cameraLift = target.y < floor + soft ? floor + soft * Mathf.Exp((target.y - floor - soft) / soft) - target.y : 0f;
+            }
+            else cameraLift = Mathf.MoveTowards(cameraLift, 0f, cameraReleaseSpeed * Time.fixedDeltaTime);
+
+            if (cameraLift > 0f) cam.selfRigidbody.MovePosition(target + Vector3.up * cameraLift);
+        }
+
+        private bool ResolveCameraHooks(vThirdPersonCamera cam)
+        {
+            if (cameraHooksMissing) return false;
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            if (cameraPivot == null)
+            {
+                FieldInfo pivot = typeof(vThirdPersonCamera).GetField("_lookAtTarget", flags);
+                cameraPivot = pivot != null ? pivot.GetValue(cam) as Transform : null;
+            }
+            if (cameraSide == null)
+            {
+                PropertyInfo side = typeof(vThirdPersonCamera).GetProperty("currentSwitchRight", flags);
+                MethodInfo getter = side != null ? side.GetGetMethod(true) : null;
+                if (getter != null) cameraSide = (Func<vThirdPersonCamera, float>)Delegate.CreateDelegate(typeof(Func<vThirdPersonCamera, float>), getter);
+            }
+            if (cameraPivot != null && cameraSide != null) return true;
+            cameraHooksMissing = true;
+            Debug.LogWarning($"[{nameof(PlayerSwimController)}] Invector camera members not found (Invector updated?): the swim camera is " +
+                             "not kept above the water.", this);
+            return false;
         }
 
         // Leans the whole skeleton forward around the hips (Invector drops a clip's root rotation, so the clips stay upright):

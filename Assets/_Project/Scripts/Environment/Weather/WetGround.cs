@@ -10,6 +10,7 @@ namespace OpenworldCrime.Environment
     /// edge. The heights are refreshed a few rays per frame (Rays Per Frame) when the camera has moved on; the mesh vertices are
     /// rewritten once per refresh. Off (renderer disabled, no work) while the world is dry or an interior is active.
     /// Cost while wet: one draw call, a few raycasts per frame, one small mesh upload per refresh.
+    /// Only shown while <see cref="WeatherManager.EnvironmentWetness"/> is on (off by default: no wet environment in the rain).
     /// </summary>
     [DisallowMultipleComponent]
     public class WetGround : MonoBehaviour
@@ -68,7 +69,7 @@ namespace OpenworldCrime.Environment
         private void LateUpdate()
         {
             float wet = weather.Wetness;
-            bool show = wet > 0.005f && SceneManager.GetActiveScene() == gameObject.scene;
+            bool show = weather.EnvironmentWetness && wet > 0.005f && SceneManager.GetActiveScene() == gameObject.scene;
             if (!show)
             {
                 if (meshRenderer.enabled) meshRenderer.enabled = false;
