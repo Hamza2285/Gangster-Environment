@@ -23,12 +23,15 @@ namespace OpenworldCrime.Environment
         [SerializeField] private ParticleSystem drips;
         [SerializeField, Min(1f)] private float wetSeconds = 25f;
         [SerializeField, Min(1f)] private float drySeconds = 120f;
-        [Tooltip("Base colour multiplier at full wetness is (1 - this): keep it small, wet cloth / skin is only slightly darker.")]
-        [SerializeField, Range(0f, 0.5f)] private float darken = 0.12f;
-        [Tooltip("Smoothness added at full wetness (a little more gloss).")]
-        [SerializeField, Range(0f, 1f)] private float smoothnessBoost = 0.22f;
-        [Tooltip("Wet smoothness never goes above this (very glossy skin reflects the dark rain sky and reads as black).")]
-        [SerializeField, Range(0f, 1f)] private float maxWetSmoothness = 0.5f;
+        [Tooltip("Base colour multiplier at full wetness is (1 - this). Darker is what reads as wet (cloth soaks up water); " +
+                 "keep it around 0.1.")]
+        [SerializeField, Range(0f, 0.5f)] private float darken = 0.1f;
+        [Tooltip("Smoothness added at full wetness. Keep it small: the character materials are one atlas each (skin, cloth, " +
+                 "hair together) with normal maps, so more gloss shows as bright sky-coloured rims on every edge and speckled " +
+                 "highlights on the skin, not as wetness.")]
+        [SerializeField, Range(0f, 1f)] private float smoothnessBoost = 0.08f;
+        [Tooltip("Wet smoothness never goes above this (glossier shows the rim / speckle above, and reflects the dark rain sky).")]
+        [SerializeField, Range(0f, 1f)] private float maxWetSmoothness = 0.33f;
         [SerializeField, Min(0f)] private float maxDripRate = 9f;
         [SerializeField, Range(0.005f, 0.1f)] private float applyStep = 0.02f;
 
