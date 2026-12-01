@@ -79,11 +79,17 @@ namespace OpenworldCrime.Environment
         [Tooltip("Seconds for the world to get fully wet in full rain, and to dry once it stops.")]
         [SerializeField, Min(1f)] private float wetSeconds = 20f;
         [SerializeField, Min(1f)] private float drySeconds = 90f;
+        [Tooltip("Draw the wet ground overlay (darker asphalt, sheen, puddle ripples) around the camera while the world is wet. " +
+                 "Off by default: the overlay mesh caused glitchy / tinted washes on the city meshes. Rain, sound, sky and lighting " +
+                 "changes are not affected; the player still gets wet (PlayerWetness).")]
+        [SerializeField] private bool environmentWetness;
 
         /// <summary>Rain intensity now, 0-1 (smoothly ramped).</summary>
         public float Intensity { get; private set; }
         /// <summary>How wet the world is, 0-1 (follows the rain, dries slowly).</summary>
         public float Wetness { get; private set; }
+        /// <summary>Whether the environment shows a wet look (WetGround overlay) in the rain.</summary>
+        public bool EnvironmentWetness => environmentWetness;
         /// <summary>Lightning flash brightness now, 0-1.</summary>
         public float Flash { get; private set; }
         public WeatherQuality Quality => quality;

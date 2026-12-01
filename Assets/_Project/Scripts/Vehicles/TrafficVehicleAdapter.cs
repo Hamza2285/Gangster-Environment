@@ -31,7 +31,7 @@ namespace OpenworldCrime.Vehicles
     /// sight, so a crash never leaves a car stuck for good. Only bullets (<see cref="OnCarThreatened"/>) scare drivers.
     /// </summary>
     [DisallowMultipleComponent]
-    public class TrafficVehicleAdapter : MonoBehaviour, IVehicleInteractionTarget
+    public class TrafficVehicleAdapter : MonoBehaviour, IVehicleInteractionTarget, IVehiclePassengerSide
     {
         [Header("Traffic (iTS)")]
         [SerializeField] private TSTrafficAI trafficAI;
@@ -100,6 +100,7 @@ namespace OpenworldCrime.Vehicles
         [Tooltip("Where the character walks to before pulling the driver out: just outside the door, clear of the body (the carjack then " +
                  "steps in to the drivable prefab's Carjack Stand Point).")]
         [SerializeField] private Transform stealPoint;
+        private Transform passengerEnterPoint;
         [Tooltip("Max speed (m/s) at which the prompt is offered; the car brakes to a stop once the player commits.")]
         [SerializeField, Min(0f)] private float maxTakeoverSpeed = 8f;
         [Tooltip("Speed (m/s) below which the stopping car counts as stopped and the player can get in.")]
@@ -261,6 +262,17 @@ namespace OpenworldCrime.Vehicles
         public Transform GetInteractionPoint() => interactionPoint != null ? interactionPoint : transform;
         public Transform GetEnterPoint() => enterPoint;
         public Transform GetStealPoint() => HasDriver ? stealPoint : null;
+
+        /// <summary>Passenger-side enter point: the mirror image of the enter point (the drivable twin overlays this car exactly).</summary>
+        public Transform GetPassengerEnterPoint()
+        {
+            if (enterPoint == null || drivablePrefab == null) return null;
+            if (passengerEnterPoint == null) passengerEnterPoint = VehiclePassengerSide.CreateMirroredPoint(transform, enterPoint, "PassengerEnterPoint");
+            return passengerEnterPoint;
+        }
+
+        /// <summary>None here: the door is opened on the drivable twin the player actually gets into.</summary>
+        public VehicleDoor GetPassengerDoor() => null;
         public IReadOnlyList<Collider> GetColliders() => solidColliders;
 
         public void ReserveForEntry()

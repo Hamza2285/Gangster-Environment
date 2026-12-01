@@ -6,10 +6,13 @@ namespace OpenworldCrime.Environment
     /// <summary>
     /// The played character gets wet in the rain and dries afterwards (Jason / Mia; follows whichever is active). Wetness rises
     /// with <see cref="WeatherManager.Intensity"/> while on foot (not while sheltered in a vehicle) and falls slowly once out of
-    /// the rain. Look: each material slot of the character's skinned meshes gets a property block (per material index, so every
-    /// slot keeps its own colour) with a darker base colour and a higher smoothness - wet cloth and skin - and a few drops fall
-    /// off the body (one small pooled particle system, re-parented on character switch). Materials on disk are never changed;
-    /// at zero wetness the blocks are removed (back to SRP batching).
+    /// the rain. Look: while wet, the character's skinned meshes show runtime copies of their materials (one copy per source
+    /// material, made once and shared by both characters) with a slightly darker base colour and a little more smoothness - wet
+    /// cloth and skin - and a few drops fall off the body (one small pooled particle system, re-parented on character switch).
+    /// Materials on disk are never changed; once dry the original materials are put back.
+    /// Material copies rather than MaterialPropertyBlocks: at night CharacterNightFill lights the character through a
+    /// renderer-wide property block (custom-provided light probe SH). A per-material property block replaces that block for its
+    /// material, so the wet blocks wiped the night fill's probe lighting and the character turned almost black in the night rain.
     /// Swimming soaks the character at once (PlayerSwimController); he drips and dries from there once out of the water.
     /// Updates only when the wetness changed by a step; nothing per frame while dry.
     /// </summary>
@@ -20,19 +23,25 @@ namespace OpenworldCrime.Environment
         [SerializeField] private ParticleSystem drips;
         [SerializeField, Min(1f)] private float wetSeconds = 25f;
         [SerializeField, Min(1f)] private float drySeconds = 120f;
-        [SerializeField, Range(0f, 1f)] private float darken = 0.28f;
-        [SerializeField, Range(0f, 1f)] private float wetSmoothness = 0.78f;
+        [Tooltip("Base colour multiplier at full wetness is (1 - this): keep it small, wet cloth / skin is only slightly darker.")]
+        [SerializeField, Range(0f, 0.5f)] private float darken = 0.12f;
+        [Tooltip("Smoothness added at full wetness (a little more gloss).")]
+        [SerializeField, Range(0f, 1f)] private float smoothnessBoost = 0.22f;
+        [Tooltip("Wet smoothness never goes above this (very glossy skin reflects the dark rain sky and reads as black).")]
+        [SerializeField, Range(0f, 1f)] private float maxWetSmoothness = 0.5f;
         [SerializeField, Min(0f)] private float maxDripRate = 9f;
         [SerializeField, Range(0.005f, 0.1f)] private float applyStep = 0.02f;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
 
-        private struct Slot { public Renderer renderer; public int index; public Color baseColor; public float smoothness; }
+        private struct Slot { public Renderer renderer; public int index; public Material original; public Material wet; public Color baseColor; public float smoothness; }
 
         private readonly List<Slot> slots = new List<Slot>();
         private readonly List<Material> buffer = new List<Material>(8);
-        private MaterialPropertyBlock block;
+        // Source material -> its wet copy. Kept for the component's lifetime (both characters, character switches).
+        private readonly Dictionary<Material, Material> wetCopies = new Dictionary<Material, Material>();
+        private bool wetShown;
         private PlayableCharacter player;
         private PlayerVehicleInteractionState vehicleState;
         private float wetness, applied = -1f;
@@ -45,7 +54,13 @@ namespace OpenworldCrime.Environment
         private void Awake()
         {
             if (weather == null) { Debug.LogError($"[{nameof(PlayerWetness)}] No WeatherManager on '{name}'.", this); enabled = false; return; }
-            block = new MaterialPropertyBlock();
+        }
+
+        private void OnDestroy()
+        {
+            Clear();
+            foreach (Material copy in wetCopies.Values) if (copy != null) Destroy(copy);
+            wetCopies.Clear();
         }
 
         private void OnEnable() => OpenworldCrime.Player.PlayerSwimController.OnPlayerSwimmingChanged += HandleSwimming;
@@ -94,17 +109,46 @@ namespace OpenworldCrime.Environment
             float k = w * w * (3f - 2f * w);
             foreach (Slot s in slots)
             {
-                if (s.renderer == null) continue;
-                s.renderer.GetPropertyBlock(block, s.index);
-                block.SetColor(BaseColorId, s.baseColor * (1f - darken * k));
-                block.SetFloat(SmoothnessId, Mathf.Lerp(s.smoothness, Mathf.Max(s.smoothness, wetSmoothness), k));
-                s.renderer.SetPropertyBlock(block, s.index);
+                if (s.wet == null) continue;
+                Color c = s.baseColor * (1f - darken * k);
+                c.a = s.baseColor.a; // alpha untouched (cut-out hair, glass)
+                s.wet.SetColor(BaseColorId, c);
+                float wetSmooth = Mathf.Max(s.smoothness, Mathf.Min(s.smoothness + smoothnessBoost, maxWetSmoothness));
+                s.wet.SetFloat(SmoothnessId, Mathf.Lerp(s.smoothness, wetSmooth, k));
             }
+            if (!wetShown) Swap(true);
         }
 
         private void Clear()
         {
-            foreach (Slot s in slots) if (s.renderer != null) s.renderer.SetPropertyBlock(null, s.index);
+            if (wetShown) Swap(false);
+        }
+
+        // Puts the wet copies on (or the originals back). Only slots still showing the material we expect are touched, so a
+        // material another system put on meanwhile is left alone. Allocates a little, but only when the look switches.
+        private void Swap(bool wet)
+        {
+            wetShown = wet;
+            Renderer current = null;
+            Material[] materials = null;
+            bool changed = false;
+            foreach (Slot s in slots)
+            {
+                if (s.renderer == null || s.wet == null) continue;
+                if (s.renderer != current)
+                {
+                    if (changed) current.sharedMaterials = materials;
+                    current = s.renderer;
+                    materials = current.sharedMaterials;
+                    changed = false;
+                }
+                if (s.index >= materials.Length) continue;
+                Material from = wet ? s.original : s.wet, to = wet ? s.wet : s.original;
+                if (materials[s.index] != from) continue;
+                materials[s.index] = to;
+                changed = true;
+            }
+            if (changed && current != null) current.sharedMaterials = materials;
         }
 
         private void FindPlayer()
@@ -122,8 +166,13 @@ namespace OpenworldCrime.Environment
                 for (int i = 0; i < buffer.Count; i++)
                 {
                     Material m = buffer[i];
-                    if (m == null || !m.HasProperty(BaseColorId) || !m.HasProperty(SmoothnessId)) continue;
-                    slots.Add(new Slot { renderer = r, index = i, baseColor = m.GetColor(BaseColorId), smoothness = m.GetFloat(SmoothnessId) });
+                    if (m == null || !m.HasProperty(BaseColorId) || !m.HasProperty(SmoothnessId) || wetCopies.ContainsValue(m)) continue;
+                    if (!wetCopies.TryGetValue(m, out Material copy))
+                    {
+                        copy = new Material(m) { name = m.name + " (Wet)" };
+                        wetCopies.Add(m, copy);
+                    }
+                    slots.Add(new Slot { renderer = r, index = i, original = m, wet = copy, baseColor = m.GetColor(BaseColorId), smoothness = m.GetFloat(SmoothnessId) });
                 }
             }
             if (drips != null)

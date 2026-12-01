@@ -81,6 +81,11 @@ namespace OpenworldCrime.Racing
         [SerializeField, Range(0.7f, 1f)] private float waitScale = 0.9f;
         [SerializeField, Min(1f)] private float resultsSeconds = 12f;
         [SerializeField, Min(0.5f)] private float respawnCooldown = 2f;
+        [Header("Start Grid")]
+        [Tooltip("Cars line up side by side in rows of two, all facing the start direction. Metres between the two columns.")]
+        [SerializeField, Min(2f)] private float gridColumnGap = 2.8f;
+        [Tooltip("Metres between grid rows.")]
+        [SerializeField, Min(4f)] private float gridRowGap = 7f;
 
         public event Action<RaceStartPoint, string> OnPromptChanged;
         public event Action<RaceState> OnStateChanged;
@@ -308,7 +313,8 @@ namespace OpenworldCrime.Racing
             {
                 RCCVehicleAdapter prefab = opponentPrefabs[UnityEngine.Random.Range(0, opponentPrefabs.Length)];
                 if (prefab == null) continue;
-                RCCVehicleAdapter opponent = Instantiate(prefab, race.GridPositions[i + 1], Quaternion.Euler(0f, race.GridYaws[i + 1], 0f));
+                GridSlot(i + 1, out Vector3 slotPosition, out Quaternion slotRotation);
+                RCCVehicleAdapter opponent = Instantiate(prefab, slotPosition, slotRotation);
                 opponent.name = "Race Opponent " + (i + 1);
                 opponent.SetOccupied(true); // not enterable / stealable during the race
                 opponent.SetDriverVisualActive(true);
@@ -349,8 +355,50 @@ namespace OpenworldCrime.Racing
         private void PlaceOnGrid(Rigidbody body, int slot)
         {
             if (body == null || CurrentRace.GridPositions.Length == 0) return;
-            slot = Mathf.Clamp(slot, 0, CurrentRace.GridPositions.Length - 1);
-            Place(body, CurrentRace.GridPositions[slot], Quaternion.Euler(0f, CurrentRace.GridYaws[slot], 0f));
+            GridSlot(slot, out Vector3 position, out Quaternion rotation);
+            Place(body, position, rotation);
+        }
+
+        // A straight, square grid: rows of two side by side behind the front row, every car facing the same way (the start
+        // direction of the front slot). The built slots follow the lane's curve one behind the other, which left the cars
+        // strung out at different angles. A slot whose spot is blocked or has no road under it falls back to the built slot.
+        private void GridSlot(int slot, out Vector3 position, out Quaternion rotation)
+        {
+            RaceDefinition race = CurrentRace;
+            slot = Mathf.Clamp(slot, 0, race.GridPositions.Length - 1);
+            Quaternion facing = Quaternion.Euler(0f, race.GridYaws[0], 0f);
+            Vector3 forward = facing * Vector3.forward;
+            Vector3 right = facing * Vector3.right;
+            // The built front slot sits 0.9 m right of the lane centre.
+            Vector3 front = race.GridPositions[0] - right * 0.9f;
+            int row = slot / 2;
+            float side = slot % 2 == 0 ? 0.5f : -0.5f;
+            Vector3 wanted = front - forward * (row * gridRowGap) + right * (side * gridColumnGap);
+
+            position = race.GridPositions[slot];
+            rotation = Quaternion.Euler(0f, race.GridYaws[slot], 0f);
+            if (!TryGround(wanted, out Vector3 grounded)) return;
+            // Room for a car there (static scenery only; the cars being placed are ignored).
+            Vector3 centre = grounded + Vector3.up * 1.1f;
+            Collider[] hits = Physics.OverlapBox(centre, new Vector3(1.0f, 0.6f, 2.3f), facing, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+                if (hits[i].attachedRigidbody == null) return;
+            position = grounded;
+            rotation = facing;
+        }
+
+        private static bool TryGround(Vector3 p, out Vector3 ground)
+        {
+            ground = p;
+            float best = float.MaxValue;
+            RaycastHit[] hits = Physics.RaycastAll(p + Vector3.up * 4f, Vector3.down, 10f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i].collider.attachedRigidbody != null || hits[i].distance >= best) continue;
+                best = hits[i].distance;
+                ground = hits[i].point;
+            }
+            return best < float.MaxValue && Mathf.Abs(ground.y - p.y) < 2f;
         }
 
         private void PlaceOnRoute(Rigidbody body, int index)

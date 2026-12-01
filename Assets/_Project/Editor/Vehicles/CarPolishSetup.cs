@@ -355,9 +355,10 @@ namespace OpenworldCrime.EditorTools
         // ---------------------------------------------------------------------------------------------------------------
 
         private static readonly Color Pink = new Color(1f, 0.18f, 0.58f, 1f);
-        private static readonly Color PinkChip = new Color(1f, 0.78f, 0.9f, 0.95f);
-        private static readonly Color BarBack = new Color(0.07f, 0.02f, 0.06f, 0.78f);
-        private static readonly Color BarFrame = new Color(1f, 0.18f, 0.58f, 0.55f);
+        // Solid (opaque) bar: dark background and thin dark outline, so it reads on any background.
+        private static readonly Color PinkChip = new Color(1f, 0.86f, 0.93f, 1f);
+        private static readonly Color BarBack = new Color(0.16f, 0.05f, 0.12f, 1f);
+        private static readonly Color BarFrame = new Color(0.02f, 0f, 0.03f, 1f);
         private static readonly Color LightGrey = new Color(0.8f, 0.82f, 0.85f, 1f);
         private const int BarCount = 4;
 
@@ -417,7 +418,7 @@ namespace OpenworldCrime.EditorTools
                 LeftBar(fill.rectTransform);
 
                 var view = bar.gameObject.AddComponent<VehicleHealthBarView>();
-                view.EditorSetup(bar, back, fill.rectTransform, fill, chip.rectTransform, chip);
+                view.EditorSetup(bar, frame, back, fill.rectTransform, fill, chip.rectTransform, chip);
                 bar.gameObject.SetActive(false);
                 views[i] = view;
             }

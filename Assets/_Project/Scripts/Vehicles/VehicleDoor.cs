@@ -238,6 +238,27 @@ namespace OpenworldCrime.Vehicles
             doorAxisMax = max;
         }
 
+        /// <summary>
+        /// Takes another door's settings mirrored left/right (it swings the other way), for a door built at runtime as the
+        /// mirror image of that one (<see cref="VehiclePassengerSide"/>). Call while this object is still inactive: Awake reads them.
+        /// </summary>
+        public void CopyMirroredFrom(VehicleDoor source, Transform doorHandle)
+        {
+            if (source == null) return;
+            hingeAxis = source.hingeAxis;
+            doorOpenAngle = -source.doorOpenAngle;
+            doorOpenDuration = source.doorOpenDuration;
+            doorCloseDuration = source.doorCloseDuration;
+            edgeDirection = source.edgeDirection;
+            handle = doorHandle;
+            clearanceMargin = source.clearanceMargin;
+            clearanceReleaseSpeed = source.clearanceReleaseSpeed;
+            clearanceEdgeBand = source.clearanceEdgeBand;
+            openClip = source.openClip;
+            closeClip = source.closeClip;
+            soundVolume = source.soundVolume;
+        }
+
         private void OnDisable()
         {
             if (moveRoutine == null) return;
