@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using OpenworldCrime.Controls;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityStandardAssets.CrossPlatformInput;
@@ -27,8 +28,21 @@ public class MobileGameButtons : MonoBehaviour
     Font font;
     GameObject canvasRoot;
 
+    // A build starts in the Splash scene (no touch controls there): the gameplay scene comes later, so every scene load is
+    // checked, not only the first (only the editor starts straight in the gameplay scene).
+    static bool hooked;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetHook() => hooked = false;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
+    {
+        if (!hooked) { hooked = true; SceneManager.sceneLoaded += (scene, mode) => TryCreate(); }
+        TryCreate();
+    }
+
+    static void TryCreate()
     {
         if (FindFirstObjectByType<MobileGameButtons>() != null) return;
         if (FindFirstObjectByType<ControlsModeManager>(FindObjectsInactive.Include) == null) return;
@@ -106,7 +120,7 @@ public class MobileGameButtons : MonoBehaviour
         minimapHotspot.onPress = () => { if (map != null) map.OpenFullMap(); };
         // Standing at a vehicle: get in (replaces Touch Controls' always-on CAR button, same input).
         enterButton = Add("ENTER\nCAR", "M_Vehicle", new Vector2(1f, 0f), new Vector2(-130f, 550f), 135f, new Color(0.15f, 0.5f, 0.2f, 0.75f), 22,
-            () => Free() && !MapOpen() && !GamePlayer.InVehicle && FocusedVehicle() != null);
+            () => Free() && !MapOpen() && FocusedVehicle() != null);   // FocusedVehicle: only on foot
         // The tap asks for the get-in directly (not through the input), so it also works for a car found by the fallback search.
         enterButton.action = "";
         enterButton.onPress = EnterFocusedVehicle;
@@ -129,7 +143,7 @@ public class MobileGameButtons : MonoBehaviour
         Add("START\nMISSION", "M_Mission", new Vector2(1f, 1f), new Vector2(-335f, -420f), 170f, red, 24, () => GamePlayer.InVehicle && !MapOpen() && mission != null && mission.OfferingStart);
 
         // The full map: close it.
-        Add("EXIT\nMAP", "M_Cancel", new Vector2(1f, 1f), new Vector2(-110f, -110f), 110f, dark, 20, () => MapOpen() && TaxiStateIs(TaxiService.State.Idle, TaxiService.State.TaxiWaiting, TaxiService.State.TaxiComing, TaxiService.State.ChoosingDestination));
+        Add("EXIT\nMAP", "M_Cancel", new Vector2(1f, 1f), new Vector2(-110f, -110f), 110f, dark, 20, () => MapOpen() && !TaxiStateIs(TaxiService.State.ChoosingTrip, TaxiService.State.Watching, TaxiService.State.Arriving));   // always while the map is open, except during a taxi ride
 
         // The taxi.
         Add("GET IN", "M_Enter", new Vector2(0.5f, 0f), new Vector2(0f, 200f), 150f, green, 26, () => TaxiStateIs(TaxiService.State.TaxiWaiting) && !MapOpen() && !GamePlayer.InVehicle);
@@ -185,6 +199,7 @@ public class MobileGameButtons : MonoBehaviour
 
     void Update()
     {
+        if (taxi == null) taxi = TaxiService.Instance;
         bool mobile = controls != null && controls.IsMobile;
         if (canvasRoot.activeSelf != mobile) canvasRoot.SetActive(mobile);
         if (!mobile) return;
@@ -419,7 +434,9 @@ public class MobileGameButtons : MonoBehaviour
             clearCandidates.Clear();
             // Every pressable thing: uGUI selectables (RCC's pedals, Invector's buttons) and the Touch Controls' virtual buttons.
             var pressable = new List<RectTransform>();
-            foreach (var sel in FindObjectsByType<Selectable>(FindObjectsSortMode.None)) pressable.Add(sel.transform as RectTransform);
+            // Bars (health / stamina sliders) and anything that can't be pressed stay where the HUD put them.
+            foreach (var sel in FindObjectsByType<Selectable>(FindObjectsSortMode.None))
+                if (sel.interactable && !(sel is Slider) && !(sel is Scrollbar)) pressable.Add(sel.transform as RectTransform);
             foreach (var vb in FindObjectsByType<VirtualButton>(FindObjectsSortMode.None)) pressable.Add(vb.transform as RectTransform);
             foreach (var r in pressable)
             {
@@ -575,6 +592,7 @@ public class MobileGameButtons : MonoBehaviour
 
     bool TaxiStateIs(params TaxiService.State[] states)
     {
+        if (taxi == null) taxi = TaxiService.Instance;   // it may start after this (scene load order differs on phones)
         if (taxi == null) return false;
         foreach (var s in states) if (taxi.CurrentState == s) return true;
         return false;

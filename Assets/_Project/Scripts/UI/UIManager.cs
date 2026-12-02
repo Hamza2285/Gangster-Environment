@@ -386,10 +386,9 @@ namespace OpenworldCrime.UI
         private void HandleVehicleFocusChanged(IVehicleInteractionTarget vehicle)
         {
             if (vehiclePromptPanel == null) return;
-            // Touch screens show it too, without the key hint, and it is a tap button there (MobileGameButtons wires it to the
-            // get-in input), next to the door button.
+            // Touch screens: no text prompt; the door icon (MobileGameButtons) is the get-in control there.
             bool touch = GameInput.MobileControls || (vInput.instance != null && vInput.instance.inputDevice == InputDevice.Mobile);
-            bool show = vehicle != null;
+            bool show = vehicle != null && !touch;
             if (show && vehiclePromptText != null)
             {
                 string prompt = vehicle.EntryPrompt == VehicleEntryPrompt.Steal ? stealVehiclePrompt : enterVehiclePrompt;

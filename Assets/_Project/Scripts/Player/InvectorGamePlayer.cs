@@ -67,6 +67,13 @@ namespace OpenworldCrime.Player
 
         private void LateUpdate()
         {
+            // The enter / exit events miss a get-in called off half way (carjack abandoned, player killed, car destroyed): left
+            // set, the flag hid the on-foot touch buttons (get in, taxi) for good. It follows the interaction state instead.
+            if (vehicleInteraction != null && ReferenceEquals(GamePlayer.Current, this))
+            {
+                VehicleInteractionState state = vehicleInteraction.State;
+                GamePlayer.InVehicle = state != VehicleInteractionState.OnFoot && state != VehicleInteractionState.Approaching;
+            }
             if (riding) playerCamera.transform.SetPositionAndRotation(rideCameraPivot.position, rideCameraPivot.rotation);
         }
 
