@@ -115,6 +115,46 @@ public static class GameInput
         return false;
     }
 
+    /// <summary>
+    /// True when any finger touched down inside the rect this frame (every finger, not only the first: a thumb may already be on
+    /// the stick), or, with no finger on the screen, the mouse was pressed inside it. Read straight from the device, so no UI
+    /// canvas in front can swallow it.
+    /// </summary>
+    public static bool PressBeganIn(RectTransform rect, Camera uiCamera = null)
+    {
+        if (rect == null) return false;
+        bool anyTouch = false;
+#if ENABLE_INPUT_SYSTEM
+        var touch = Touchscreen.current;
+        if (touch != null)
+        {
+            foreach (var t in touch.touches)
+            {
+                if (t.press.isPressed || t.press.wasReleasedThisFrame) anyTouch = true;
+                if (t.press.wasPressedThisFrame && RectTransformUtility.RectangleContainsScreenPoint(rect, t.position.ReadValue(), uiCamera)) return true;
+            }
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            anyTouch = true;
+            var t = Input.GetTouch(i);
+            if (t.phase == UnityEngine.TouchPhase.Began && RectTransformUtility.RectangleContainsScreenPoint(rect, t.position, uiCamera)) return true;
+        }
+#endif
+        if (anyTouch) return false;
+#if ENABLE_INPUT_SYSTEM
+        if (Mouse.current != null)
+            return Mouse.current.leftButton.wasPressedThisFrame && RectTransformUtility.RectangleContainsScreenPoint(rect, Mouse.current.position.ReadValue(), uiCamera);
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        return Input.GetMouseButtonDown(0) && RectTransformUtility.RectangleContainsScreenPoint(rect, Input.mousePosition, uiCamera);
+#else
+        return false;
+#endif
+    }
+
     /// <summary>"Enter Vehicle  [F]" -> "Enter Vehicle": key hints mean nothing on a touch screen.</summary>
     public static string WithoutKeys(string text) =>
         string.IsNullOrEmpty(text) ? text : System.Text.RegularExpressions.Regex.Replace(text, @"\s*\[[^\]]*\]", "").Trim();

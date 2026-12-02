@@ -1,49 +1,132 @@
 fileFormatVersion: 2
 guid: 6779ec063b27cfc468dc2f2603883708
+AssetOrigin:
+  serializedVersion: 1
+  productId: 291021
+  packageName: Street Props - Prototype Collection
+  packageVersion: 1.0.0
+  assetPath: Assets/Prototype Collection/Assets/FBX/Pedestrian Barrier/Pedestrian_Barrier_lod04.fbx
+  uploadId: 703002
 ModelImporter:
-  serializedVersion: 23
-  fileIDToRecycleName:
-    100000: pedistrianbarricade_base_low_lod04
-    100002: pedistrianbarricade_low_lod04
-    100004: pedistrianbarricade_low_lod04 (2)
-    100006: //RootNode
-    100008: pedistrianbarricade_base_lod04
-    100010: pedistrianbarricade_lod04
-    100012: Pedestrian_Barrier_base_lod04
-    100014: Pedestrian_Barrier_lod04
-    400000: pedistrianbarricade_base_low_lod04
-    400002: pedistrianbarricade_low_lod04
-    400004: pedistrianbarricade_low_lod04 (2)
-    400006: //RootNode
-    400008: pedistrianbarricade_base_lod04
-    400010: pedistrianbarricade_lod04
-    400012: Pedestrian_Barrier_base_lod04
-    400014: Pedestrian_Barrier_lod04
-    2100000: No Name
-    2300000: pedistrianbarricade_base_low_lod04
-    2300002: pedistrianbarricade_low_lod04
-    2300004: pedistrianbarricade_low_lod04 (2)
-    2300006: pedistrianbarricade_base_lod04
-    2300008: pedistrianbarricade_lod04
-    2300010: Pedestrian_Barrier_base_lod04
-    2300012: Pedestrian_Barrier_lod04
-    3300000: pedistrianbarricade_base_low_lod04
-    3300002: pedistrianbarricade_low_lod04
-    3300004: pedistrianbarricade_low_lod04 (2)
-    3300006: pedistrianbarricade_base_lod04
-    3300008: pedistrianbarricade_lod04
-    3300010: Pedestrian_Barrier_base_lod04
-    3300012: Pedestrian_Barrier_lod04
-    4300000: pedistrianbarricade_low_lod04
-    4300002: pedistrianbarricade_base_low_lod04
-    4300004: pedistrianbarricade_low_lod04 (2)
-    4300006: pedistrianbarricade_lod04
-    4300008: pedistrianbarricade_base_lod04
-    4300010: Pedestrian_Barrier_base_lod04
-    4300012: Pedestrian_Barrier_lod04
+  serializedVersion: 22200
+  internalIDToNameTable:
+  - first:
+      1: 100000
+    second: pedistrianbarricade_base_low_lod04
+  - first:
+      1: 100002
+    second: pedistrianbarricade_low_lod04
+  - first:
+      1: 100004
+    second: pedistrianbarricade_low_lod04 (2)
+  - first:
+      1: 100006
+    second: //RootNode
+  - first:
+      1: 100008
+    second: pedistrianbarricade_base_lod04
+  - first:
+      1: 100010
+    second: pedistrianbarricade_lod04
+  - first:
+      1: 100012
+    second: Pedestrian_Barrier_base_lod04
+  - first:
+      1: 100014
+    second: Pedestrian_Barrier_lod04
+  - first:
+      4: 400000
+    second: pedistrianbarricade_base_low_lod04
+  - first:
+      4: 400002
+    second: pedistrianbarricade_low_lod04
+  - first:
+      4: 400004
+    second: pedistrianbarricade_low_lod04 (2)
+  - first:
+      4: 400006
+    second: //RootNode
+  - first:
+      4: 400008
+    second: pedistrianbarricade_base_lod04
+  - first:
+      4: 400010
+    second: pedistrianbarricade_lod04
+  - first:
+      4: 400012
+    second: Pedestrian_Barrier_base_lod04
+  - first:
+      4: 400014
+    second: Pedestrian_Barrier_lod04
+  - first:
+      21: 2100000
+    second: No Name
+  - first:
+      23: 2300000
+    second: pedistrianbarricade_base_low_lod04
+  - first:
+      23: 2300002
+    second: pedistrianbarricade_low_lod04
+  - first:
+      23: 2300004
+    second: pedistrianbarricade_low_lod04 (2)
+  - first:
+      23: 2300006
+    second: pedistrianbarricade_base_lod04
+  - first:
+      23: 2300008
+    second: pedistrianbarricade_lod04
+  - first:
+      23: 2300010
+    second: Pedestrian_Barrier_base_lod04
+  - first:
+      23: 2300012
+    second: Pedestrian_Barrier_lod04
+  - first:
+      33: 3300000
+    second: pedistrianbarricade_base_low_lod04
+  - first:
+      33: 3300002
+    second: pedistrianbarricade_low_lod04
+  - first:
+      33: 3300004
+    second: pedistrianbarricade_low_lod04 (2)
+  - first:
+      33: 3300006
+    second: pedistrianbarricade_base_lod04
+  - first:
+      33: 3300008
+    second: pedistrianbarricade_lod04
+  - first:
+      33: 3300010
+    second: Pedestrian_Barrier_base_lod04
+  - first:
+      33: 3300012
+    second: Pedestrian_Barrier_lod04
+  - first:
+      43: 4300000
+    second: pedistrianbarricade_low_lod04
+  - first:
+      43: 4300002
+    second: pedistrianbarricade_base_low_lod04
+  - first:
+      43: 4300004
+    second: pedistrianbarricade_low_lod04 (2)
+  - first:
+      43: 4300006
+    second: pedistrianbarricade_lod04
+  - first:
+      43: 4300008
+    second: pedistrianbarricade_base_lod04
+  - first:
+      43: 4300010
+    second: Pedestrian_Barrier_base_lod04
+  - first:
+      43: 4300012
+    second: Pedestrian_Barrier_lod04
   externalObjects: {}
   materials:
-    importMaterials: 0
+    materialImportMode: 0
     materialName: 0
     materialSearch: 1
     materialLocation: 1
@@ -52,9 +135,8 @@ ModelImporter:
     bakeSimulation: 0
     resampleCurves: 1
     optimizeGameObjects: 0
+    removeConstantScaleCurves: 0
     motionNodeName: 
-    rigImportErrors: 
-    rigImportWarnings: 
     animationImportErrors: 
     animationImportWarnings: 
     animationRetargetingWarnings: 
@@ -73,28 +155,39 @@ ModelImporter:
   meshes:
     lODScreenPercentages: []
     globalScale: 1
-    meshCompression: 0
+    meshCompression: 1
     addColliders: 0
     useSRGBMaterialColor: 1
+    sortHierarchyByName: 1
+    importPhysicalCameras: 1
     importVisibility: 0
     importBlendShapes: 0
     importCameras: 0
     importLights: 0
+    nodeNameCollisionStrategy: 0
+    fileIdsGeneration: 1
     swapUVChannels: 0
     generateSecondaryUV: 0
     useFileUnits: 1
-    optimizeMeshForGPU: 1
     keepQuads: 0
     weldVertices: 0
+    bakeAxisConversion: 0
     preserveHierarchy: 0
+    skinWeightsMode: 0
+    maxBonesPerVertex: 4
+    minBoneWeight: 0.001
+    optimizeBones: 1
+    meshOptimizationFlags: -1
     indexFormat: 0
     secondaryUVAngleDistortion: 8
     secondaryUVAreaDistortion: 15.000001
     secondaryUVHardAngle: 88
+    secondaryUVMarginMethod: 0
+    secondaryUVMinLightmapResolution: 40
+    secondaryUVMinObjectScale: 1
     secondaryUVPackMargin: 4
     useFileScale: 1
-    previousCalculatedGlobalScale: 1
-    hasPreviousCalculatedGlobalScale: 0
+    strictVertexDataChecks: 0
   tangentSpace:
     normalSmoothAngle: 60
     normalImportMode: 0
@@ -103,10 +196,10 @@ ModelImporter:
     legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 0
     blendShapeNormalImportMode: 1
     normalSmoothingSource: 0
+  referencedClips: []
   importAnimation: 0
-  copyAvatar: 0
   humanDescription:
-    serializedVersion: 2
+    serializedVersion: 3
     human: []
     skeleton: []
     armTwist: 0.5
@@ -116,21 +209,20 @@ ModelImporter:
     armStretch: 0.05
     legStretch: 0.05
     feetSpacing: 0
+    globalScale: 1
     rootMotionBoneName: 
     hasTranslationDoF: 0
     hasExtraRoot: 0
     skeletonHasParents: 1
   lastHumanDescriptionAvatarSource: {instanceID: 0}
+  autoGenerateAvatarMappingIfUnspecified: 1
   animationType: 0
   humanoidOversampling: 1
+  avatarSetup: 0
+  addHumanoidExtraRootOnlyWhenUsingAvatar: 0
+  importBlendShapeDeformPercent: 0
+  remapMaterialsIfMaterialImportModeIsNone: 1
   additionalBone: 0
   userData: 
   assetBundleName: 
   assetBundleVariant: 
-AssetOrigin:
-  serializedVersion: 1
-  productId: 291021
-  packageName: Street Props - Prototype Collection
-  packageVersion: 1.0.0
-  assetPath: Assets/Prototype Collection/Assets/FBX/Pedestrian Barrier/Pedestrian_Barrier_lod04.fbx
-  uploadId: 703002

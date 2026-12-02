@@ -34,22 +34,27 @@ public static class GameplaySetup
         EditorSceneManager.SaveOpenScenes();
     }
 
+    const string FullMapPath = Root + "/Minimap/FullMap.png";
+
     [MenuItem("Game/Bake Road Map")]
     public static string BakeRoadMap()
     {
         var manager = Object.FindFirstObjectByType<TSMainManager>(FindObjectsInactive.Include);
         if (manager == null) return "No iTSManager in the scene";
 
+        // Everything drawn: road surfaces (traffic roads and roads traffic doesn't use: the airport's runway, taxiways and
+        // causeway...), building footprints seen from above, and the airport island's ground.
+        unreadableMeshes = 0;
+        var roads = MapRoadSurfaces();
+        var buildings = MapBuildingRenderers();
+        var land = MapLandRenderers();
+
         Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
-        foreach (var lane in manager.lanes)
-        {
-            foreach (var p in lane.points)
-            {
-                min = Vector2.Min(min, new Vector2(p.point.x, p.point.z));
-                max = Vector2.Max(max, new Vector2(p.point.x, p.point.z));
-            }
-        }
-        const float margin = 80f;
+        System.Action<Vector3> grow = p => { min = Vector2.Min(min, new Vector2(p.x, p.z)); max = Vector2.Max(max, new Vector2(p.x, p.z)); };
+        foreach (var lane in manager.lanes) foreach (var p in lane.points) grow(p.point);
+        foreach (var r in roads) { grow(r.bounds.min); grow(r.bounds.max); }
+        foreach (var r in land) { grow(r.bounds.min); grow(r.bounds.max); }
+        const float margin = 60f;
         float size = Mathf.Max(max.x - min.x, max.y - min.y) + margin * 2f;
         Vector2 centre = (min + max) * 0.5f;
         Vector2 worldMin = centre - Vector2.one * size * 0.5f;
@@ -67,28 +72,43 @@ public static class GameplaySetup
             foreach (var connector in lane.connectors) StampLine(connector.points, worldMin, pixelsPerMetre, resolution, laneRadius, outline, depth);
         }
 
+        // Road meshes fill in exactly; then a thin edge around every road.
+        var roadMask = new bool[depth.Length];
+        var airportRoads = new bool[depth.Length];
+        var pavedMask = new bool[depth.Length];
+        foreach (var r in roads)
+            Rasterize(r.mesh, r.matrix, float.NegativeInfinity, worldMin, pixelsPerMetre, resolution, r.kind == 0 ? roadMask : r.kind == 1 ? airportRoads : pavedMask);
+        // The airport's roads (the causeway is narrow) are drawn a little wider so they read like the city's.
+        var wide = Dilate(airportRoads, resolution, Mathf.Max(1, Mathf.RoundToInt(2.5f * pixelsPerMetre)));
+        for (int i = 0; i < roadMask.Length; i++) roadMask[i] |= wide[i];
+        int edgePixels = Mathf.Max(1, Mathf.RoundToInt(outline * pixelsPerMetre));
+        var nearRoad = Dilate(roadMask, resolution, edgePixels);
+        for (int i = 0; i < depth.Length; i++)
+        {
+            if (roadMask[i]) depth[i] = Mathf.Max(depth[i], 1f);
+            else if (nearRoad[i] && depth[i] < -outline) depth[i] = -outline * 0.5f;
+        }
+
+        // Buildings: the parts of each building more than 2.5 m above its base, flattened (roofs, upper walls).
+        var buildingMask = new bool[depth.Length];
+        foreach (var b in buildings)
+        {
+            var filter = b.GetComponent<MeshFilter>();
+            Rasterize(filter.sharedMesh, b.transform.localToWorldMatrix, b.bounds.min.y + 2.5f, worldMin, pixelsPerMetre, resolution, buildingMask);
+        }
+        var landMask = new bool[depth.Length];
+        foreach (var l in land) Rasterize(l.GetComponent<MeshFilter>().sharedMesh, l.transform.localToWorldMatrix, float.NegativeInfinity, worldMin, pixelsPerMetre, resolution, landMask);
+
         var pixels = new Color32[depth.Length];
-        byte bg = 34, edge = 88, road = 168;
+        byte bg = 34, edge = 88, road = 168, paved = 74;   // paved: the airport apron, a lighter ground
         for (int i = 0; i < depth.Length; i++)
         {
             float d = depth[i];
-            byte v = d >= 0f ? road : d >= -outline ? edge : bg;
-            pixels[i] = new Color32(v, v, v, 255);
+            byte v = d >= 0f ? road : d >= -outline ? edge : pavedMask[i] ? paved : bg;
+            pixels[i] = new Color32(v, buildingMask[i] && v == bg ? (byte)255 : (byte)0, landMask[i] ? (byte)255 : (byte)0, 255);
         }
-        var tex = new Texture2D(resolution, resolution, TextureFormat.RGBA32, false);
-        tex.SetPixels32(pixels);
-        tex.Apply();
-        Directory.CreateDirectory(Path.GetDirectoryName(RoadMapPath));
-        File.WriteAllBytes(RoadMapPath, tex.EncodeToPNG());
-        Object.DestroyImmediate(tex);
-        AssetDatabase.ImportAsset(RoadMapPath, ImportAssetOptions.ForceUpdate);
-        var importer = (TextureImporter)AssetImporter.GetAtPath(RoadMapPath);
-        importer.textureType = TextureImporterType.Default;
-        importer.wrapMode = TextureWrapMode.Clamp;
-        importer.mipmapEnabled = true;
-        importer.filterMode = FilterMode.Trilinear;
-        importer.maxTextureSize = resolution;
-        importer.SaveAndReimport();
+        // The minimap only reads it at 1024.
+        SaveMapTexture(RoadMapPath, pixels, resolution, 1024);
 
         var data = AssetDatabase.LoadAssetAtPath<MiniMapData>(MapDataPath);
         if (data == null)
@@ -99,9 +119,200 @@ public static class GameplaySetup
         data.roadMap = AssetDatabase.LoadAssetAtPath<Texture2D>(RoadMapPath);
         data.worldMin = worldMin;
         data.worldSize = size;
+
+        // The full map's look, finished here at full size (too slow to build on a phone while loading).
+        var mapUI = Object.FindFirstObjectByType<GameMapUI>(FindObjectsInactive.Include);
+        if (mapUI != null)
+        {
+            Color edgeColour;
+            var full = mapUI.ComposeFullMap(pixels, resolution, size, out edgeColour);
+            SaveMapTexture(FullMapPath, full, resolution, resolution);
+            data.fullMap = AssetDatabase.LoadAssetAtPath<Texture2D>(FullMapPath);
+            data.fullMapEdge = edgeColour;
+        }
         EditorUtility.SetDirty(data);
         AssetDatabase.SaveAssets();
-        return "Road map baked: world " + size.ToString("F0") + " m from " + worldMin;
+        return "Road map baked: world " + size.ToString("F0") + " m from " + worldMin + ", " + roads.Count + " road meshes, " +
+               buildings.Count + " building meshes" + (unreadableMeshes > 0 ? ", " + unreadableMeshes + " MESHES UNREADABLE (left out)" : "") + (mapUI != null ? ", full map baked" : ", no GameMapUI: full map built at runtime");
+    }
+
+    static void SaveMapTexture(string path, Color32[] pixels, int resolution, int maxSize)
+    {
+        var tex = new Texture2D(resolution, resolution, TextureFormat.RGBA32, false);
+        tex.SetPixels32(pixels);
+        tex.Apply();
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllBytes(path, tex.EncodeToPNG());
+        Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        importer.textureType = TextureImporterType.Default;
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.mipmapEnabled = true;
+        importer.filterMode = FilterMode.Trilinear;
+        importer.maxTextureSize = maxSize;
+        importer.npotScale = TextureImporterNPOTScale.None;
+        importer.alphaSource = TextureImporterAlphaSource.None;
+        importer.textureCompression = TextureImporterCompression.CompressedHQ;
+        importer.SaveAndReimport();
+    }
+
+    struct MapMesh
+    {
+        public Mesh mesh;
+        public Matrix4x4 matrix;
+        public Bounds bounds;
+        public int kind;   // 0 road, 1 airport road, 2 paved area
+    }
+
+    // Road surfaces: the traffic roads' own meshes (their colliders), plus the airport's runway, taxiways, apron and the
+    // causeway road to it.
+    static List<MapMesh> MapRoadSurfaces()
+    {
+        var list = new List<MapMesh>();
+        var scene = SceneManager.GetActiveScene();
+        var roadRoot = scene.GetRootGameObjects().FirstOrDefault(g => g.name == "Traffic Road Colliders");
+        if (roadRoot != null)
+        {
+            foreach (var c in roadRoot.GetComponentsInChildren<MeshCollider>(true))
+                if (c.sharedMesh != null) list.Add(new MapMesh { mesh = c.sharedMesh, matrix = c.transform.localToWorldMatrix, bounds = c.bounds });
+        }
+        var airport = scene.GetRootGameObjects().FirstOrDefault(g => g.name == "Airport");
+        if (airport != null)
+        {
+            foreach (var r in airport.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var m = r.sharedMaterial;
+                var filter = r.GetComponent<MeshFilter>();
+                if (m == null || filter == null || filter.sharedMesh == null || r.bounds.size.y > 2f) continue;
+                bool asphalt = m.name.StartsWith("AirportAsphalt");
+                bool apron = m.name.StartsWith("AirportConcrete") && r.name.StartsWith("Combined") && r.name.EndsWith("_Off");
+                if (!asphalt && !apron) continue;
+                list.Add(new MapMesh { mesh = filter.sharedMesh, matrix = r.transform.localToWorldMatrix, bounds = r.bounds, kind = asphalt ? 1 : 2 });
+            }
+        }
+        return list;
+    }
+
+    // Buildings: the city's building groups, shops, the airport's terminal, tower and hangars. Only meshes at least 3 m tall.
+    static List<MeshRenderer> MapBuildingRenderers()
+    {
+        var list = new List<MeshRenderer>();
+        var scene = SceneManager.GetActiveScene();
+        var env = scene.GetRootGameObjects().FirstOrDefault(g => g.name == "env");
+        string[] groups = { "Building 01", "Building 02", "Building 03", "Bus and casino", "Cafe", "Petrol pump", "Miami Clothing Store", "Gangfire Weapon Shop" };
+        if (env != null)
+        {
+            foreach (Transform child in env.transform)
+                if (groups.Any(g => child.name.StartsWith(g))) CollectBuildings(child, list);
+        }
+        var airport = scene.GetRootGameObjects().FirstOrDefault(g => g.name == "Airport");
+        if (airport != null)
+        {
+            foreach (Transform child in airport.transform)
+                if (child.name.StartsWith("Hangar") || child.name == "Control Tower" || child.name == "Terminal") CollectBuildings(child, list);
+            var combined = airport.transform.Find("Combined");
+            if (combined != null)
+                foreach (var r in combined.GetComponentsInChildren<MeshRenderer>(true))
+                    if ((r.name.Contains("AirportWall") || r.name.Contains("AirportRoof")) && r.GetComponent<MeshFilter>() != null) list.Add(r);
+        }
+        return list;
+    }
+
+    static void CollectBuildings(Transform root, List<MeshRenderer> list)
+    {
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            var filter = r.GetComponent<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null || r.bounds.size.y < 3f) continue;
+            list.Add(r);
+        }
+    }
+
+    // Land the city's roads don't enclose: the airport island.
+    static List<MeshRenderer> MapLandRenderers()
+    {
+        var list = new List<MeshRenderer>();
+        var airport = SceneManager.GetActiveScene().GetRootGameObjects().FirstOrDefault(g => g.name == "Airport");
+        var grass = airport != null ? airport.transform.Find("Island/Grass") : null;
+        if (grass != null && grass.GetComponent<MeshRenderer>() != null && grass.GetComponent<MeshFilter>() != null) list.Add(grass.GetComponent<MeshRenderer>());
+        return list;
+    }
+
+    static int unreadableMeshes;
+
+    // Marks every pixel whose centre a triangle covers, seen from above (triangles wholly below minY are skipped).
+    static void Rasterize(Mesh mesh, Matrix4x4 matrix, float minY, Vector2 worldMin, float ppm, int res, bool[] mask)
+    {
+        if (mesh == null) return;
+        var vertices = mesh.vertices;
+        if (vertices.Length == 0 && mesh.vertexCount > 0 && EditorUtility.IsPersistent(mesh))
+        {
+            // A non-readable mesh whose CPU copy was released (after Play mode): unloaded, it comes back from disk with it.
+            Resources.UnloadAsset(mesh);
+            vertices = mesh.vertices;
+        }
+        if (vertices.Length == 0 && mesh.vertexCount > 0)
+        {
+            unreadableMeshes++;
+            return;
+        }
+        var points = new Vector3[vertices.Length];
+        for (int i = 0; i < vertices.Length; i++) points[i] = matrix.MultiplyPoint3x4(vertices[i]);
+        for (int sub = 0; sub < mesh.subMeshCount; sub++)
+        {
+            if (mesh.GetTopology(sub) != MeshTopology.Triangles) continue;
+            var tris = mesh.GetTriangles(sub);
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                Vector3 a = points[tris[t]], b = points[tris[t + 1]], c = points[tris[t + 2]];
+                if (Mathf.Max(a.y, Mathf.Max(b.y, c.y)) < minY) continue;
+                Vector2 pa = new Vector2((a.x - worldMin.x) * ppm, (a.z - worldMin.y) * ppm);
+                Vector2 pb = new Vector2((b.x - worldMin.x) * ppm, (b.z - worldMin.y) * ppm);
+                Vector2 pc = new Vector2((c.x - worldMin.x) * ppm, (c.z - worldMin.y) * ppm);
+                float area = (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x);
+                if (Mathf.Abs(area) < 1e-6f) continue;
+                int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(pa.x, Mathf.Min(pb.x, pc.x))));
+                int x1 = Mathf.Min(res - 1, Mathf.CeilToInt(Mathf.Max(pa.x, Mathf.Max(pb.x, pc.x))));
+                int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(pa.y, Mathf.Min(pb.y, pc.y))));
+                int y1 = Mathf.Min(res - 1, Mathf.CeilToInt(Mathf.Max(pa.y, Mathf.Max(pb.y, pc.y))));
+                float sign = Mathf.Sign(area);
+                for (int y = y0; y <= y1; y++)
+                {
+                    float py = y + 0.5f;
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        float px = x + 0.5f;
+                        float w0 = ((pb.x - pa.x) * (py - pa.y) - (pb.y - pa.y) * (px - pa.x)) * sign;
+                        float w1 = ((pc.x - pb.x) * (py - pb.y) - (pc.y - pb.y) * (px - pb.x)) * sign;
+                        float w2 = ((pa.x - pc.x) * (py - pc.y) - (pa.y - pc.y) * (px - pc.x)) * sign;
+                        if (w0 >= 0f && w1 >= 0f && w2 >= 0f) mask[y * res + x] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // True within Radius pixels (a square) of any marked pixel.
+    static bool[] Dilate(bool[] mask, int res, int radius)
+    {
+        var across = new bool[mask.Length];
+        for (int y = 0; y < res; y++)
+        {
+            int last = -1000000;
+            for (int x = 0; x < res; x++) { if (mask[y * res + x]) last = x; if (x - last <= radius) across[y * res + x] = true; }
+            last = 1000000;
+            for (int x = res - 1; x >= 0; x--) { if (mask[y * res + x]) last = x; if (last - x <= radius) across[y * res + x] = true; }
+        }
+        var result = new bool[mask.Length];
+        for (int x = 0; x < res; x++)
+        {
+            int last = -1000000;
+            for (int y = 0; y < res; y++) { if (across[y * res + x]) last = y; if (y - last <= radius) result[y * res + x] = true; }
+            last = 1000000;
+            for (int y = res - 1; y >= 0; y--) { if (across[y * res + x]) last = y; if (last - y <= radius) result[y * res + x] = true; }
+        }
+        return result;
     }
 
     static void StampLine(TSPoints[] points, Vector2 worldMin, float ppm, int res, float radius, float outline, float[] depth)

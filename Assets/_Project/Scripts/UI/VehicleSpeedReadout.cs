@@ -200,6 +200,12 @@ namespace OpenworldCrime.UI
                 float halfSeen = Mathf.Abs(Vector3.Dot(camRight, car.right)) * carHalfWidth + Mathf.Abs(Vector3.Dot(camRight, car.forward)) * carHalfLength;
                 Vector3 side = view.WorldToScreenPoint(anchor - camRight * halfSeen);
                 float left = Mathf.Min(side.x, screen.x);
+                // The ambulance's tall box is wider on screen than its colliders: the edge of its drawn body instead.
+                if (car.name.IndexOf("Ambulance", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    CarSideHud.ScreenEdges(car, view, screen.x, out float bodyLeft, out _);
+                    left = Mathf.Min(left, bodyLeft);
+                }
                 target = new Vector2(left - sideGap * scale, screen.y + verticalOffset * scale);
             }
             else

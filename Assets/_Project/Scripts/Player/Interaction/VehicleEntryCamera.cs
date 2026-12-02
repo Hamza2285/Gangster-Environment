@@ -16,6 +16,8 @@ namespace OpenworldCrime.Player
     /// - Bailing out of a moving vehicle: the player camera starts exactly where the vehicle camera was and blends onto the
     ///   third-person camera, which follows the diving / tumbling character; while he is down it tilts toward his body, so a
     ///   character lying on the road is framed instead of sitting at the bottom edge.
+    /// - Getting in and driving: the camera is never left under the road or ground at its spot (a blend or a camera mode that
+    ///   dips below it showed the water plane under the city instead of the street); it is lifted just above it.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(100)] // after the vehicle camera has placed itself this frame
@@ -44,6 +46,16 @@ namespace OpenworldCrime.Player
         [Tooltip("Seconds of the swing into that view (it starts as the character climbs in, so keep it short enough to turn " +
                  "away before the legs pass the door sill).")]
         [SerializeField, Min(0.05f)] private float enterPullDuration = 0.6f;
+        [Header("Tall Vehicle Get-in View")]
+        [Tooltip("Vehicles whose drawn body is at least this tall (m), e.g. the ambulance, are watched from beside the driver door " +
+                 "from beside the cab on the far side of the driver door instead (a view from behind would sit inside the box).")]
+        [SerializeField, Min(1f)] private float tallVehicleHeight = 2f;
+        [Tooltip("Distance (m) of that view out from the side of the body.")]
+        [SerializeField, Min(0.5f)] private float sideViewDistance = 2.4f;
+        [Tooltip("How far (m) behind the driver seat that view stands.")]
+        [SerializeField] private float sideViewBack = 0.3f;
+        [Tooltip("Height (m) of that view above the driver seat.")]
+        [SerializeField] private float sideViewHeight = 1.4f;
         [Header("Passenger Side Get-in View")]
         [Tooltip("Getting in through the passenger door, the camera swings smoothly to straight behind the car (the climb in and " +
                  "the slide across are hidden by the car body). Horizontal distance (m) behind the middle of the front seats.")]
@@ -55,6 +67,8 @@ namespace OpenworldCrime.Player
         [SerializeField] private float passengerViewLookHeight = 0.95f;
         [Tooltip("Layers that keep the view in front of walls.")]
         [SerializeField] private LayerMask pullBackObstacles = 1;
+        [Tooltip("The camera is kept at least this far (m) above the ground under it while getting in and driving.")]
+        [SerializeField, Min(0f)] private float groundClearance = 0.35f;
         [Tooltip("Seconds of the blend from the player camera into the vehicle camera once seated.")]
         [SerializeField, Min(0f)] private float vehicleBlendDuration = 1f;
         [Tooltip("Seconds of the blend from the vehicle camera onto the third-person camera when bailing out of a moving vehicle.")]
@@ -93,6 +107,7 @@ namespace OpenworldCrime.Player
         private Quaternion viewStartRotation;
         private Vector3 viewTargetPosition;
         private Quaternion viewTargetRotation;
+        private Transform swingAroundFrontOf;
 
         private void Awake()
         {
@@ -188,6 +203,40 @@ namespace OpenworldCrime.Player
             }
             UpdateBailLook();
             UpdatePullBack();
+            UpdateBlend();
+            KeepAboveGround();
+        }
+
+        private readonly RaycastHit[] groundHits = new RaycastHit[8];
+
+        // Lifts the camera in use (vehicle camera while seated, player camera while getting in) above the ground under it. The
+        // probe starts just above the vehicle (not the sky), so a bridge or a roof overhead never counts as ground.
+        private void KeepAboveGround()
+        {
+            if (vehicleInteraction == null) return;
+            VehicleInteractionState state = vehicleInteraction.State;
+            if (state != VehicleInteractionState.InVehicle && state != VehicleInteractionState.Entering) return;
+            IVehicleController vehicle = vehicleInteraction.CurrentVehicle;
+            if (vehicle == null || (vehicle as Object) == null || vehicle is IFlyingVehicle) return;
+            Camera view = state == VehicleInteractionState.InVehicle ? vehicle.GetActiveCamera() : playerCamera;
+            if (view == null || !view.isActiveAndEnabled) return;
+            Transform car = vehicle.transform;
+            Vector3 position = view.transform.position;
+            float top = Mathf.Max(car.position.y + 2.5f, position.y + 0.5f);
+            int count = Physics.RaycastNonAlloc(new Vector3(position.x, top, position.z), Vector3.down, groundHits, top - position.y + 0.5f + groundClearance,
+                ~0, QueryTriggerInteraction.Ignore);
+            float ground = float.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                Transform hit = groundHits[i].transform;
+                if (hit.IsChildOf(car) || hit.IsChildOf(transform.root) || hit.GetComponentInParent<Rigidbody>() != null) continue;
+                ground = Mathf.Max(ground, groundHits[i].point.y);
+            }
+            if (position.y < ground + groundClearance) view.transform.position = new Vector3(position.x, ground + groundClearance, position.z);
+        }
+
+        private void UpdateBlend()
+        {
             if (blendCamera == null || blendTime < 0f) return;
             blendTime += Time.deltaTime;
             float k = SmootherStep(blendTime / vehicleBlendDuration);
@@ -213,6 +262,17 @@ namespace OpenworldCrime.Player
             Vector3 flatStart = new Vector3(fromStart.x, 0f, fromStart.z);
             Vector3 flatTarget = new Vector3(fromTarget.x, 0f, fromTarget.z);
             Vector3 flat = Vector3.Slerp(flatStart.normalized, flatTarget.normalized, k) * Mathf.Lerp(flatStart.magnitude, flatTarget.magnitude, k);
+            if (swingAroundFrontOf != null)
+            {
+                // Tall vehicle: around the front of the cab (car-space angles never cross straight behind, where the box is).
+                Transform car = swingAroundFrontOf;
+                Vector3 a = car.InverseTransformDirection(flatStart), b = car.InverseTransformDirection(flatTarget);
+                float angle = Mathf.Lerp(Mathf.Atan2(a.x, a.z), Mathf.Atan2(b.x, b.z), k);
+                Vector3 local = new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+                Vector3 world = car.TransformDirection(local);
+                world.y = 0f;
+                flat = world.normalized * Mathf.Lerp(flatStart.magnitude, flatTarget.magnitude, k);
+            }
             Vector3 position = viewPivot + flat + Vector3.up * Mathf.Lerp(fromStart.y, fromTarget.y, k);
             playerCamera.transform.SetPositionAndRotation(position, Quaternion.Slerp(viewStartRotation, viewTargetRotation, k));
             if (pullTime >= enterPullDuration) pullTime = enterPullDuration; // keep holding the view until the get-in ends
@@ -232,6 +292,7 @@ namespace OpenworldCrime.Player
             behind.Normalize();
             Vector3 focus, position;
             Vector3 pivot = seat.position;
+            swingAroundFrontOf = null;
             if (vehicleInteraction.IsEnteringFromPassengerSide)
             {
                 // Straight behind the car: the body hides the climb in and the slide across to the wheel.
@@ -239,6 +300,20 @@ namespace OpenworldCrime.Player
                 focus = middle + Vector3.up * passengerViewLookHeight;
                 pivot = middle;
                 position = middle + behind * passengerViewDistance + Vector3.up * passengerViewHeight;
+            }
+            else if (CarSideHud.BodyBox(car).size.y >= tallVehicleHeight)
+            {
+                // Tall body (ambulance box): a view from behind would sit inside it. Beside the cab on the far side of the
+                // driver door instead (the right side of a left-hand-drive van), out from the body and level with the seat,
+                // looking across the cab at the door, so the cab hides the legs going in.
+                Bounds box = CarSideHud.BodyBox(car);
+                Vector3 seatLocal = car.InverseTransformPoint(seat.position);
+                float farSide = -seatSide;
+                float sideEdge = farSide > 0f ? box.max.x : -box.min.x;
+                Vector3 local = new Vector3(farSide * (sideEdge + sideViewDistance), seatLocal.y + sideViewHeight, seatLocal.z - sideViewBack);
+                position = car.TransformPoint(local);
+                focus = seat.position + Vector3.up * enterViewLookHeight;
+                swingAroundFrontOf = car;
             }
             else
             {

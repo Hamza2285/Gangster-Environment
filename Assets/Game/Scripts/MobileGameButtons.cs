@@ -100,11 +100,16 @@ public class MobileGameButtons : MonoBehaviour
         Color blue = new Color(0.1f, 0.35f, 0.8f, 0.65f);
 
         // The minimap itself (top left): tap it to open the full map. Invisible; follows the minimap each frame.
-        minimapHotspot = Add("", "M_Map", new Vector2(0f, 1f), new Vector2(175f, -245f), 280f, Color.clear, 10, () => Free() && !MapOpen());
+        // It opens the map directly (on some phones the press through the M_Map input never reached the map).
+        minimapHotspot = Add("", "", new Vector2(0f, 1f), new Vector2(175f, -245f), 280f, Color.clear, 10, () => Free() && !MapOpen());
         minimapHotspot.graphic = null;   // no press flash
+        minimapHotspot.onPress = () => { if (map != null) map.OpenFullMap(); };
         // Standing at a vehicle: get in (replaces Touch Controls' always-on CAR button, same input).
         enterButton = Add("ENTER\nCAR", "M_Vehicle", new Vector2(1f, 0f), new Vector2(-130f, 550f), 135f, new Color(0.15f, 0.5f, 0.2f, 0.75f), 22,
             () => Free() && !MapOpen() && !GamePlayer.InVehicle && FocusedVehicle() != null);
+        // The tap asks for the get-in directly (not through the input), so it also works for a car found by the fallback search.
+        enterButton.action = "";
+        enterButton.onPress = EnterFocusedVehicle;
         // Whatever the player can interact with right now (buy food at a beach cart, enter a shop): its own label, the interact input.
         actionButton = Add("ACTION", "M_Interact", new Vector2(0.5f, 0f), new Vector2(0f, 330f), 160f, new Color(0.85f, 0.45f, 0.1f, 0.8f), 22,
             () => Free() && !MapOpen() && !GamePlayer.InVehicle && FocusPrompt() != null && !GamePromptShown());
@@ -202,6 +207,24 @@ public class MobileGameButtons : MonoBehaviour
         }
     }
 
+    // The HUD's "Enter / Steal Vehicle" prompt (UIManager) shows on phones too: a tap on it gets in, like the door button.
+    bool vehiclePromptWired;
+    void WireVehiclePrompt()
+    {
+        if (vehiclePromptWired) return;
+        foreach (var image in FindObjectsByType<Image>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (image.name != "VehiclePrompt") continue;
+            image.raycastTarget = true;
+            var tap = image.GetComponent<TapButton>();
+            if (tap == null) tap = image.gameObject.AddComponent<TapButton>();
+            tap.action = "M_Vehicle";
+            tap.graphic = image;
+            vehiclePromptWired = true;
+            break;
+        }
+    }
+
     // The vehicle the current character could get into right now (Ghost's PlayerVehicleInteraction picks it), or null.
     static OpenworldCrime.Vehicles.IVehicleInteractionTarget FocusedVehicle()
     {
@@ -210,7 +233,46 @@ public class MobileGameButtons : MonoBehaviour
         var interaction = player.transform.GetComponent<OpenworldCrime.Player.PlayerVehicleInteraction>();
         if (interaction == null || interaction.State != OpenworldCrime.Player.VehicleInteractionState.OnFoot) return null;
         var target = interaction.FocusedVehicle;
-        return target != null && (target as Object) != null && target.CanEnter ? target : null;
+        if (target != null && (target as Object) != null && target.CanEnter) return target;
+        return NearbyVehicle(player.transform.position);
+    }
+
+    static void EnterFocusedVehicle()
+    {
+        var player = GamePlayer.Current;
+        var interaction = player != null ? player.transform.GetComponent<OpenworldCrime.Player.PlayerVehicleInteraction>() : null;
+        var target = FocusedVehicle();
+        if (interaction != null && target != null) interaction.RequestEnter(target);
+    }
+
+    // Fallback when the vehicle interaction has nothing in focus (its trigger events can be missed): the enterable vehicle whose
+    // body is within reach of the player, looked up a few times a second.
+    const float NearbyReach = 1.8f;
+    static readonly Collider[] nearbyHits = new Collider[48];
+    static OpenworldCrime.Vehicles.IVehicleInteractionTarget nearbyCache;
+    static float nextNearbyScan;
+
+    static OpenworldCrime.Vehicles.IVehicleInteractionTarget NearbyVehicle(Vector3 position)
+    {
+        if (Time.unscaledTime >= nextNearbyScan)
+        {
+            nextNearbyScan = Time.unscaledTime + 0.25f;
+            nearbyCache = null;
+            float best = NearbyReach * NearbyReach;
+            Vector3 centre = position + Vector3.up;
+            int count = Physics.OverlapSphereNonAlloc(centre, 4.5f, nearbyHits, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                var hit = nearbyHits[i];
+                if (hit == null) continue;
+                var target = hit.GetComponentInParent<OpenworldCrime.Vehicles.IVehicleInteractionTarget>();
+                if (target == null || (target as Object) == null || !target.CanEnter) continue;
+                Vector3 toBody = hit.bounds.ClosestPoint(centre) - centre;   // bounds: mesh colliders may be non-convex
+                toBody.y = 0f;
+                if (toBody.sqrMagnitude < best) { best = toBody.sqrMagnitude; nearbyCache = target; }
+            }
+        }
+        return nearbyCache != null && (nearbyCache as Object) != null && nearbyCache.CanEnter ? nearbyCache : null;
     }
 
     static bool IsBike(Transform vehicle)
@@ -228,6 +290,7 @@ public class MobileGameButtons : MonoBehaviour
             foreach (var b in FindObjectsByType<VirtualButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (b.name == "Vehicle") touchCarButton = b.gameObject;
         if (touchCarButton != null && touchCarButton.activeSelf) touchCarButton.SetActive(false);
+        WireVehiclePrompt();
 
         if (enterButton == null) return;
         if (enterLabel == null) enterLabel = enterButton.GetComponentInChildren<Text>(true);
@@ -326,6 +389,80 @@ public class MobileGameButtons : MonoBehaviour
         return gamePrompt != null && gamePrompt.activeInHierarchy;
     }
 
+    // Nothing to press may sit under the minimap. The touch controls come from canvases that scale differently (RCC's with
+    // the screen height, Invector's 800x600 HUD with the width), so on phones wider or narrower than 16:9 their top-left
+    // buttons slid under it. Any button overlapping it is moved straight down to just below it (screen pixels), every frame
+    // after the layouts have placed them.
+    readonly List<RectTransform> clearCandidates = new List<RectTransform>();
+    RectTransform weaponSwitch;
+    float nextWeaponLookup;
+    // Space (reference pixels) kept between the minimap and the buttons beside / under it: its soft edge reaches past its rect,
+    // and a closer button looked half hidden behind it on phones.
+    const float MinimapGap = 32f;
+    float nextClearScan;
+
+    void LateUpdate()
+    {
+        if (map == null || !GameInput.MobileControls) return;
+        var mini = map.MinimapRect;
+        if (mini == null || !mini.gameObject.activeInHierarchy) return;
+        var corners = new Vector3[4];
+        mini.GetWorldCorners(corners);
+        Rect miniRect = new Rect(corners[0].x, corners[0].y, corners[2].x - corners[0].x, corners[2].y - corners[0].y);
+        Canvas mapCanvas = mini.GetComponentInParent<Canvas>();
+        if (mapCanvas == null || !mapCanvas.enabled || mapCanvas.renderMode != RenderMode.ScreenSpaceOverlay) return;   // minimap hidden: nothing to clear
+        Canvas ownCanvas = canvasRoot != null ? canvasRoot.GetComponent<Canvas>() : null;
+
+        if (Time.unscaledTime >= nextClearScan)
+        {
+            nextClearScan = Time.unscaledTime + 0.5f;
+            clearCandidates.Clear();
+            // Every pressable thing: uGUI selectables (RCC's pedals, Invector's buttons) and the Touch Controls' virtual buttons.
+            var pressable = new List<RectTransform>();
+            foreach (var sel in FindObjectsByType<Selectable>(FindObjectsSortMode.None)) pressable.Add(sel.transform as RectTransform);
+            foreach (var vb in FindObjectsByType<VirtualButton>(FindObjectsSortMode.None)) pressable.Add(vb.transform as RectTransform);
+            foreach (var r in pressable)
+            {
+                if (r == null || !r.gameObject.activeInHierarchy) continue;
+                var c = r.GetComponentInParent<Canvas>();
+                if (c == null) continue;
+                Canvas root = c.rootCanvas;
+                if (root == ownCanvas || root == mapCanvas || root.renderMode != RenderMode.ScreenSpaceOverlay) continue;
+                if (r.rect.width * root.scaleFactor > Screen.width * 0.35f || r.rect.height * root.scaleFactor > Screen.height * 0.5f) continue;   // stick / drag areas
+                if (!clearCandidates.Contains(r)) clearCandidates.Add(r);
+            }
+        }
+        float Gap = MinimapGap * Mathf.Sqrt(Screen.width / 1920f * Screen.height / 1080f);   // screen pixels, as the HUD scales
+        // The weapon button (Touch Controls' WeaponSwitch, top left) always sits just under the minimap, whatever the phone's
+        // shape: its canvas scales differently from the minimap's, so a fixed place ended up behind it on some phones.
+        if (weaponSwitch == null && Time.unscaledTime >= nextWeaponLookup)
+        {
+            nextWeaponLookup = Time.unscaledTime + 1f;
+            foreach (var vb in FindObjectsByType<VirtualButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (vb.name == "WeaponSwitch") { weaponSwitch = vb.transform as RectTransform; break; }
+        }
+        if (weaponSwitch != null && weaponSwitch.gameObject.activeInHierarchy)
+        {
+            weaponSwitch.GetWorldCorners(corners);
+            float top = Mathf.Max(corners[0].y, corners[2].y);
+            Vector3 p = weaponSwitch.position;
+            p.y += (miniRect.yMin - Gap) - top;   // its top just under the minimap's bottom
+            weaponSwitch.position = p;
+        }
+        foreach (var r in clearCandidates)
+        {
+            if (r == null || !r.gameObject.activeInHierarchy) continue;
+            var own = r.GetComponentInParent<Canvas>();
+            if (own == null || !own.enabled) continue;
+            r.GetWorldCorners(corners);
+            Rect b = new Rect(corners[0].x, corners[0].y, corners[2].x - corners[0].x, corners[2].y - corners[0].y);
+            if (!b.Overlaps(miniRect)) continue;
+            Vector3 p = r.position;
+            p.y -= b.yMax - (miniRect.yMin - Gap);   // its top just under the minimap's bottom
+            r.position = p;
+        }
+    }
+
     void FollowMinimap()
     {
         var mini = map != null ? map.MinimapRect : null;
@@ -343,7 +480,7 @@ public class MobileGameButtons : MonoBehaviour
             if (button == null) continue;
             var b = (RectTransform)button.transform;
             Vector3 p = b.position;
-            p.x = rightEdge + (b.rect.width * 0.5f + 12f) * mine.scaleFactor;
+            p.x = rightEdge + (b.rect.width * 0.5f + MinimapGap) * mine.scaleFactor;
             b.position = p;
         }
     }
@@ -453,6 +590,7 @@ public class MobileGameButtons : MonoBehaviour
     public class TapButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IDragHandler
     {
         public string action;
+        public System.Action onPress;   // called on the press as well (or instead, with no action)
         public Graphic graphic;
         public bool reportsPointer;
         bool held;
@@ -472,7 +610,8 @@ public class MobileGameButtons : MonoBehaviour
             if (held) return;
             held = true;
             Pointer = eventData.position;
-            CrossPlatformInputManager.SetButtonDown(action);
+            if (!string.IsNullOrEmpty(action)) CrossPlatformInputManager.SetButtonDown(action);
+            onPress?.Invoke();
             if (graphic != null) { normal = graphic.color; graphic.color = new Color(normal.r, normal.g, normal.b, Mathf.Min(1f, normal.a + 0.25f)); }
             transform.localScale = Vector3.one * 0.94f;
         }
@@ -483,7 +622,7 @@ public class MobileGameButtons : MonoBehaviour
         {
             if (!held) return;
             held = false;
-            CrossPlatformInputManager.SetButtonUp(action);
+            if (!string.IsNullOrEmpty(action)) CrossPlatformInputManager.SetButtonUp(action);
             if (graphic != null) graphic.color = normal;
             transform.localScale = Vector3.one;
         }

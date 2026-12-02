@@ -267,6 +267,8 @@ public class TSSimpleCar : MonoBehaviour
     /// </summary>
     private float mySpeed = 0f;
     internal float SirenSpeedLimit { get; set; } = float.PositiveInfinity;
+    // Set by TrafficPlayerYield: the speed from which this car can still stop smoothly short of the player in its path.
+    internal float PlayerSpeedLimit { get; set; } = float.PositiveInfinity;
 
     /// <summary>
     /// The velo.
@@ -832,11 +834,12 @@ public class TSSimpleCar : MonoBehaviour
 
     internal void ApplySirenSpeedLimit(float speed, ref float brake, ref float throttle)
     {
-        if (float.IsPositiveInfinity(SirenSpeedLimit)) return;
-        float headroom = SirenSpeedLimit - speed;
+        float limit = Mathf.Min(SirenSpeedLimit, PlayerSpeedLimit);
+        if (float.IsPositiveInfinity(limit)) return;
+        float headroom = limit - speed;
         throttle = Mathf.Min(throttle, Mathf.Clamp01(headroom * 0.45f));
         brake = Mathf.Max(brake, Mathf.Clamp01(-headroom * 0.18f));
-        if (SirenSpeedLimit == 0f) brake = Mathf.Max(brake, 0.48f);
+        if (limit == 0f) brake = Mathf.Max(brake, 0.48f);
     }
 
     /*EXPERIMENTAL CODE FOR ATTEMPTING TO AUTO SWITCH BETWEEN PHYSICS

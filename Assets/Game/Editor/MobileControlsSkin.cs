@@ -137,6 +137,15 @@ public static class MobileControlsSkin
             // The sprint button replaces the "SPRINT" hint above the stick.
             var marker = stick.Find("SprintMarker");
             if (marker != null) marker.gameObject.SetActive(false);
+            // Sprint lock: the sprint icon shows above the stick while dragging; letting go on it keeps sprinting.
+            var joystick = stick.GetComponent<OpenworldCrime.Controls.VirtualJoystick>();
+            if (joystick != null && sprites.ContainsKey("Sprint"))
+            {
+                var so = new SerializedObject(joystick);
+                so.FindProperty("sprintLockSprite").objectReferenceValue = sprites["Sprint"];
+                so.ApplyModifiedPropertiesWithoutUndo();
+                log.AppendLine("  MoveStick: sprint lock icon");
+            }
         }
 
         HideEquipSlotsOnPhones(log);

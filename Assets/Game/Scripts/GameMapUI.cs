@@ -39,6 +39,16 @@ public class GameMapUI : MonoBehaviour
     public Color fullMapRoad = new Color(0.78f, 0.74f, 0.86f, 1f);
     [Tooltip("How far the pink glow reaches from the roads, in metres of world.")]
     public float fullMapGlowReach = 120f;
+    [Tooltip("Buildings seen from above on the full map...")]
+    public Color fullMapBuilding = new Color(0.25f, 0.21f, 0.32f, 1f);
+    [Tooltip("...with this lighter rim, and a short soft shadow on the ground beside them. (Rebake with Game > Bake Road Map.)")]
+    public Color fullMapBuildingEdge = new Color(0.43f, 0.37f, 0.53f, 1f);
+
+    [Header("Place Names")]
+    [Tooltip("District names written on the full map (from the map data's places).")]
+    public Color placeLabelColor = new Color(1f, 1f, 1f, 0.78f);
+    [Tooltip("Seconds the place banner stays up after driving / walking into a district.")]
+    public float placeBannerSeconds = 3f;
 
     [Header("Place Icons")]
     [Tooltip("Soft halo behind every place icon so it stands out on the map (alpha 0 = off).")]
@@ -62,6 +72,7 @@ public class GameMapUI : MonoBehaviour
 
     bool chooseDestinationMode;
     int closedFrame = -1;
+    int openedFrame = -1;
     Text fullMapHelp;
     const string MapHelp = "Left click: set destination     Drag: move map     Scroll: zoom     Right click: remove marker     M: close map";
     const string MobileMapHelp = "Tap: set destination     Tap marker: remove     Drag: move map     Pinch / + –: zoom";
@@ -87,8 +98,18 @@ public class GameMapUI : MonoBehaviour
     Image fullPingImage;
     UIRouteLine fullRoute;
     float fullZoom = 1f;
-    // At zoom 1 the square map covers the screen; the lowest zoom fits the whole map on it.
+    // At zoom 1 the square map covers the whole screen, and that is as far out as it goes (no empty space around it).
     float fullMinZoom = 1f;
+    readonly List<RectTransform> placeLabels = new List<RectTransform>();
+
+    // The district banner: shown for a few seconds on entering a named place.
+    RectTransform placeBanner;
+    CanvasGroup placeBannerGroup;
+    Text placeBannerText;
+    float placeBannerAt = -100f;
+    int currentPlace = -2;
+    float nextPlaceCheck;
+    readonly Dictionary<int, float> placeShownAt = new Dictionary<int, float>();
     Vector2 fittedViewSize;
     Vector2 fullPan;
     float findPingLeft;
@@ -155,6 +176,7 @@ public class GameMapUI : MonoBehaviour
         BuildMinimap();
         BuildFullMap();
         BuildMessages();
+        BuildPlaceBanner();
     }
 
     void Start()
@@ -239,6 +261,12 @@ public class GameMapUI : MonoBehaviour
         var player = GamePlayer.Current;
         if (player != null && GameInput.MapDown && (IsMapOpen || player.ControlEnabled)) ToggleMap();
         else if (IsMapOpen && GameInput.CancelDown) ToggleMap();
+        // Phones: a finger landing on the minimap opens the full map, read straight from the touch screen (any finger, even with
+        // one on the stick), so no canvas in front of the minimap can swallow the tap. The touch button over it does the same.
+        else if (!IsMapOpen && player != null && player.ControlEnabled && !GamePlayer.MenuOpen && MobileControls()
+                 && miniRoot != null && miniRoot.gameObject.activeInHierarchy && canvas.enabled
+                 && GameInput.PressBeganIn(miniRoot, canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera))
+            OpenFullMap();
 
         if (IsMapOpen)
         {
@@ -256,6 +284,7 @@ public class GameMapUI : MonoBehaviour
         {
             UpdateMinimap(player.transform);
             if (IsMapOpen) UpdateFullMap(player.transform);
+            UpdatePlaceBanner(player);
         }
         messageText.enabled = Time.unscaledTime < messageUntil;
         hintText.enabled = !IsMapOpen;
@@ -273,6 +302,7 @@ public class GameMapUI : MonoBehaviour
             CenterOnPlayer();
         }
         if (!IsMapOpen) closedFrame = Time.frameCount;
+        else openedFrame = Time.frameCount;
         var player = GamePlayer.Current;
         if (player != null)
         {
@@ -286,6 +316,12 @@ public class GameMapUI : MonoBehaviour
             fullMapHelp.text = MobileControls() ? MobileMapHelp : MapHelp;
         }
         routeDirty = true;
+    }
+
+    /// <summary>Opens the full map (the touch minimap's tap calls this directly, not through the M input and its checks).</summary>
+    public void OpenFullMap()
+    {
+        if (!IsMapOpen && fullPanel != null) ToggleMap();
     }
 
     // Opened from inside the taxi: closing it (Esc or M) is how the player confirms the destination.
@@ -303,7 +339,8 @@ public class GameMapUI : MonoBehaviour
         Vector2 pointer = GameInput.PointerPosition;
         if (GameInput.SecondaryClickDown && WaypointSystem.Instance != null) WaypointSystem.Instance.ClearMarker();
 
-        if (GameInput.PrimaryClickDown)
+        // The tap that opened the map (on the minimap) is not also a tap on the map.
+        if (GameInput.PrimaryClickDown && Time.frameCount != openedFrame)
         {
             if (Over(findPlayerButton, pointer)) FindPlayer();
             else if (Over(zoomInButton, pointer)) SetFullZoom(fullZoom * 1.5f, Vector2.zero);
@@ -429,11 +466,14 @@ public class GameMapUI : MonoBehaviour
     {
         Rect view = fullViewport.rect;
         fittedViewSize = view.size;
+        // The square map is as wide as the screen's longer side, so even fully zoomed out it fills the screen.
         float side = Mathf.Max(view.width, view.height);
-        fullMinZoom = Mathf.Min(view.width, view.height) / side;
+        fullMinZoom = 1f;
         fullMap.sizeDelta = Vector2.one * side;
         fullRoute.rectTransform.sizeDelta = Vector2.one * side;
         fullZoom = Mathf.Clamp(fullZoom, fullMinZoom, MaxFullZoom);
+        var places = mapData.places;
+        for (int i = 0; i < placeLabels.Count && places != null && i < places.Length; i++) placeLabels[i].anchoredPosition = FullLocal(places[i].LabelPosition);
         ApplyFullZoom();
     }
 
@@ -465,6 +505,7 @@ public class GameMapUI : MonoBehaviour
         Vector3 iconScale = Vector3.one / fullZoom;
         fullPlayer.localScale = fullMarker.localScale = fullTaxi.localScale = iconScale;
         foreach (var rects in placeIcons.Values) if (rects[1] != null) rects[1].localScale = iconScale;
+        foreach (var label in placeLabels) label.localScale = iconScale;
         fullRoute.SetSizeScale(1f / fullZoom);
         SetKnob(fullSliderKnob, fullSliderTrack, fullZoom, fullMinZoom, MaxFullZoom);
     }
@@ -867,6 +908,21 @@ public class GameMapUI : MonoBehaviour
         map.raycastTarget = false;
         bg.color = fullMapEdgeColor; // the panel continues the map's own edge colour: no visible border
 
+        // District names, under the route and the icons; they keep their size on screen like the icons.
+        if (mapData.places != null)
+        {
+            foreach (var place in mapData.places)
+            {
+                var label = NewText(place.name.ToUpperInvariant(), fullMap, 21, TextAnchor.MiddleCenter, placeLabelColor);
+                label.fontStyle = FontStyle.Bold;
+                label.rectTransform.sizeDelta = new Vector2(320f, 30f);
+                var outline = label.gameObject.AddComponent<Outline>();
+                outline.effectColor = new Color(0.05f, 0.02f, 0.08f, 0.85f);
+                outline.effectDistance = new Vector2(1.5f, -1.5f);
+                placeLabels.Add(label.rectTransform);
+            }
+        }
+
         fullRoute = NewRoute("Route", fullMap, 7f);
         fullMarker = NewImage("Marker", fullMap, diamondSprite, markerColor, 30f);
         fullTaxi = NewImage("Taxi", fullMap, circleSprite, taxiColor, 18f);
@@ -949,6 +1005,101 @@ public class GameMapUI : MonoBehaviour
         AddShadow(hintText);
     }
 
+    // A small dark panel at the top of the screen: a pink caption and the district's name.
+    void BuildPlaceBanner()
+    {
+        placeBanner = NewRect("Place Banner", canvas.transform);
+        placeBanner.anchorMin = placeBanner.anchorMax = new Vector2(0.5f, 1f);
+        placeBanner.pivot = new Vector2(0.5f, 1f);
+        placeBanner.sizeDelta = new Vector2(420f, 78f);
+        placeBanner.anchoredPosition = new Vector2(0f, -150f);
+        placeBannerGroup = placeBanner.gameObject.AddComponent<CanvasGroup>();
+        placeBannerGroup.blocksRaycasts = placeBannerGroup.interactable = false;
+        var back = placeBanner.gameObject.AddComponent<Image>();
+        back.color = new Color(0.07f, 0.04f, 0.1f, 0.82f);
+        back.raycastTarget = false;
+
+        var accent = NewImage("Accent", placeBanner, null, fullMapGlow, 1f);
+        accent.anchorMin = new Vector2(0f, 0f);
+        accent.anchorMax = new Vector2(1f, 0f);
+        accent.pivot = new Vector2(0.5f, 0f);
+        accent.sizeDelta = new Vector2(0f, 4f);
+        accent.anchoredPosition = Vector2.zero;
+
+        var caption = NewText("NOW ENTERING", placeBanner, 15, TextAnchor.MiddleCenter, fullMapGlow);
+        caption.fontStyle = FontStyle.Bold;
+        caption.rectTransform.anchorMin = caption.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+        caption.rectTransform.sizeDelta = new Vector2(400f, 20f);
+        caption.rectTransform.anchoredPosition = new Vector2(0f, -17f);
+
+        placeBannerText = NewText("", placeBanner, 32, TextAnchor.MiddleCenter, Color.white);
+        placeBannerText.fontStyle = FontStyle.Bold;
+        placeBannerText.rectTransform.sizeDelta = new Vector2(600f, 40f);
+        placeBannerText.rectTransform.anchoredPosition = new Vector2(0f, -8f);
+        AddShadow(placeBannerText);
+        placeBanner.gameObject.SetActive(false);
+    }
+
+    /// <summary>Shows a district's name in the banner for a few seconds.</summary>
+    public void ShowPlaceBanner(string placeName)
+    {
+        placeBannerText.text = placeName.ToUpperInvariant();
+        placeBanner.sizeDelta = new Vector2(Mathf.Max(300f, placeBannerText.preferredWidth + 90f), placeBanner.sizeDelta.y);
+        placeBannerAt = Time.unscaledTime;
+    }
+
+    // Driving: to the right of the car on screen and a little up (the km/h readout is on its left), off the touch buttons.
+    // On foot: top centre.
+    Vector2 bannerAt, bannerVelocity;
+    bool bannerBesideCar;
+    static readonly Vector2 BannerBesideCar = new Vector2(14f, 158f);
+
+    void PlacePlaceBanner(float slide)
+    {
+        float scale = canvas.scaleFactor;
+        var car = CarSideHud.PlayerCar();
+        if (car != null && CarSideHud.TryBeside(car, BannerBesideCar, scale, out Vector2 at))
+        {
+            placeBanner.pivot = new Vector2(0f, 0.5f);
+            at = CarSideHud.KeepClear(at, placeBanner.rect.size * scale, placeBanner.pivot, 14f * scale, 30f * scale, canvas);
+            if (!bannerBesideCar) { bannerAt = at; bannerVelocity = Vector2.zero; }
+            else bannerAt = Vector2.SmoothDamp(bannerAt, at, ref bannerVelocity, 0.14f, Mathf.Infinity, Time.unscaledDeltaTime);
+            bannerBesideCar = true;
+            placeBanner.position = new Vector3(bannerAt.x, bannerAt.y + slide * 12f * scale, 0f);
+            return;
+        }
+        bannerBesideCar = false;
+        placeBanner.pivot = new Vector2(0.5f, 1f);
+        placeBanner.anchoredPosition = new Vector2(0f, -150f + slide * 12f);
+    }
+
+    void UpdatePlaceBanner(IGamePlayer player)
+    {
+        // Fades in, holds, fades out; hidden while the map or a menu is up.
+        float t = Time.unscaledTime - placeBannerAt;
+        float alpha = t < 0.25f ? t / 0.25f : t < placeBannerSeconds ? 1f : 1f - (t - placeBannerSeconds) / 0.6f;
+        if (IsMapOpen || GamePlayer.MenuOpen) alpha = 0f;
+        alpha = Mathf.Clamp01(alpha);
+        placeBannerGroup.alpha = alpha;
+        if (placeBanner.gameObject.activeSelf != alpha > 0f) placeBanner.gameObject.SetActive(alpha > 0f);
+        if (alpha > 0f) PlacePlaceBanner(1f - Mathf.Clamp01(t / 0.25f));
+        else bannerBesideCar = false;
+
+        if (Time.unscaledTime < nextPlaceCheck) return;
+        nextPlaceCheck = Time.unscaledTime + 0.25f;
+        // Cutscenes and menus: the place is noticed once the player is back in charge.
+        if (IsMapOpen || GamePlayer.MenuOpen || IntroMission.InCutscene || !(player.ControlEnabled || GamePlayer.InVehicle)) return;
+        int place = mapData.PlaceIndexAt(player.transform.position);
+        if (place == currentPlace) return;
+        currentPlace = place;
+        if (place < 0) return;
+        // Going back and forth over a border doesn't repeat the banner.
+        float shown;
+        if (placeShownAt.TryGetValue(place, out shown) && Time.unscaledTime - shown < 45f) return;
+        placeShownAt[place] = Time.unscaledTime;
+        ShowPlaceBanner(mapData.places[place].name);
+    }
+
     static void AddShadow(Text text)
     {
         var shadow = text.gameObject.AddComponent<Shadow>();
@@ -986,9 +1137,14 @@ public class GameMapUI : MonoBehaviour
         return holder;
     }
 
-    // The full map: roads on a deep purple ground, with a soft pink glow blurring out from the road edges into the blocks.
+    // The full map: the finished look baked with the road map (Game > Bake Road Map), or built here from the road map.
     Texture2D MakeFullMapTexture()
     {
+        if (mapData.fullMap != null)
+        {
+            fullMapEdgeColor = mapData.fullMapEdge;
+            return mapData.fullMap;
+        }
         int size = Mathf.Min(mapData.roadMap.width, 1024);
         var copy = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
         Graphics.Blit(mapData.roadMap, copy);
@@ -1000,21 +1156,37 @@ public class GameMapUI : MonoBehaviour
         RenderTexture.active = previous;
         RenderTexture.ReleaseTemporary(copy);
 
-        var pixels = texture.GetPixels32();
-        var road = new float[pixels.Length];
-        var glow = new float[pixels.Length];
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            road[i] = Mathf.InverseLerp(34f, 168f, pixels[i].r);
-            glow[i] = road[i] > 0.05f ? 1f : 0f;
-        }
-        Blur(glow, size, Mathf.Max(1, Mathf.RoundToInt(fullMapGlowReach / mapData.worldSize * size)));
+        texture.SetPixels32(ComposeFullMap(texture.GetPixels32(), size, mapData.worldSize, out fullMapEdgeColor));
+        texture.Apply(true, true);
+        return texture;
+    }
 
-        // Outside the city: empty ground reachable from the texture's border without crossing a road (flood fill).
-        // The blocks enclosed by roads stay dark; only the space around the city glows.
-        var outside = new float[pixels.Length];
+    /// <summary>
+    /// The full map's look from road map pixels (R roads, G buildings, B land; see MiniMapData): roads on a deep purple
+    /// ground, buildings seen from above with a light rim and a short shadow, and a soft pink glow around the city.
+    /// </summary>
+    public Color32[] ComposeFullMap(Color32[] source, int size, float worldSize, out Color edgeColour)
+    {
+        int count = size * size;
+        var pixels = new Color32[count];
+        var road = new float[count];
+        var glow = new float[count];
+        var building = new bool[count];
+        var land = new bool[count];
+        for (int i = 0; i < count; i++)
+        {
+            road[i] = Mathf.InverseLerp(34f, 168f, source[i].r);
+            glow[i] = road[i] > 0.05f ? 1f : 0f;
+            building[i] = source[i].g > 127;
+            land[i] = source[i].b > 127;
+        }
+        Blur(glow, size, Mathf.Max(1, Mathf.RoundToInt(fullMapGlowReach / worldSize * size)));
+
+        // Outside the city: empty ground reachable from the texture's border without crossing a road or land (flood fill).
+        // The blocks enclosed by roads (and the airport island) stay dark; only the space around the city glows.
+        var outside = new float[count];
         var queue = new Queue<int>();
-        System.Action<int> seed = i => { if (outside[i] == 0f && road[i] < 0.05f) { outside[i] = 1f; queue.Enqueue(i); } };
+        System.Action<int> seed = i => { if (outside[i] == 0f && road[i] < 0.05f && !land[i]) { outside[i] = 1f; queue.Enqueue(i); } };
         for (int k = 0; k < size; k++) { seed(k); seed((size - 1) * size + k); seed(k * size); seed(k * size + size - 1); }
         while (queue.Count > 0)
         {
@@ -1026,20 +1198,37 @@ public class GameMapUI : MonoBehaviour
         }
         Blur(outside, size, 2); // soft edge where it meets the roads
 
-        for (int i = 0; i < pixels.Length; i++)
+        // Buildings cast a short, soft shadow towards the bottom right.
+        int shift = Mathf.Max(1, Mathf.RoundToInt(3f / worldSize * size));
+        var shadow = new float[count];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int sx = x - shift, sy = y + shift;
+                if (sx >= 0 && sy < size && building[sy * size + sx]) shadow[y * size + x] = 1f;
+            }
+        Blur(shadow, size, 1);
+
+        float fade = size * 0.03f;
+        for (int i = 0; i < count; i++)
         {
             int x = i % size, y = i / size;
             // Fade to the panel's colour at the texture's edge so the map has no visible border.
-            float edge = Mathf.Clamp01(Mathf.Min(Mathf.Min(x, size - 1 - x), Mathf.Min(y, size - 1 - y)) / (size * 0.12f));
+            float edge = Mathf.Clamp01(Mathf.Min(Mathf.Min(x, size - 1 - x), Mathf.Min(y, size - 1 - y)) / fade);
             float g = Mathf.Clamp01(glow[i] * 1.6f);
             float pink = Mathf.Clamp01(g * g * (3f - 2f * g) * 1.1f + 0.22f) * outside[i] * edge;
-            Color ground = Color.Lerp(fullMapGround, fullMapGlow, pink);
-            pixels[i] = Color.Lerp(ground, fullMapRoad, road[i]);
+            Color colour = Color.Lerp(fullMapGround, fullMapGlow, pink);
+            if (building[i])
+            {
+                bool rim = x == 0 || y == 0 || x == size - 1 || y == size - 1 ||
+                           !building[i - 1] || !building[i + 1] || !building[i - size] || !building[i + size];
+                colour = rim ? fullMapBuildingEdge : fullMapBuilding;
+            }
+            else colour = Color.Lerp(colour, Color.black, shadow[i] * 0.45f);
+            pixels[i] = Color.Lerp(colour, fullMapRoad, road[i]);
         }
-        fullMapEdgeColor = pixels[0];
-        texture.SetPixels32(pixels);
-        texture.Apply(true, true);
-        return texture;
+        edgeColour = pixels[0];
+        return pixels;
     }
 
     static RectTransform NewImage(string name, Transform parent, Sprite sprite, Color color, float size)

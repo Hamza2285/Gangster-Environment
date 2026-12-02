@@ -9,6 +9,8 @@ namespace OpenworldCrime.Controls
     /// On-screen movement stick. Writes a -1..1 value into two virtual axes (Invector's mobile Horizontal / Vertical).
     /// The stick re-centres where the finger first touches inside its area. Pushing the finger forward past the rim
     /// (towards the SPRINT marker above the stick) holds the sprint button, GTA-style; pulling back releases it.
+    /// Sprint lock (with a Sprint Lock Sprite): while the stick is dragged a sprint icon shows above it; letting go on the icon
+    /// locks the stick forward at full sprint (steer with the camera) until the stick is touched again.
     /// </summary>
     public class VirtualJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
@@ -35,7 +37,27 @@ namespace OpenworldCrime.Controls
         [SerializeField] private Color sprintIdleColor = new Color(1f, 1f, 1f, 0.35f);
         [SerializeField] private Color sprintActiveColor = new Color(1f, 0.65f, 0.1f, 0.95f);
 
+        [Header("Sprint lock")]
+        [Tooltip("Icon shown above the stick while dragging; letting go on it keeps sprinting forward. Empty = no sprint lock.")]
+        [SerializeField] private Sprite sprintLockSprite;
+        [Tooltip("Size of the sprint lock icon (UI units).")]
+        [SerializeField, Min(40f)] private float sprintLockSize = 112f;
+        [Tooltip("Gap between the top of the stick's base and the icon (UI units).")]
+        [SerializeField] private float sprintLockGap = 34f;
+        [SerializeField] private Color sprintLockIdle = new Color(1f, 1f, 1f, 0.55f);
+        [SerializeField] private Color sprintLockHover = new Color(1f, 0.75f, 0.25f, 1f);
+        [SerializeField] private Color sprintLockOn = new Color(1f, 0.6f, 0.1f, 1f);
+
         private const float SprintRetryInterval = 0.2f;
+        private const float SprintLockFade = 0.15f;
+
+        private RectTransform sprintLock;
+        private Image sprintLockImage;
+        private bool dragging, overLock, sprintLocked;
+        private float sprintLockAlpha;
+
+        /// <summary>The stick is locked forward at a sprint (released on the sprint lock icon).</summary>
+        public bool SprintLocked => sprintLocked;
 
         private Vector2 backgroundHome;
         private Camera eventCamera;
@@ -52,6 +74,59 @@ namespace OpenworldCrime.Controls
             }
             backgroundHome = background.anchoredPosition;
             if (sprintIndicator != null) sprintIndicator.color = sprintIdleColor;
+            if (sprintLockSprite != null) BuildSprintLock();
+        }
+
+        // The icon sits above the stick's base, in the same parent and anchors as the base.
+        private void BuildSprintLock()
+        {
+            var go = new GameObject("Sprint Lock", typeof(RectTransform), typeof(Image));
+            sprintLock = (RectTransform)go.transform;
+            sprintLock.SetParent(background.parent, false);
+            sprintLock.anchorMin = background.anchorMin;
+            sprintLock.anchorMax = background.anchorMax;
+            sprintLock.pivot = new Vector2(0.5f, 0.5f);
+            sprintLock.sizeDelta = Vector2.one * sprintLockSize;
+            sprintLock.anchoredPosition = backgroundHome + new Vector2(0f, background.rect.height * 0.5f + sprintLockGap + sprintLockSize * 0.5f);
+            sprintLockImage = go.GetComponent<Image>();
+            sprintLockImage.sprite = sprintLockSprite;
+            sprintLockImage.preserveAspect = true;
+            sprintLockImage.raycastTarget = false;   // the stick's own area takes the finger
+            go.SetActive(false);
+        }
+
+        private bool OverSprintLock(Vector2 screen)
+        {
+            if (sprintLock == null) return false;
+            // A little bigger than drawn: easy to hit with a thumb.
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(sprintLock, screen, eventCamera, out Vector2 local)) return false;
+            return local.magnitude <= sprintLockSize * 0.75f;
+        }
+
+        // Fades in while the stick is used, stays lit while locked, grows a little under the finger.
+        private void UpdateSprintLockIcon()
+        {
+            if (sprintLock == null) return;
+            bool show = dragging || sprintLocked;
+            float step = Time.unscaledDeltaTime / SprintLockFade;
+            sprintLockAlpha = Mathf.MoveTowards(sprintLockAlpha, show ? 1f : 0f, step);
+            bool visible = sprintLockAlpha > 0f;
+            if (sprintLock.gameObject.activeSelf != visible) sprintLock.gameObject.SetActive(visible);
+            if (!visible) return;
+            Color c = sprintLocked ? sprintLockOn : overLock ? sprintLockHover : sprintLockIdle;
+            c.a *= sprintLockAlpha;
+            sprintLockImage.color = c;
+            float scale = overLock || sprintLocked ? 1.15f : 1f;
+            sprintLock.localScale = Vector3.Lerp(sprintLock.localScale, Vector3.one * scale, Mathf.Clamp01(Time.unscaledDeltaTime * 14f));
+        }
+
+        // The player character can change (character switch): use the one being played.
+        private void FindController()
+        {
+            if (controller != null && controller.isActiveAndEnabled) return;
+            var player = GamePlayer.Current;
+            var found = player != null ? player.transform.GetComponentInParent<Invector.vCharacterController.vThirdPersonController>() : null;
+            if (found != null) controller = found;
         }
 
         private void OnDisable() => ResetStick();
@@ -64,6 +139,8 @@ namespace OpenworldCrime.Controls
 
         private void Update()
         {
+            UpdateSprintLockIcon();
+            if (sprinting) FindController();
             if (SprintButtonHeld != sprinting && (SprintButtonHeld || !zoneSprint)) SetSprint(zoneSprint || SprintButtonHeld);
             if (!sprinting || controller == null || !controller.useContinuousSprint || controller.isSprinting) return;
             if (Time.unscaledTime < nextSprintTry) return;
@@ -75,6 +152,9 @@ namespace OpenworldCrime.Controls
         public void OnPointerDown(PointerEventData eventData)
         {
             eventCamera = eventData.pressEventCamera;
+            // Touching the stick again ends a sprint lock: it is back under the finger.
+            sprintLocked = false;
+            dragging = true;
             // The result is relative to the parent's pivot, so it goes into localPosition (anchoredPosition is relative to the anchors).
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)background.parent, eventData.position, eventCamera, out Vector2 local))
                 background.localPosition = local;
@@ -91,11 +171,35 @@ namespace OpenworldCrime.Controls
             CrossPlatformInputManager.SetAxis(horizontalAxis, value.x);
             CrossPlatformInputManager.SetAxis(verticalAxis, value.y);
 
-            zoneSprint = local.magnitude > radius * sprintPull && local.normalized.y > sprintForward;
+            overLock = OverSprintLock(eventData.position);
+            zoneSprint = overLock || (local.magnitude > radius * sprintPull && local.normalized.y > sprintForward);
             SetSprint(zoneSprint || SprintButtonHeld);
         }
 
-        public void OnPointerUp(PointerEventData eventData) => ResetStick();
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            dragging = false;
+            if (overLock && OverSprintLock(eventData.position))
+            {
+                LockSprint();
+                return;
+            }
+            ResetStick();
+        }
+
+        // Full forward, sprinting, with the knob held at the top of the base, until the stick is touched again.
+        private void LockSprint()
+        {
+            sprintLocked = true;
+            overLock = false;
+            background.anchoredPosition = backgroundHome;
+            handle.anchoredPosition = new Vector2(0f, radius);
+            CrossPlatformInputManager.SetAxis(horizontalAxis, 0f);
+            CrossPlatformInputManager.SetAxis(verticalAxis, 1f);
+            zoneSprint = true;
+            FindController();
+            SetSprint(true);
+        }
 
         private void SetSprint(bool value)
         {
@@ -118,6 +222,8 @@ namespace OpenworldCrime.Controls
 
         private void ResetStick()
         {
+            sprintLocked = dragging = overLock = false;
+            zoneSprint = false;
             SetSprint(false);
             if (handle != null) handle.anchoredPosition = Vector2.zero;
             if (background != null) background.anchoredPosition = backgroundHome;

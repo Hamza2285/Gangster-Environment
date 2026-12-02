@@ -9,6 +9,7 @@ using UnityEngine.Animations;
 using UnityEngine.Playables;
 using UnityEngine.UI;
 
+// Switched off for now: randomCalls (Inspector) is false, so she never calls.
 // Side mission "Mia's ride". Some minutes into free roam (after the intro, while Jason is playing and nothing else is on) Mia
 // phones: she wants a lift to the clothes store. Answered (Enter / tap):
 // 1. she waits on a pavement somewhere in the city - marker, route, a time limit to get there in a car;
@@ -23,6 +24,8 @@ public class MiaRideMission : MonoBehaviour
     public static bool Running => Instance != null && Instance.stage != Stage.Idle;
 
     [Header("When she calls (seconds of free roam)")]
+    [Tooltip("Off: Mia never phones on her own, so the ride never starts (Call Now in the component menu still works for testing).")]
+    public bool randomCalls = false;
     public Vector2 firstCallAfter = new Vector2(120f, 300f);
     public Vector2 nextCallAfter = new Vector2(420f, 900f);
     [Tooltip("After a missed call or a failed ride.")]
@@ -128,7 +131,7 @@ public class MiaRideMission : MonoBehaviour
 
     void Update()
     {
-        if (stage != Stage.Idle) return;
+        if (stage != Stage.Idle || !randomCalls) return;
         if (!CanStart()) return;
         freeRoam += Time.deltaTime;
         if (freeRoam >= nextCallAt) StartCoroutine(Ring());

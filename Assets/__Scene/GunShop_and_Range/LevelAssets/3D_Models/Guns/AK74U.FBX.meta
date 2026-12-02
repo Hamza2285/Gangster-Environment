@@ -1,45 +1,107 @@
 fileFormatVersion: 2
 guid: a8ff64cd5f60c324d8f4b1bc262d99a9
-timeCreated: 1539030713
-licenseType: Store
 ModelImporter:
-  serializedVersion: 22
-  fileIDToRecycleName:
-    100000: //RootNode
-    100002: AK74U_BulletChamber001
-    100004: AK74U_Clip001
-    100006: AK74U_Release001
-    100008: AK74U_Stock001
-    100010: AK74U_Trigger
-    400000: //RootNode
-    400002: AK74U_BulletChamber001
-    400004: AK74U_Clip001
-    400006: AK74U_Release001
-    400008: AK74U_Stock001
-    400010: AK74U_Trigger
-    2100000: 24 - Default
-    2300000: //RootNode
-    2300002: AK74U_BulletChamber001
-    2300004: AK74U_Clip001
-    2300006: AK74U_Release001
-    2300008: AK74U_Stock001
-    2300010: AK74U_Trigger
-    3300000: //RootNode
-    3300002: AK74U_BulletChamber001
-    3300004: AK74U_Clip001
-    3300006: AK74U_Release001
-    3300008: AK74U_Stock001
-    3300010: AK74U_Trigger
-    4300000: AK74U_
-    4300002: AK74U_Release001
-    4300004: AK74U_Trigger
-    4300006: AK74U_BulletChamber001
-    4300008: AK74U_Clip001
-    4300010: AK74U_Stock001
-    9500000: //RootNode
+  serializedVersion: 22200
+  internalIDToNameTable:
+  - first:
+      1: 100000
+    second: //RootNode
+  - first:
+      1: 100002
+    second: AK74U_BulletChamber001
+  - first:
+      1: 100004
+    second: AK74U_Clip001
+  - first:
+      1: 100006
+    second: AK74U_Release001
+  - first:
+      1: 100008
+    second: AK74U_Stock001
+  - first:
+      1: 100010
+    second: AK74U_Trigger
+  - first:
+      4: 400000
+    second: //RootNode
+  - first:
+      4: 400002
+    second: AK74U_BulletChamber001
+  - first:
+      4: 400004
+    second: AK74U_Clip001
+  - first:
+      4: 400006
+    second: AK74U_Release001
+  - first:
+      4: 400008
+    second: AK74U_Stock001
+  - first:
+      4: 400010
+    second: AK74U_Trigger
+  - first:
+      21: 2100000
+    second: 24 - Default
+  - first:
+      23: 2300000
+    second: //RootNode
+  - first:
+      23: 2300002
+    second: AK74U_BulletChamber001
+  - first:
+      23: 2300004
+    second: AK74U_Clip001
+  - first:
+      23: 2300006
+    second: AK74U_Release001
+  - first:
+      23: 2300008
+    second: AK74U_Stock001
+  - first:
+      23: 2300010
+    second: AK74U_Trigger
+  - first:
+      33: 3300000
+    second: //RootNode
+  - first:
+      33: 3300002
+    second: AK74U_BulletChamber001
+  - first:
+      33: 3300004
+    second: AK74U_Clip001
+  - first:
+      33: 3300006
+    second: AK74U_Release001
+  - first:
+      33: 3300008
+    second: AK74U_Stock001
+  - first:
+      33: 3300010
+    second: AK74U_Trigger
+  - first:
+      43: 4300000
+    second: AK74U_
+  - first:
+      43: 4300002
+    second: AK74U_Release001
+  - first:
+      43: 4300004
+    second: AK74U_Trigger
+  - first:
+      43: 4300006
+    second: AK74U_BulletChamber001
+  - first:
+      43: 4300008
+    second: AK74U_Clip001
+  - first:
+      43: 4300010
+    second: AK74U_Stock001
+  - first:
+      95: 9500000
+    second: //RootNode
   externalObjects: {}
   materials:
-    importMaterials: 0
+    materialImportMode: 0
     materialName: 0
     materialSearch: 1
     materialLocation: 1
@@ -48,14 +110,14 @@ ModelImporter:
     bakeSimulation: 0
     resampleCurves: 1
     optimizeGameObjects: 0
+    removeConstantScaleCurves: 0
     motionNodeName: 
-    rigImportErrors: 
-    rigImportWarnings: 
     animationImportErrors: 
     animationImportWarnings: 
     animationRetargetingWarnings: 
     animationDoRetargetingWarnings: 0
     importAnimatedCustomProperties: 0
+    importConstraints: 0
     animationCompression: 1
     animationRotationError: 0.5
     animationPositionError: 0.5
@@ -68,34 +130,51 @@ ModelImporter:
   meshes:
     lODScreenPercentages: []
     globalScale: 1
-    meshCompression: 0
+    meshCompression: 1
     addColliders: 0
+    useSRGBMaterialColor: 1
+    sortHierarchyByName: 1
+    importPhysicalCameras: 0
     importVisibility: 1
     importBlendShapes: 1
     importCameras: 1
     importLights: 1
+    nodeNameCollisionStrategy: 0
+    fileIdsGeneration: 1
     swapUVChannels: 0
     generateSecondaryUV: 1
     useFileUnits: 1
-    optimizeMeshForGPU: 1
     keepQuads: 0
     weldVertices: 1
+    bakeAxisConversion: 0
     preserveHierarchy: 0
+    skinWeightsMode: 0
+    maxBonesPerVertex: 4
+    minBoneWeight: 0.001
+    optimizeBones: 1
+    meshOptimizationFlags: -1
     indexFormat: 0
     secondaryUVAngleDistortion: 8
     secondaryUVAreaDistortion: 15.000001
     secondaryUVHardAngle: 88
+    secondaryUVMarginMethod: 0
+    secondaryUVMinLightmapResolution: 40
+    secondaryUVMinObjectScale: 1
     secondaryUVPackMargin: 4
     useFileScale: 1
+    strictVertexDataChecks: 0
   tangentSpace:
     normalSmoothAngle: 60
     normalImportMode: 0
     tangentImportMode: 3
     normalCalculationMode: 4
+    legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 1
+    blendShapeNormalImportMode: 1
+    normalSmoothingSource: 0
+  referencedClips: []
   importAnimation: 1
-  copyAvatar: 0
   humanDescription:
-    serializedVersion: 2
+    serializedVersion: 3
     human: []
     skeleton: []
     armTwist: 0.5
@@ -105,14 +184,19 @@ ModelImporter:
     armStretch: 0.05
     legStretch: 0.05
     feetSpacing: 0
+    globalScale: 1
     rootMotionBoneName: 
-    rootMotionBoneRotation: {x: 0, y: 0, z: 0, w: 1}
     hasTranslationDoF: 0
     hasExtraRoot: 0
     skeletonHasParents: 1
   lastHumanDescriptionAvatarSource: {instanceID: 0}
+  autoGenerateAvatarMappingIfUnspecified: 1
   animationType: 2
   humanoidOversampling: 1
+  avatarSetup: 1
+  addHumanoidExtraRootOnlyWhenUsingAvatar: 0
+  importBlendShapeDeformPercent: 0
+  remapMaterialsIfMaterialImportModeIsNone: 1
   additionalBone: 0
   userData: 
   assetBundleName: 

@@ -12,16 +12,22 @@ namespace OpenworldCrime.Vehicles
     [DisallowMultipleComponent]
     public class WindshieldCrashSensor : MonoBehaviour
     {
-        // Speed (km/h) the car must have been doing just before the hit.
-        public static float MinSpeedKmh = 95f;
-        // Speed (km/h) the car must lose in the hit along its forward direction.
-        public static float MinSpeedLossKmh = 65f;
+        // Only a crash at (nearly) full speed throws him out: the car must have been doing at least this share of its own top
+        // speed (RCC max speed, which the cars really reach) just before the hit ...
+        public static float TopSpeedShare = 0.85f;
+        // ... and never less than this (km/h), whatever the car.
+        public static float MinSpeedKmh = 140f;
+        // The hit must kill at least this share of that speed along the car's forward direction (a hard stop, not a scrape) ...
+        public static float MinSpeedLossShare = 0.6f;
+        // ... and at least this much (km/h).
+        public static float MinSpeedLossKmh = 85f;
         // A moving thing counts as a crash only if it is at least this heavy (kg): another car, not a bin.
         public static float MinOtherMass = 400f;
         // Something fixed counts only if it is at least this big (m across): a wall, not a sign post.
         public static float MinStaticSize = 1.5f;
 
         private Rigidbody body;
+        private RCC_CarControllerV3 rcc;
         private PlayerVehicleInteraction driver;
         private Vector3 velocityBefore;
         private static Material glassMaterial;
@@ -33,6 +39,7 @@ namespace OpenworldCrime.Vehicles
             var sensor = body.GetComponent<WindshieldCrashSensor>();
             if (sensor == null) sensor = body.gameObject.AddComponent<WindshieldCrashSensor>();
             sensor.body = body;
+            sensor.rcc = body.GetComponent<RCC_CarControllerV3>();
             if (sensor.driver != null) sensor.driver.OnWindshieldEjected -= sensor.Burst;
             sensor.driver = driver;
             driver.OnWindshieldEjected += sensor.Burst;
@@ -61,8 +68,10 @@ namespace OpenworldCrime.Vehicles
             float before = Vector3.Dot(velocityBefore, forward);
             if (before <= 0f) return;
             float after = Vector3.Dot(body.linearVelocity, forward);
+            float beforeKmh = before * 3.6f;
             float lostKmh = (before - after) * 3.6f;
-            if (before * 3.6f < MinSpeedKmh || lostKmh < MinSpeedLossKmh) return;
+            float needKmh = Mathf.Max(MinSpeedKmh, rcc != null ? rcc.maxspeed * TopSpeedShare : MinSpeedKmh);
+            if (beforeKmh < needKmh || lostKmh < Mathf.Max(MinSpeedLossKmh, beforeKmh * MinSpeedLossShare)) return;
             driver.TryWindshieldEject(velocityBefore, lostKmh);
         }
 

@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: 739f6bd293af95d47b6038c4aae67fba
+AssetOrigin:
+  serializedVersion: 1
+  productId: 374820
+  packageName: Motorcycle Interaction Animset FREE
+  packageVersion: 1.0
+  assetPath: Assets/MotoInteractionAnimsFREE/Animations/Mounted/Dismount/AS_Dismount_Right.fbx
+  uploadId: 902864
 ModelImporter:
   serializedVersion: 22200
   internalIDToNameTable: []
@@ -16,8 +23,6 @@ ModelImporter:
     optimizeGameObjects: 0
     removeConstantScaleCurves: 0
     motionNodeName: 
-    rigImportErrors: 
-    rigImportWarnings: 
     animationImportErrors: 
     animationImportWarnings: 
     animationRetargetingWarnings: 
@@ -65,7 +70,7 @@ ModelImporter:
   meshes:
     lODScreenPercentages: []
     globalScale: 1
-    meshCompression: 0
+    meshCompression: 1
     addColliders: 0
     useSRGBMaterialColor: 1
     sortHierarchyByName: 1
@@ -928,10 +933,3 @@ ModelImporter:
   userData: 
   assetBundleName: 
   assetBundleVariant: 
-AssetOrigin:
-  serializedVersion: 1
-  productId: 374820
-  packageName: Motorcycle Interaction Animset FREE
-  packageVersion: 1.0
-  assetPath: Assets/MotoInteractionAnimsFREE/Animations/Mounted/Dismount/AS_Dismount_Right.fbx
-  uploadId: 902864

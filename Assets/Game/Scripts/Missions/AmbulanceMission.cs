@@ -43,6 +43,17 @@ public class AmbulanceMission : MonoBehaviour
     [Tooltip("Seconds the player may spend out of the ambulance before the mission is lost.")]
     public float outOfVehicleSeconds = 25f;
 
+    [Header("Siren")]
+    [Tooltip("Siren loop while racing to the patient and to the hospital. Empty = a generated two-tone (hi-lo) siren.")]
+    public AudioClip sirenClip;
+    [Range(0f, 1f)] public float sirenVolume = 0.55f;
+
+    [Header("Panel beside the ambulance")]
+    [Tooltip("Driving: the patient / time panel sits this far (reference pixels) right of the ambulance's right edge and above its middle on screen.")]
+    public Vector2 besideAmbulance = new Vector2(14f, 96f);
+    [Tooltip("Panel size on phones (the touch controls take room).")]
+    [Range(0.5f, 1f)] public float mobilePanelScale = 0.82f;
+
     enum Stage { Idle, ToPatient, Boarding, ToHospital, Unloading }
 
     Stage stage;
@@ -55,6 +66,12 @@ public class AmbulanceMission : MonoBehaviour
     AmbulanceCrashSensor sensor;
     Coroutine sequence;
     bool fadingShown;
+
+    AudioSource siren;
+    static AudioClip generatedSiren;
+    Canvas hudCanvas;
+    Vector2 panelAt, panelVelocity;
+    bool panelBeside;
 
     // HUD
     GameObject hudPanel, promptBox, messageBox;
@@ -147,7 +164,10 @@ public class AmbulanceMission : MonoBehaviour
             if (!fadingShown) { Show("Hurry! The patient is fading", new Color(1f, 0.4f, 0.3f), 2.5f); fadingShown = true; }
         }
         if (health <= 0f) { Fail("The patient died"); return; }
+        UpdateSiren(!hidden && outTimer == 0f && (stage == Stage.ToPatient || stage == Stage.ToHospital));
         UpdateHud();
+        PlacePanel(inAmbulance && vehicle.transform == ambulance);
+        SilenceRadio(inAmbulance && vehicle.transform == ambulance);
         UpdateMessage();
     }
 
@@ -389,7 +409,11 @@ public class AmbulanceMission : MonoBehaviour
         patient = null;
         if (sensor != null) { sensor.Crashed -= OnCrash; Destroy(sensor); }
         sensor = null;
+        if (siren != null) Destroy(siren);
+        siren = null;
+        SilenceRadio(false);
         ambulance = null;
+        panelBeside = false;
         hudPanel.SetActive(false);
     }
 
@@ -521,7 +545,128 @@ public class AmbulanceMission : MonoBehaviour
         if (WaypointSystem.Instance != null) WaypointSystem.Instance.ClearMarker();
     }
 
+    // ------------------------------------------------------------------ siren
+
+    // On the ambulance itself, so it is heard from the street too; off while the patient gets in or out and once the
+    // player has left the ambulance.
+    void UpdateSiren(bool on)
+    {
+        if (ambulance == null) return;
+        if (siren == null)
+        {
+            if (!on) return;
+            var body = ambulance.GetComponentInParent<Rigidbody>();
+            siren = (body != null ? body.gameObject : ambulance.gameObject).AddComponent<AudioSource>();
+            siren.clip = sirenClip != null ? sirenClip : TwoToneSiren;
+            siren.loop = true;
+            siren.playOnAwake = false;
+            siren.spatialBlend = 0.65f;
+            siren.dopplerLevel = 0f;
+            siren.rolloffMode = AudioRolloffMode.Linear;
+            siren.minDistance = 10f;
+            siren.maxDistance = 160f;
+            siren.priority = 40;
+        }
+        siren.volume = sirenVolume;
+        if (on && !siren.isPlaying) siren.Play();
+        else if (!on && siren.isPlaying) siren.Stop();
+    }
+
+    // On a mission the siren is the ambulance's only sound: the car radio is muted and its station bar hidden while the player
+    // drives it, and back as it was once the mission ends (the radio keeps running underneath, like a live station).
+    readonly List<AudioSource> mutedRadio = new List<AudioSource>();
+    OpenworldCrime.Audio.RadioManager radio;
+    GameObject radioBar;
+    bool radioSilenced;
+
+    void SilenceRadio(bool silence)
+    {
+        if (silence == radioSilenced)
+        {
+            // The bar comes back by itself when the player gets in again: keep it hidden.
+            if (silence && radioBar != null && radioBar.activeSelf) radioBar.SetActive(false);
+            return;
+        }
+        radioSilenced = silence;
+        if (radio == null) radio = FindFirstObjectByType<OpenworldCrime.Audio.RadioManager>(FindObjectsInactive.Include);
+        if (radioBar == null)
+        {
+            var view = FindFirstObjectByType<OpenworldCrime.UI.RadioStationView>(FindObjectsInactive.Include);
+            var field = typeof(OpenworldCrime.UI.RadioStationView).GetField("bar", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var bar = view != null && field != null ? field.GetValue(view) as RectTransform : null;
+            if (bar != null) radioBar = bar.gameObject;
+        }
+        if (silence)
+        {
+            if (radio != null)
+                foreach (var source in radio.GetComponentsInChildren<AudioSource>(true))
+                    if (!source.mute) { source.mute = true; mutedRadio.Add(source); }
+            if (radioBar != null) radioBar.SetActive(false);
+        }
+        else
+        {
+            foreach (var source in mutedRadio) if (source != null) source.mute = false;
+            mutedRadio.Clear();
+            if (radioBar != null && radio != null) radioBar.SetActive(radio.IsActive);
+        }
+    }
+
+    // The classic hi-lo ambulance siren: two tones a little over half a second each, with a horn-speaker edge (odd
+    // harmonics). Whole numbers of cycles per tone, so the loop has no click.
+    static AudioClip TwoToneSiren
+    {
+        get
+        {
+            if (generatedSiren != null) return generatedSiren;
+            const int rate = 24000;
+            const float toneSeconds = 0.55f;
+            float[] tones = { 960f, 760f };
+            int perTone = Mathf.RoundToInt(rate * toneSeconds);
+            var data = new float[perTone * tones.Length];
+            double phase = 0d;
+            for (int k = 0; k < tones.Length; k++)
+            {
+                for (int i = 0; i < perTone; i++)
+                {
+                    phase += 2d * System.Math.PI * tones[k] / rate;
+                    float p = (float)phase;
+                    float wave = Mathf.Sin(p) + Mathf.Sin(3f * p) / 3f * 0.7f + Mathf.Sin(5f * p) / 5f * 0.45f + Mathf.Sin(2f * p) * 0.12f;
+                    data[k * perTone + i] = 0.38f * wave;
+                }
+            }
+            generatedSiren = AudioClip.Create("AmbulanceSiren", data.Length, 1, rate, false);
+            generatedSiren.SetData(data, 0);
+            return generatedSiren;
+        }
+    }
+
     // ------------------------------------------------------------------ HUD
+
+    // Driving the ambulance: the panel beside it on screen, right of the car (the km/h readout is on its left), kept off the
+    // touch buttons. Out of it (or the ambulance off screen): top centre as before.
+    void PlacePanel(bool besideCar)
+    {
+        if (!hudPanel.activeSelf || hudCanvas == null) return;
+        var rect = (RectTransform)hudPanel.transform;
+        bool mobile = MobileControls();
+        float panelScale = mobile ? mobilePanelScale : 1f;
+        rect.localScale = Vector3.one * panelScale;
+        float scale = hudCanvas.scaleFactor;
+        if (besideCar && ambulance != null && CarSideHud.TryBeside(ambulance, besideAmbulance, scale, out Vector2 at))
+        {
+            rect.pivot = new Vector2(0f, 1f);
+            at = CarSideHud.KeepClear(at, rect.rect.size * scale * panelScale, rect.pivot, 14f * scale, 24f * scale, hudCanvas);
+            if (!panelBeside) { panelAt = at; panelVelocity = Vector2.zero; }
+            else panelAt = Vector2.SmoothDamp(panelAt, at, ref panelVelocity, 0.14f, Mathf.Infinity, Time.unscaledDeltaTime);
+            panelBeside = true;
+            rect.position = new Vector3(panelAt.x, panelAt.y, 0f);
+            return;
+        }
+        panelBeside = false;
+        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 1f);
+        rect.pivot = new Vector2(0.5f, 1f);
+        rect.anchoredPosition = new Vector2(0f, -28f);
+    }
 
     void UpdateHud()
     {
@@ -553,6 +698,7 @@ public class AmbulanceMission : MonoBehaviour
         var canvasObject = new GameObject("Ambulance Mission Canvas");
         canvasObject.transform.SetParent(transform, false);
         var canvas = canvasObject.AddComponent<Canvas>();
+        hudCanvas = canvas;
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 140;
         var scaler = canvasObject.AddComponent<CanvasScaler>();

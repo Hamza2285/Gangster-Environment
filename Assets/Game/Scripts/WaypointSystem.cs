@@ -80,7 +80,7 @@ public class WaypointSystem : MonoBehaviour
     public bool SetMarker(Vector3 world)
     {
         var network = RoadNetwork.Instance;
-        if (network == null || !network.TryFindNearest(new Vector3(world.x, 28f, world.z), out RoadNetwork.RoadPoint point)) return false;
+        if (network == null || !network.TryFindNearest(new Vector3(world.x, 28f, world.z), out RoadNetwork.RoadPoint point, true)) return false;
         MarkerPosition = point.position;
         HasMarker = true;
         beam.transform.position = point.position + Vector3.up * beamHeight * 0.5f;

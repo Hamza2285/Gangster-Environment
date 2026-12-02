@@ -7,9 +7,10 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 // Switching between the playable characters. Hold the switch key for the character wheel, point at someone and let go:
-// the camera leaves the current character in steps up into the sky, flies over the city and comes down in steps on the
-// other one, who is somewhere else doing something of their own (standing, walking, running, on a bench or getting into a
-// car). Only the played character is in the world; the one left behind waits switched off.
+// the camera leaves the current character and finds the other one, who is somewhere else doing something of their own
+// (standing, walking, running, on a bench or getting into a car). It goes one of two ways, picked at random each time:
+// up into the sky, over the city and down on them, or low along the roads, racing through the streets to them. Both
+// blur with speed. Only the played character is in the world; the one left behind waits switched off.
 public class CharacterSwitcher : MonoBehaviour
 {
     public static CharacterSwitcher Instance { get; private set; }
@@ -46,6 +47,23 @@ public class CharacterSwitcher : MonoBehaviour
     [Tooltip("White flash on each move up and down.")]
     public bool flashes = false;
     [Range(0.05f, 1f)] public float wheelTimeScale = 0.25f;
+
+    [Header("Road flight (the other way to find them)")]
+    [Tooltip("Chance that the camera races along the roads to the other character instead of going through the sky.")]
+    [Range(0f, 1f)] public float roadFlightChance = 0.5f;
+    [Tooltip("Camera height over the road (above the traffic).")]
+    public float roadHeight = 5f;
+    [Tooltip("How far ahead along the road the camera looks.")]
+    public float roadLookAhead = 38f;
+    [Tooltip("Down to the road from the game's camera.")]
+    public float roadDropSeconds = 0.75f;
+    [Tooltip("Road distance covered per second of the run (the run takes between 2 and 5 seconds).")]
+    public float roadMetresPerSecond = 300f;
+
+    // Set by DoSwap: who the camera lands on and what they are doing when it gets there.
+    CharacterArrival arrival;
+    PlayableCharacter landingOn;
+    bool swapDone;
 
     CharacterWheelUI wheel;
     Image flash;
@@ -143,7 +161,6 @@ public class CharacterSwitcher : MonoBehaviour
     {
         Busy = true;
         var from = characters[current];
-        var to = characters[index];
         var player = GamePlayer.Current;
         player.SetControl(false);
         GamePlayer.MenuOpen = true;
@@ -156,41 +173,26 @@ public class CharacterSwitcher : MonoBehaviour
         Vector3 anchor = from.transform.position;
         float yaw = main != null ? main.transform.eulerAngles.y : from.transform.eulerAngles.y;
         var plan = CharacterArrival.Choose(spots, anchor, minDistance, maxDistance);
+        arrival = null;
+        landingOn = from;
+        swapDone = false;
 
-        // Up from the character in one go, straight to the view over the city.
-        yield return Move(() => Aerial(anchor, highHeight, highPitch, yaw + climbTwist), climbSeconds);
-
-        // Stop 1, at the top: the other character takes over the world, somewhere else. Their scripts start up over
-        // the next two frames (Awake, then Start) before anything is asked of them.
-        bool swapped = Safe(() => Swap(from, to, plan), "swap");
-        if (swapped) current = index;
-        yield return null;
-        yield return null;
-        CharacterArrival arrival = null;
-        if (swapped) Safe(() => arrival = CharacterArrival.Begin(to, plan), "arrival");
-        // Wearing what they last bought.
-        if (swapped && ClothingStoreTravel.Instance != null) Safe(() => ClothingStoreTravel.Instance.DressPlayer(), "dress");
-        Safe(() => GamePlayer.Current.SetControl(false), "lock");
-        HideScreens();
-        if (!swapped) to = from;
-        yield return Hold(pauseSeconds);
-
-        // Across the city, turning on the way to look the way the new character's camera looks, so the dive has
-        // little left to turn.
-        float distance = Vector3.Distance(Flat(anchor), Flat(to.transform.position));
-        yield return Travel(Aerial(to.transform.position, highHeight, highPitch, LandingYaw(to)), Mathf.Clamp(0.6f + distance / 700f, 0.9f, 2.2f), Mathf.Min(distance * 0.12f, 110f));
-
-        // Stop 2, over them (longer while they get into a car), then one dive into the game's camera.
-        float waited = 0f;
-        while (waited < pauseSeconds || (arrival != null && !arrival.Ready && waited < 10f))
+        // Sky or road, at random; the road needs a way there along the roads.
+        List<Vector3> road = null;
+        if (Random.value < roadFlightChance)
         {
-            waited += Time.unscaledDeltaTime;
-            Pose hover = Aerial(to.transform.position, highHeight, highPitch, LandingYaw(to));
-            var t = skyCamera.transform;
-            float k = 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime);
-            t.SetPositionAndRotation(Vector3.Lerp(t.position, hover.position, k), Quaternion.Slerp(t.rotation, hover.rotation, k));
-            yield return null;
+            // A few spots are tried for one the roads lead to in plain sight.
+            road = RoadPath(anchor, plan.position);
+            for (int tries = 0; road == null && tries < 4; tries++)
+            {
+                var other = CharacterArrival.Choose(spots, anchor, minDistance, maxDistance);
+                road = RoadPath(anchor, other.position);
+                if (road != null) plan = other;
+            }
         }
+        Debug.Log("[CharacterSwitcher] " + (road != null ? "road flight, " + PathLength(road).ToString("F0") + " m of road" : "sky flight"));
+        if (road != null) yield return RoadFlight(road, from, index, plan);
+        else yield return SkyFlight(anchor, yaw, from, index, plan);
         yield return Land();
 
         Destroy(skyCamera.gameObject);
@@ -199,6 +201,175 @@ public class CharacterSwitcher : MonoBehaviour
         Safe(() => { GamePlayer.Current.SetControl(true); GamePlayer.Current.LockCursor(true); }, "unlock");
         if (arrival != null) Safe(arrival.Release, "release");
         Busy = false;
+    }
+
+    // The other character takes over the world, somewhere else. Their scripts start up over the next two frames (Awake,
+    // then Start) before anything is asked of them.
+    IEnumerator DoSwap(PlayableCharacter from, int index, ArrivalPlan plan)
+    {
+        var to = characters[index];
+        bool swapped = Safe(() => Swap(from, to, plan), "swap");
+        if (swapped) current = index;
+        // The new character's HUD switches on with them: kept hidden every frame until the camera lands.
+        HideScreens();
+        yield return null;
+        HideScreens();
+        yield return null;
+        if (swapped) Safe(() => arrival = CharacterArrival.Begin(to, plan), "arrival");
+        // Wearing what they last bought.
+        if (swapped && ClothingStoreTravel.Instance != null) Safe(() => ClothingStoreTravel.Instance.DressPlayer(), "dress");
+        Safe(() => GamePlayer.Current.SetControl(false), "lock");
+        HideScreens();
+        landingOn = swapped ? to : from;
+        swapDone = true;
+    }
+
+    bool WaitingForArrival => !swapDone || (arrival != null && !arrival.Ready);
+
+    // Up from the character into the sky, across the city and over the other one.
+    IEnumerator SkyFlight(Vector3 anchor, float yaw, PlayableCharacter from, int index, ArrivalPlan plan)
+    {
+        // Up from the character in one go, straight to the view over the city.
+        yield return Move(() => Aerial(anchor, highHeight, highPitch, yaw + climbTwist), climbSeconds);
+
+        // Stop 1, at the top: the swap.
+        yield return DoSwap(from, index, plan);
+        var to = landingOn;
+        yield return Hold(pauseSeconds);
+
+        // Across the city, turning on the way to look the way the new character's camera looks, so the dive has
+        // little left to turn.
+        float distance = Vector3.Distance(Flat(anchor), Flat(to.transform.position));
+        yield return Travel(Aerial(to.transform.position, highHeight, highPitch, LandingYaw(to)), Mathf.Clamp(0.6f + distance / 700f, 0.9f, 2.2f), Mathf.Min(distance * 0.12f, 110f));
+
+        // Stop 2, over them (longer while they get into a car), then the dive into the game's camera.
+        float waited = 0f;
+        while (waited < pauseSeconds || (WaitingForArrival && waited < 10f))
+        {
+            waited += Time.unscaledDeltaTime;
+            Pose hover = Aerial(to.transform.position, highHeight, highPitch, LandingYaw(to));
+            var t = skyCamera.transform;
+            float k = 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime);
+            t.SetPositionAndRotation(Vector3.Lerp(t.position, hover.position, k), Quaternion.Slerp(t.rotation, hover.rotation, k));
+            yield return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ road flight
+
+    // The way along the roads from one character to the other, or null (no road network, no way, or too short to be worth it).
+    static List<Vector3> RoadPath(Vector3 from, Vector3 to)
+    {
+        var network = RoadNetwork.Instance;
+        if (network == null) return null;
+        var path = new List<Vector3>();
+        try
+        {
+            if (!network.TryFindRoute(from, to, path, 4f)) return null;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogException(e);
+            return null;
+        }
+        if (path.Count < 2 || PathLength(path) <= 60f) return null;
+        // The road has to end in sight of them (not round the back of a building): otherwise the sky it is.
+        Vector3 end = path[path.Count - 1], goal = to + Vector3.up * 1.4f;
+        if (Flat(end - goal).magnitude > 45f) return null;
+        Vector3 eye = end + Vector3.up * 3f;
+        if (Physics.Linecast(eye, goal, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore) && hit.distance < Vector3.Distance(eye, goal) - 1.5f)
+            return null;
+        return path;
+    }
+
+    static float PathLength(List<Vector3> path)
+    {
+        float length = 0f;
+        for (int i = 1; i < path.Count; i++) length += Vector3.Distance(path[i - 1], path[i]);
+        return length;
+    }
+
+    // Low over the road from one character to the other, as fast as a blur, round the corners of the streets.
+    IEnumerator RoadFlight(List<Vector3> path, PlayableCharacter from, int index, ArrivalPlan plan)
+    {
+        var along = new float[path.Count];
+        for (int i = 1; i < path.Count; i++) along[i] = along[i - 1] + Vector3.Distance(path[i - 1], path[i]);
+        float length = along[along.Length - 1];
+        Vector3 target = plan.position + Vector3.up * 1.4f;
+
+        // Down from the game's camera to just over the road, looking along it.
+        yield return Move(() => RoadPose(path, along, 0f, target), roadDropSeconds);
+
+        // The run: speeds up, races, slows down towards them. The swap happens once the camera has left the first
+        // character behind.
+        float seconds = Mathf.Clamp(length / Mathf.Max(50f, roadMetresPerSecond), 2f, 5f);
+        bool swapStarted = false;
+        var t = skyCamera.transform;
+        for (float time = 0f; time < seconds; time += Time.unscaledDeltaTime)
+        {
+            float distance = length * Ease(time / seconds);
+            if (!swapStarted && (distance > 45f || time > seconds * 0.3f))
+            {
+                swapStarted = true;
+                StartCoroutine(DoSwap(from, index, plan));
+            }
+            if (swapStarted && Time.frameCount % 5 == 0) HideScreens();   // anything of the new character's that turned on late
+            var pose = RoadPose(path, along, distance, target);
+            float turn = 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime);
+            t.SetPositionAndRotation(pose.position, Quaternion.Slerp(t.rotation, pose.rotation, turn));
+            yield return null;
+        }
+        if (!swapStarted) StartCoroutine(DoSwap(from, index, plan));
+
+        // At the end of the road: a short look at them (longer while they get into a car), then into the game's camera.
+        float waited = 0f;
+        while (waited < 0.55f || (WaitingForArrival && waited < 10f))
+        {
+            waited += Time.unscaledDeltaTime;
+            Vector3 look = landingOn != null && swapDone ? landingOn.transform.position + Vector3.up * 1.4f : target;
+            // Closes in to a few metres from them, from the road's side.
+            Vector3 roadEnd = path[path.Count - 1];
+            Vector3 away = Flat(roadEnd - look);
+            Vector3 close = away.magnitude > 9f ? look + away.normalized * 9f : roadEnd;
+            close.y = Mathf.Max(look.y, roadEnd.y) + roadHeight - 2f;
+            float k = 1f - Mathf.Exp(-3f * Time.unscaledDeltaTime);
+            t.SetPositionAndRotation(Vector3.Lerp(t.position, close, k), Quaternion.Slerp(t.rotation, Quaternion.LookRotation(look - t.position), k * 1.6f));
+            yield return null;
+        }
+    }
+
+    // Over the road at a distance along the way: the road is averaged over a few metres either side so the corners are
+    // rounded, and the camera looks a little ahead and down; near the end it turns to the character.
+    Pose RoadPose(List<Vector3> path, float[] along, float distance, Vector3 target)
+    {
+        float length = along[along.Length - 1];
+        Vector3 point = (PointAt(path, along, distance - 10f) + PointAt(path, along, distance - 5f) + PointAt(path, along, distance) * 2f +
+                         PointAt(path, along, distance + 5f) + PointAt(path, along, distance + 10f)) / 6f;
+        Vector3 position = point + Vector3.up * roadHeight;
+        Vector3 ahead = PointAt(path, along, distance + roadLookAhead) + Vector3.up * (roadHeight * 0.45f);
+        // The last stretch turns towards the character.
+        float toEnd = length - distance;
+        float faceTarget = Mathf.Clamp01(1f - (toEnd - 8f) / Mathf.Max(1f, roadLookAhead * 1.5f));
+        Vector3 look = Vector3.Lerp(ahead, target, faceTarget * faceTarget);
+        Vector3 direction = look - position;
+        if (direction.sqrMagnitude < 0.01f) direction = PointAt(path, along, distance + 1f) - PointAt(path, along, distance);
+        if (direction.sqrMagnitude < 0.0001f) direction = Vector3.forward;
+        return new Pose(position, Quaternion.LookRotation(direction.normalized, Vector3.up));
+    }
+
+    static Vector3 PointAt(List<Vector3> path, float[] along, float distance)
+    {
+        if (distance <= 0f) return path[0];
+        int last = path.Count - 1;
+        if (distance >= along[last]) return path[last];
+        int lo = 0, hi = last;
+        while (hi - lo > 1)
+        {
+            int mid = (lo + hi) / 2;
+            if (along[mid] <= distance) lo = mid; else hi = mid;
+        }
+        float span = along[hi] - along[lo];
+        return Vector3.Lerp(path[lo], path[hi], span > 0.0001f ? (distance - along[lo]) / span : 0f);
     }
 
     // One step of the switch; an error is logged instead of leaving the camera stuck in the sky.

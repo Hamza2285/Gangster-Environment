@@ -14,6 +14,11 @@
 // Colour variants: _PaintColor replaces the atlas paint colour on the masked pixels (keeping the atlas' own shading through its
 // brightness relative to _PaintRefLuma). One material per model and colour (FinalCarPaint), so the SRP Batcher keeps batching.
 //
+// Brightness limits: the project renders in Gamma, where even a little sky reflection added to a dark paint lifts it a lot, so
+// the clear coat reflection and the sun highlight are capped (_ReflectionMax, _HighlightMax). Without the caps a dark car turned
+// pale blue-white from the angles that reflect the bright sky probes, and a low sun burnt a white patch over the bonnet (which
+// the bloom then spread further).
+//
 // Tune on CarPaint_Tuning.mat, then run Tools > OpenworldCrime > Vehicles > Apply Final Car Paint.
 Shader "OpenworldCrime/Car Paint"
 {
@@ -50,6 +55,8 @@ Shader "OpenworldCrime/Car Paint"
         _HorizonHeight("Horizon Line Height (higher = line lower on the doors)", Range(0, 0.8)) = 0.3
         _HorizonWithProbes("Sky Gradient Kept Where Probes Reflect", Range(0, 1)) = 0.25
         _SpecularStrength("Highlight Strength", Range(0, 3)) = 1.6
+        _ReflectionMax("Brightest Reflection (lower = no white-looking paint at angles)", Range(0.05, 1.5)) = 0.3
+        _HighlightMax("Brightest Sun Highlight (lower = no burnt-white patches)", Range(0.1, 3)) = 0.8
 
         [Header(Metallic Flake)]
         [NoScaleOffset] _FlakeMap("Flake Map (RG tilt, B amount)", 2D) = "gray" {}
@@ -97,6 +104,8 @@ Shader "OpenworldCrime/Car Paint"
             half _ReflectionTint;
             half _ReflectionSaturation;
             half _SpecularStrength;
+            half _ReflectionMax;
+            half _HighlightMax;
             float _FlakeScale;
             half _FlakeStrength;
             half _FlakeSpread;
@@ -243,7 +252,10 @@ Shader "OpenworldCrime/Car Paint"
                 reflection = reflection * lerp(1.0, _ReflectionStrength, mask) + gradient * gradientStrength * mask;
                 // Partly desaturated on the paint: a clear coat over dark paint otherwise picks up the brick and sodium tones of the
                 // city as a brown cast instead of reading as clean gloss.
-                reflection = lerp(dot(reflection, half3(0.2126, 0.7152, 0.0722)).xxx, reflection, lerp(1.0, _ReflectionSaturation, mask));
+                half reflectionLuma = dot(reflection, half3(0.2126, 0.7152, 0.0722));
+                reflection = lerp(reflectionLuma.xxx, reflection, lerp(1.0, _ReflectionSaturation, mask));
+                // Capped (work space, keeping its colour): a bright sky in the probes would otherwise wash the paint out.
+                reflection *= min(1.0, _ReflectionMax / max(reflectionLuma, 0.0001));
                 // Partly tinted by the base coat: pure white reflections over a dark paint read as a milky veil at this contrast.
                 half3 paintTint = paintColor / max(max(paintColor.r, max(paintColor.g, paintColor.b)), 0.001);
                 half3 specular = reflection * fresnel * lerp(half3(1, 1, 1), paintTint, _ReflectionTint * mask);
@@ -265,7 +277,8 @@ Shader "OpenworldCrime/Car Paint"
                 half3 lit = paintColor * _BaseSheen * SpecularLobe(nDotH, lDotH, _BaseSheenRoughness) * 0.15;
                 lit += (paintColor + 0.03) * _FlakeStrength * flake.b * SpecularLobe(flakeNdotH, lDotH, 0.22) * 0.12;
                 lit += _CoatF0 * _SpecularStrength * SpecularLobe(nDotH, lDotH, _CoatRoughness);
-                specular += lit * mask * mainLightWork * nDotL;
+                half3 highlight = lit * mask * mainLightWork * nDotL;
+                specular += highlight * min(1.0, _HighlightMax / max(max(highlight.r, max(highlight.g, highlight.b)), 0.0001));
 
                 // Other lights (street lamps, headlights): diffuse and coat highlight only.
                 #if defined(_ADDITIONAL_LIGHTS) || defined(_FORWARD_PLUS)

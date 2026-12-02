@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Read-only road graph built from the iTS lanes. Used for the GPS route and the taxi.
+// Roads without traffic lanes (the south-west loop) are added as route-only lanes: the GPS marker and route use them, while
+// everything that drives on the iTS lanes (taxi, intro mission cars) never sees them.
 public sealed class RoadNetwork
 {
     public sealed class Link
@@ -20,6 +22,10 @@ public sealed class RoadNetwork
         public float length;
         public readonly List<Link> outgoing = new List<Link>();
         public readonly List<Link> incoming = new List<Link>();
+        // Route-only: no iTS lane behind it (source is null); only the GPS route uses it.
+        public bool routeOnly;
+        // Links from this (iTS) lane onto route-only lanes, kept apart so lane-following code never takes them.
+        public readonly List<Link> routeOnlyOutgoing = new List<Link>();
     }
 
     public struct RoadPoint
@@ -71,7 +77,163 @@ public sealed class RoadNetwork
                 lanes[link.to].incoming.Add(link);
             }
         }
+        try { AddRouteOnlyRoads(); }
+        catch (System.Exception e) { Debug.LogException(e); }
     }
+
+    // ------------------------------------------------------------------ roads without traffic lanes
+
+    struct ExtraRoad
+    {
+        public string collider;          // its road collider: the centre line is measured on it
+        public Vector3[] rough;          // rough centre line (x, z), junction edge to junction edge
+        public Vector3 junctionA, junctionB;
+    }
+
+    static readonly ExtraRoad[] ExtraRoads =
+    {
+        // South-west loop: from the junction west of Canal Side (-316, -557) south and round the corner east to the junction
+        // at (-66, -714).
+        new ExtraRoad
+        {
+            collider = "Col_polySurface831",
+            rough = Bend(new Vector3(-316f, 0f, -573f), new Vector3(-316f, 0f, -625f), new Vector3(-316f, 0f, -713f), new Vector3(-205f, 0f, -713f), new Vector3(-87f, 0f, -713f)),
+            junctionA = new Vector3(-316f, 28f, -557f),
+            junctionB = new Vector3(-66f, 28f, -714f),
+        },
+    };
+
+    // Straight, then a quadratic bend around the corner point, then straight.
+    static Vector3[] Bend(Vector3 start, Vector3 bendIn, Vector3 corner, Vector3 bendOut, Vector3 end)
+    {
+        var list = new List<Vector3> { start };
+        for (int i = 0; i <= 24; i++)
+        {
+            float t = i / 24f;
+            list.Add((1f - t) * (1f - t) * bendIn + 2f * (1f - t) * t * corner + t * t * bendOut);
+        }
+        list.Add(end);
+        return list.ToArray();
+    }
+
+    void AddRouteOnlyRoads()
+    {
+        int trafficLanes = lanes.Count;
+        foreach (var road in ExtraRoads)
+        {
+            var centre = CentreLine(road);
+            if (centre.Count < 2) continue;
+            // Traffic keeps left: each direction 3 m left of the centre line.
+            var forward = Offset(centre, 3f);
+            centre.Reverse();
+            var backward = Offset(centre, 3f);
+            int f = AddRouteOnlyLane(forward), b = AddRouteOnlyLane(backward);
+            Connect(trafficLanes, road.junctionA, f, true);
+            Connect(trafficLanes, road.junctionB, f, false);
+            Connect(trafficLanes, road.junctionB, b, true);
+            Connect(trafficLanes, road.junctionA, b, false);
+        }
+    }
+
+    // The rough line every 4 m, each point moved to the middle of the road surface across it (and onto its height).
+    static List<Vector3> CentreLine(ExtraRoad road)
+    {
+        // A point every 4 m or less along the rough line (straight stretches included).
+        var raw = new List<Vector3> { road.rough[0] };
+        for (int i = 1; i < road.rough.Length; i++)
+        {
+            Vector3 a = road.rough[i - 1], b = road.rough[i];
+            int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(a, b) / 4f));
+            for (int k = 1; k <= steps; k++) raw.Add(Vector3.Lerp(a, b, k / (float)steps));
+        }
+        var go = GameObject.Find(road.collider);
+        var collider = go != null ? go.GetComponent<Collider>() : null;
+        var result = new List<Vector3>(raw.Count);
+        for (int i = 0; i < raw.Count; i++)
+        {
+            Vector3 p = raw[i];
+            p.y = 28f;
+            if (collider != null)
+            {
+                Vector3 dir = raw[Mathf.Min(i + 1, raw.Count - 1)] - raw[Mathf.Max(i - 1, 0)];
+                dir.y = 0f;
+                Vector3 across = new Vector3(-dir.z, 0f, dir.x).normalized;
+                float min = float.MaxValue, max = float.MinValue, height = 0f;
+                int hits = 0;
+                for (float s = -16f; s <= 16f; s += 0.5f)
+                {
+                    Vector3 o = raw[i] + across * s;
+                    if (!collider.Raycast(new Ray(new Vector3(o.x, 80f, o.z), Vector3.down), out RaycastHit hit, 120f)) continue;
+                    min = Mathf.Min(min, s);
+                    max = Mathf.Max(max, s);
+                    height += hit.point.y;
+                    hits++;
+                }
+                if (hits > 0)
+                {
+                    p = raw[i] + across * ((min + max) * 0.5f);
+                    p.y = height / hits;
+                }
+            }
+            result.Add(p);
+        }
+        return result;
+    }
+
+    static Vector3[] Offset(List<Vector3> line, float left)
+    {
+        var result = new Vector3[line.Count];
+        for (int i = 0; i < line.Count; i++)
+        {
+            Vector3 dir = line[Mathf.Min(i + 1, line.Count - 1)] - line[Mathf.Max(i - 1, 0)];
+            dir.y = 0f;
+            dir.Normalize();
+            result[i] = line[i] + new Vector3(-dir.z, 0f, dir.x) * left;
+        }
+        return result;
+    }
+
+    int AddRouteOnlyLane(Vector3[] points)
+    {
+        var lane = new Lane { points = points, routeOnly = true };
+        lane.distance = Cumulative(lane.points, out lane.length);
+        lanes.Add(lane);
+        return lanes.Count - 1;
+    }
+
+    // Joins a route-only lane to the iTS lanes at a junction: atStart = the lanes arriving at the junction lead into it;
+    // otherwise it leads into the lanes leaving the junction. Through the junction's middle.
+    void Connect(int trafficLanes, Vector3 junction, int lane, bool atStart)
+    {
+        const float radius = 32f;
+        var extra = lanes[lane];
+        for (int i = 0; i < trafficLanes; i++)
+        {
+            var pts = lanes[i].points;
+            if (pts.Length < 2) continue;
+            if (atStart)
+            {
+                Vector3 end = pts[pts.Length - 1];
+                if (Flat(end - junction) > radius) continue;
+                var link = new Link { from = i, to = lane, points = new[] { end, Middle(junction, end, extra.points[0]), extra.points[0] } };
+                Cumulative(link.points, out link.length);
+                lanes[i].routeOnlyOutgoing.Add(link);
+                extra.incoming.Add(link);
+            }
+            else
+            {
+                Vector3 start = pts[0];
+                if (Flat(start - junction) > radius) continue;
+                Vector3 last = extra.points[extra.points.Length - 1];
+                var link = new Link { from = lane, to = i, points = new[] { last, Middle(junction, last, start), start } };
+                Cumulative(link.points, out link.length);
+                extra.outgoing.Add(link);   // (not in the iTS lane's incoming: the taxi walks those backwards)
+            }
+        }
+    }
+
+    static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
+    static Vector3 Middle(Vector3 junction, Vector3 a, Vector3 b) => new Vector3(junction.x, (a.y + b.y) * 0.5f, junction.z);
 
     static Vector3[] Clean(TSPoints[] source)
     {
@@ -98,7 +260,10 @@ public sealed class RoadNetwork
         return dx * dx + dy * dy + dz * dz;
     }
 
-    public bool TryFindNearest(Vector3 position, out RoadPoint result)
+    public bool TryFindNearest(Vector3 position, out RoadPoint result) => TryFindNearest(position, out result, false);
+
+    // IncludeRouteOnly: roads without traffic lanes count too (the GPS marker).
+    public bool TryFindNearest(Vector3 position, out RoadPoint result, bool includeRouteOnly)
     {
         result = default;
         float best = float.MaxValue;
@@ -106,7 +271,7 @@ public sealed class RoadNetwork
         for (int l = 0; l < lanes.Count; l++)
         {
             var pts = lanes[l].points;
-            if (lanes[l].length < 10f) continue;
+            if (lanes[l].length < 10f || (lanes[l].routeOnly && !includeRouteOnly)) continue;
             for (int i = 0; i < pts.Length; i++)
             {
                 float d = ScoredSqrDistance(pts[i], position);
@@ -131,13 +296,13 @@ public sealed class RoadNetwork
     }
 
     // Nearest point on every lane within radius of the position (both travel directions of a road).
-    List<RoadPoint> Candidates(Vector3 position, float radius)
+    List<RoadPoint> Candidates(Vector3 position, float radius, bool includeRouteOnly = false)
     {
         var list = new List<RoadPoint>();
         float limit = radius * radius;
         for (int l = 0; l < lanes.Count; l++)
         {
-            if (lanes[l].length < 10f) continue;
+            if (lanes[l].length < 10f || (lanes[l].routeOnly && !includeRouteOnly)) continue;
             var pts = lanes[l].points;
             float best = float.MaxValue;
             int bestIndex = -1;
@@ -148,18 +313,19 @@ public sealed class RoadNetwork
             }
             if (bestIndex >= 0 && best <= limit) list.Add(MakePoint(l, bestIndex, best));
         }
-        if (list.Count == 0 && TryFindNearest(position, out RoadPoint nearest)) list.Add(nearest);
+        if (list.Count == 0 && TryFindNearest(position, out RoadPoint nearest, includeRouteOnly)) list.Add(nearest);
         return list;
     }
 
-    // Shortest drivable route that respects lane directions. Output is spaced about every spacing metres.
+    // Shortest drivable route that respects lane directions. Output is spaced about every spacing metres. A route of points
+    // only (GPS line, camera runs), so roads without traffic lanes are used too.
     public bool TryFindRoute(Vector3 from, Vector3 to, List<Vector3> output, float spacing = 4f)
     {
         output.Clear();
-        var starts = Candidates(from, 24f);
-        var ends = Candidates(to, 24f);
+        var starts = Candidates(from, 24f, true);
+        var ends = Candidates(to, 24f, true);
         if (starts.Count == 0 || ends.Count == 0) return false;
-        return FindRoute(starts, ends, output, spacing);
+        return FindRoute(starts, ends, output, spacing, null, true);
     }
 
     // Route between two exact road points, for a car that is already on a lane.
@@ -170,7 +336,7 @@ public sealed class RoadNetwork
         return FindRoute(new List<RoadPoint> { from }, new List<RoadPoint> { to }, output, spacing, linksUsed);
     }
 
-    bool FindRoute(List<RoadPoint> starts, List<RoadPoint> ends, List<Vector3> output, float spacing, List<Link> linksUsed = null)
+    bool FindRoute(List<RoadPoint> starts, List<RoadPoint> ends, List<Vector3> output, float spacing, List<Link> linksUsed = null, bool routeOnlyRoads = false)
     {
         int n = lanes.Count;
         var entryCost = new float[n];       // cost to reach the start of a lane
@@ -196,8 +362,12 @@ public sealed class RoadNetwork
             }
             if (current < 0) break;
             done[current] = true;
-            foreach (var link in lanes[current].outgoing)
+            var outgoing = lanes[current].outgoing;
+            var extra = routeOnlyRoads ? lanes[current].routeOnlyOutgoing : null;
+            int count = outgoing.Count + (extra != null ? extra.Count : 0);
+            for (int o = 0; o < count; o++)
             {
+                var link = o < outgoing.Count ? outgoing[o] : extra[o - outgoing.Count];
                 float entry = exitCost[current] + link.length;
                 if (entry < entryCost[link.to])
                 {
@@ -313,6 +483,7 @@ public sealed class RoadNetwork
         {
             if (lanes[l].length < 10f) continue;
             var pts = lanes[l].points;
+            if (lanes[l].routeOnly) continue;
             for (int i = 0; i < pts.Length; i++)
             {
                 float d = ScoredSqrDistance(pts[i], position);

@@ -287,6 +287,8 @@ public class IntroMission : MonoBehaviour
     /// bill, no fine (HospitalRespawn and BustedSequence ask).</summary>
     public static bool HandlesDeath => active != null && (active.restarting || active.phase == Phase.LoseCops);
     public static bool Restarting => active != null && active.restarting;
+    /// <summary>The opening cutscene is playing (HUD extras such as the district banner stay hidden).</summary>
+    public static bool InCutscene => active != null && active.phase == Phase.Cutscene;
 
     /// <summary>An arrest during the mission: true when the mission deals with it (it restarts).</summary>
     public static bool TakeArrest()

@@ -2844,8 +2844,19 @@ namespace OpenworldCrime.Player
             return !playerManager.IsInputLocked && playerManager.CurrentState != PlayerState.Dead && playerManager.CurrentState != PlayerState.Swim;
         }
 
+        // Trigger events alone can miss a vehicle: a player/vehicle collision pair left ignored after a bail-out or a forced exit
+        // (Physics.IgnoreCollision silences triggers too, and it cannot be undone while a collider is off), or a parked car woken
+        // around the player. So the trigger zones the player stands in are also read directly, a few times a second.
+        [SerializeField, Min(0.05f)] private float nearbyScanInterval = 0.25f;
+        private float nextNearbyScan;
+
         private void UpdateFocus()
         {
+            if (Time.time >= nextNearbyScan)
+            {
+                nextNearbyScan = Time.time + nearbyScanInterval;
+                AddOverlappingVehicles();
+            }
             if (nearbyVehicles.Count == 0)
             {
                 if (FocusedVehicle != null) SetFocus(null);
@@ -2890,6 +2901,20 @@ namespace OpenworldCrime.Player
             Vector3 toCar = vehicle.transform.position - position;
             toCar.y = 0f;
             return toCar.sqrMagnitude <= anySideRange * anySideRange;
+        }
+
+        // Adds every vehicle whose interaction trigger the player overlaps right now (nothing is removed: the focus checks distance).
+        private void AddOverlappingVehicles()
+        {
+            if (capsule == null) return;
+            int count = Physics.OverlapSphereNonAlloc(transform.position + Vector3.up * capsule.height * 0.5f, capsule.radius,
+                overlapResults, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < count; i++)
+            {
+                if (!overlapResults[i].isTrigger) continue;
+                var vehicle = overlapResults[i].GetComponentInParent<IVehicleInteractionTarget>();
+                if (vehicle != null && !nearbyVehicles.Contains(vehicle)) nearbyVehicles.Add(vehicle);
+            }
         }
 
         // One-shot re-seed after exiting: trigger enter events are not guaranteed while collisions were ignored.

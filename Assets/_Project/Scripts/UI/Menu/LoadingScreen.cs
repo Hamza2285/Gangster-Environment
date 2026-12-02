@@ -8,8 +8,9 @@ namespace OpenworldCrime.UI.Menu
 {
     /// <summary>
     /// GTA-style loading screen (main menu scene; one per scene, not a Singleton). The artwork is an <see cref="ArtSlideshow"/>
-    /// that changes every Slide Interval seconds with a crossfade (each slide keeps its own slow scale). The menu music fades
-    /// out, a bar / spinner / tip show progress, and the game scene loads asynchronously in the background. The screen stays
+    /// that changes every Slide Interval seconds with a crossfade (each slide keeps its own slow scale). The menu music keeps
+    /// playing behind the whole load (moved onto the loading canvas, which survives the scene change) and fades out as the game
+    /// appears; a bar / spinner / tip show progress, and the game scene loads asynchronously in the background. The screen stays
     /// at least Min Display Seconds: the bar follows the real progress but is held back by the elapsed time, so it only
     /// reaches 100% at the end. Then it fades to black, the scene activates, and the black overlay survives the scene change
     /// to fade into the game, then removes itself.
@@ -111,7 +112,7 @@ namespace OpenworldCrime.UI.Menu
             SetProgress(0f);
             slideshow.Begin();
             if (tipText != null && tips.Length > 0) tipText.text = tips[UnityEngine.Random.Range(0, tips.Length)];
-            if (music != null) StartCoroutine(FadeOutMusic(music));
+            AudioSource carriedMusic = CarryMusic(music);
 
             float started = Time.unscaledTime;
             float displaySeconds = UnityEngine.Random.Range(minDisplaySeconds, Mathf.Max(minDisplaySeconds, maxDisplaySeconds));
@@ -228,11 +229,14 @@ namespace OpenworldCrime.UI.Menu
                 last = now;
             }
             CoversGame = false; // the game may start its opening now, as the black lifts
+            Coroutine musicFade = carriedMusic != null ? StartCoroutine(FadeOutMusic(carriedMusic)) : null;
             for (float t = 0f; t < gameFadeInSeconds; t += Time.unscaledDeltaTime)
             {
                 SetBlack(1f - Smooth(t / gameFadeInSeconds));
                 yield return null;
             }
+            SetBlack(0f);
+            if (musicFade != null) yield return musicFade;
             Destroy(root);
         }
 
@@ -246,6 +250,29 @@ namespace OpenworldCrime.UI.Menu
                 c.a = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 6f);
                 progressGlint.color = c;
             }
+        }
+
+        // The menu music, continued on a source of the loading canvas (kept across the scene change) from the same point, so it
+        // plays on through the load; the menu's own source stops. Null when there is no music.
+        private AudioSource CarryMusic(AudioSource music)
+        {
+            if (music == null || music.clip == null) return null;
+            var go = new GameObject("Loading Music");
+            go.transform.SetParent(root.transform, false);
+            var source = go.AddComponent<AudioSource>();
+            source.clip = music.clip;
+            source.loop = true;
+            source.volume = music.volume;
+            source.pitch = music.pitch;
+            source.outputAudioMixerGroup = music.outputAudioMixerGroup;
+            source.spatialBlend = 0f;
+            source.priority = 0;
+            source.ignoreListenerPause = true;
+            float time = music.isPlaying ? music.time : 0f;
+            source.Play();
+            source.time = Mathf.Min(time, music.clip.length - 0.01f);
+            music.Stop();
+            return source;
         }
 
         private IEnumerator FadeOutMusic(AudioSource music)

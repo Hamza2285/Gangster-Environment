@@ -10,15 +10,20 @@ public class MinimapManager : MonoBehaviour
     public GameMapUI.MinimapShape shape = GameMapUI.MinimapShape.Rectangle;
     [SerializeField] GameMapUI map;
 
-    // The player's choice on the menu's Navigation Experience screen (PlayerPrefs "MinimapShape": "Square" or "Circle")
-    // wins over the scene's default once it has been made.
+    // The player's choice on the menu's Navigation Experience screen (PlayerPrefs "MinimapShape": "Square" or "Circle").
     void Awake()
     {
-        if (PlayerPrefs.HasKey(OpenworldCrime.UI.Menu.NavigationScreen.PrefKey))
-            shape = PlayerPrefs.GetString(OpenworldCrime.UI.Menu.NavigationScreen.PrefKey) == OpenworldCrime.UI.Menu.NavigationScreen.Circle
-                ? GameMapUI.MinimapShape.Circle : GameMapUI.MinimapShape.Square;
+        shape = FromSavedChoice();
         Apply();
     }
+
+    /// <summary>
+    /// The minimap for the menu's saved choice, on PC and phones alike: Circle is the round one; the other choice (and no
+    /// choice yet) is the wide rectangle with blurred edges.
+    /// </summary>
+    public static GameMapUI.MinimapShape FromSavedChoice() =>
+        OpenworldCrime.UI.Menu.NavigationScreen.SavedShape == OpenworldCrime.UI.Menu.NavigationScreen.Circle
+            ? GameMapUI.MinimapShape.Circle : GameMapUI.MinimapShape.Rectangle;
 
     void OnValidate() => Apply();
 

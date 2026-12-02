@@ -14,6 +14,8 @@ using UnityEngine.UI;
 //   Settings: the game settings (graphics quality, volume, minimap shape, controls).
 // Incoming calls (IncomingCall) show a small ringing badge - the caller's picture in a circle with a phone icon - answered with
 // Enter or a tap; the conversation plays as subtitles on the call screen, then the call ends.
+// In a vehicle the phone (and the ringing badge) shrink into the top-right corner and keep off the touch driving buttons, so a
+// call never covers the pedals or the exit button. While the phone is out, the HUD it would sit on (wanted stars, cash) is hidden.
 // Built at run time in the gameplay scene (no prefab, no scene object), all art drawn in code.
 [DisallowMultipleComponent]
 public class PhoneUI : MonoBehaviour
@@ -73,6 +75,7 @@ public class PhoneUI : MonoBehaviour
     Screen screen = Screen.Home;
     bool open, ringing, calling;
     float slide;                       // 0 closed .. 1 open
+    float compact;                     // 0 on foot .. 1 in a vehicle (small phone in the top-right corner)
     Contact caller;
     string[] callLines;
     Action callDone;
@@ -144,6 +147,89 @@ public class PhoneUI : MonoBehaviour
 
     static Vector2 OpenPosition => new Vector2(-60f, 0f);
     static Vector2 ClosedPosition => new Vector2(480f, 0f);
+    // In a vehicle: this size, its top this far below the top of the screen, this far from the right edge.
+    const float CompactScale = 0.45f, CompactBadgeScale = 0.8f, CompactTop = 120f, CompactRight = 40f;
+    static readonly Vector2 PhoneSize = new Vector2(420f, 840f);
+    static readonly Vector2 BadgePosition = new Vector2(-40f, -250f);
+
+    static bool InVehicle()
+    {
+        var player = GamePlayer.Current;
+        var interaction = player != null ? player.transform.GetComponent<OpenworldCrime.Player.PlayerVehicleInteraction>() : null;
+        return interaction != null && interaction.IsInVehicle;
+    }
+
+    // Slide, size and place: full size on the right on foot; small in the top-right corner in a vehicle, pushed off any
+    // on-screen button (CarSideHud.KeepClear, touch controls only).
+    void LayoutPhone()
+    {
+        float scale = Mathf.Lerp(1f, CompactScale, compact);
+        phone.localScale = new Vector3(scale, scale, 1f);
+        Vector2 open = OpenPosition;
+        if (compact > 0f)
+        {
+            float halfHeight = canvasRect.rect.height * 0.5f;
+            var corner = new Vector2(-CompactRight, halfHeight - CompactTop - PhoneSize.y * CompactScale * 0.5f);
+            corner = KeepClear(corner, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), PhoneSize * CompactScale);
+            open = Vector2.Lerp(OpenPosition, corner, compact);
+        }
+        phone.anchoredPosition = Vector2.Lerp(new Vector2(ClosedPosition.x, open.y), open, Mathf.SmoothStep(0f, 1f, slide));
+    }
+
+    void LayoutIncoming()
+    {
+        float scale = Mathf.Lerp(1f, CompactBadgeScale, compact);
+        incoming.localScale = new Vector3(scale, scale, 1f);
+        Vector2 at = BadgePosition;
+        if (compact > 0f) at = Vector2.Lerp(BadgePosition, KeepClear(BadgePosition, new Vector2(1f, 1f), new Vector2(1f, 1f), incoming.sizeDelta * CompactBadgeScale), compact);
+        incoming.anchoredPosition = at;
+    }
+
+    // The HUD the phone sits on top of (the wanted stars and the cash, top right): hidden while it is out, back when it goes.
+    readonly List<CanvasGroup> coveredHud = new List<CanvasGroup>();
+    bool hudCovered;
+
+    void CoverHud(bool cover)
+    {
+        if (cover == hudCovered) return;
+        hudCovered = cover;
+        if (cover && coveredHud.Count == 0) FindCoveredHud();
+        foreach (var group in coveredHud)
+        {
+            if (group == null) continue;
+            group.alpha = cover ? 0f : 1f;
+            group.blocksRaycasts = !cover;
+        }
+    }
+
+    void FindCoveredHud()
+    {
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var wanted = FindFirstObjectByType<OpenworldCrime.Police.WantedHudView>(FindObjectsInactive.Include);
+        if (wanted != null) AddCovered(typeof(OpenworldCrime.Police.WantedHudView).GetField("starsRoot", Private)?.GetValue(wanted) as GameObject);
+        var hud = FindFirstObjectByType<OpenworldCrime.UI.UIManager>(FindObjectsInactive.Include);
+        var money = hud != null ? typeof(OpenworldCrime.UI.UIManager).GetField("moneyText", Private)?.GetValue(hud) as Component : null;
+        if (money != null) AddCovered(money.gameObject);
+    }
+
+    void AddCovered(GameObject target)
+    {
+        if (target == null) return;
+        var group = target.GetComponent<CanvasGroup>();
+        if (group == null) group = target.AddComponent<CanvasGroup>();
+        coveredHud.Add(group);
+    }
+
+    // A rect at this anchored position (canvas units, anchor and pivot as given, size already scaled) moved off the on-screen
+    // buttons and into the safe area.
+    Vector2 KeepClear(Vector2 anchored, Vector2 anchor, Vector2 pivot, Vector2 size)
+    {
+        float s = canvasRect.localScale.x;
+        if (s <= 0f) return anchored;
+        var pixel = new Vector2(UnityEngine.Screen.width * anchor.x + anchored.x * s, UnityEngine.Screen.height * anchor.y + anchored.y * s);
+        pixel = CarSideHud.KeepClear(pixel, size * s, pivot, 12f * s, 16f * s, canvas);
+        return new Vector2((pixel.x - UnityEngine.Screen.width * anchor.x) / s, (pixel.y - UnityEngine.Screen.height * anchor.y) / s);
+    }
 
     public void Open(bool on)
     {
@@ -192,16 +278,20 @@ public class PhoneUI : MonoBehaviour
             if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
         }
 
-        float target = open ? 1f : 0f;
-        if (!Mathf.Approximately(slide, target))
+        slide = Mathf.MoveTowards(slide, open ? 1f : 0f, Time.unscaledDeltaTime / 0.25f);
+        compact = Mathf.MoveTowards(compact, InVehicle() ? 1f : 0f, Time.unscaledDeltaTime / 0.25f);
+        if (phone.gameObject.activeSelf)
         {
-            slide = Mathf.MoveTowards(slide, target, Time.unscaledDeltaTime / 0.25f);
-            phone.anchoredPosition = Vector2.Lerp(ClosedPosition, OpenPosition, Mathf.SmoothStep(0f, 1f, slide));
-            if (slide <= 0f) phone.gameObject.SetActive(false);
+            LayoutPhone();
+            if (!open && slide <= 0f) phone.gameObject.SetActive(false);
         }
+        if (incoming.gameObject.activeSelf) LayoutIncoming();
+        CoverHud(phone.gameObject.activeSelf && slide > 0.05f);
 
         if (open) UpdateClock();
-        if (phoneButton != null) phoneButton.SetActive(GameInput.MobileControls && !open && !ringing && !GamePlayer.MenuOpen);
+        // Not over the full map: its EXIT MAP button sits in the same corner.
+        if (phoneButton != null) phoneButton.SetActive(GameInput.MobileControls && !open && !ringing && !GamePlayer.MenuOpen && !MapIsOpen());
+        if (phoneButton != null && phoneButton.activeSelf) PlacePhoneButton();
         AnimateIncoming();
         if (callPulse != null && callPulse.gameObject.activeSelf)
         {
@@ -446,7 +536,7 @@ public class PhoneUI : MonoBehaviour
         go.transform.SetParent(transform, false);
         canvas = go.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 150;
+        canvas.sortingOrder = 1150;   // above the touch buttons (MobileGameButtons 1100): nothing pokes through the phone
         var scaler = go.AddComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -463,6 +553,7 @@ public class PhoneUI : MonoBehaviour
         sr.anchorMin = sr.anchorMax = new Vector2(0.5f, 0f);
         sr.anchoredPosition = new Vector2(-180f, 330f);
         sr.sizeDelta = new Vector2(1300f, 90f);
+        subtitle.raycastTarget = false;     // never swallows a touch meant for the driving buttons under it
         subtitle.horizontalOverflow = HorizontalWrapMode.Wrap;
         subtitle.supportRichText = true;
         Shadowed(subtitle);
@@ -655,7 +746,7 @@ public class PhoneUI : MonoBehaviour
         var g = Graphics;
         if (graphicsValue != null) graphicsValue.text = g != null && g.CurrentProfile != null ? g.CurrentProfile.DisplayName : "-";
         if (volumeSlider != null) volumeSlider.SetValueWithoutNotify(AudioListener.volume);
-        if (minimapValue != null) minimapValue.text = OpenworldCrime.UI.Menu.NavigationScreen.SavedShape;
+        if (minimapValue != null) minimapValue.text = MinimapManager.FromSavedChoice() == GameMapUI.MinimapShape.Circle ? "Circle" : "Rectangle";
         if (controlsValue != null) controlsValue.text = GameInput.MobileControls ? "Touch" : "Keyboard";
     }
 
@@ -663,10 +754,15 @@ public class PhoneUI : MonoBehaviour
     {
         var g = Graphics;
         if (g == null || g.Profiles == null || g.Profiles.Count == 0) return;
-        int index = 0;
-        for (int i = 0; i < g.Profiles.Count; i++) if (g.Profiles[i] == g.CurrentProfile) index = i;
-        index = Mathf.Clamp(index + direction, 0, g.Profiles.Count - 1);
-        g.SetProfile(index);
+        // On a phone only the profiles made for phones (the PC one renders Forward+ with SSAO, left out of Android builds).
+        var usable = new List<int>();
+        for (int i = 0; i < g.Profiles.Count; i++)
+            if (!Application.isMobilePlatform || g.Profiles[i] == null || g.Profiles[i].name.IndexOf("PC", StringComparison.OrdinalIgnoreCase) < 0) usable.Add(i);
+        if (usable.Count == 0) return;
+        int at = 0;
+        for (int i = 0; i < usable.Count; i++) if (g.Profiles[usable[i]] == g.CurrentProfile) at = i;
+        at = Mathf.Clamp(at + direction, 0, usable.Count - 1);
+        g.SetProfile(usable[at]);
         RefreshSettings();
     }
 
@@ -684,7 +780,7 @@ public class PhoneUI : MonoBehaviour
         PlayerPrefs.SetString(OpenworldCrime.UI.Menu.NavigationScreen.PrefKey, next);
         PlayerPrefs.Save();
         var map = FindFirstObjectByType<GameMapUI>();
-        if (map != null) map.SetMinimapShape(next == OpenworldCrime.UI.Menu.NavigationScreen.Circle ? GameMapUI.MinimapShape.Circle : GameMapUI.MinimapShape.Square);
+        if (map != null) map.SetMinimapShape(MinimapManager.FromSavedChoice());
         RefreshSettings();
     }
 
@@ -762,7 +858,7 @@ public class PhoneUI : MonoBehaviour
 
     void BuildIncoming()
     {
-        incoming = Rect(canvasRect, "Incoming Call", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-40f, -250f), new Vector2(400f, 120f));
+        incoming = Rect(canvasRect, "Incoming Call", new Vector2(1f, 1f), new Vector2(1f, 1f), BadgePosition, new Vector2(400f, 120f));
         incoming.pivot = new Vector2(1f, 1f);
         var back = Round(incoming, "Back", new Color(0.05f, 0.05f, 0.08f, 0.9f), 60f);
         Fill(back.rectTransform, 0f);
@@ -824,7 +920,7 @@ public class PhoneUI : MonoBehaviour
     void BuildPhoneButton()
     {
         var b = Round(canvasRect, "Phone Button", new Color(0.05f, 0.05f, 0.08f, 0.85f), 46f);
-        Place(b.rectTransform, new Vector2(1f, 1f), new Vector2(-80f, -330f), new Vector2(92f, 92f));
+        Place(b.rectTransform, new Vector2(1f, 1f), PhoneButtonPosition, new Vector2(PhoneButtonSize, PhoneButtonSize));
         b.rectTransform.anchorMin = b.rectTransform.anchorMax = new Vector2(1f, 1f);
         var icon = Img(b.rectTransform, "Handset", PhoneArt.Handset, Green);
         Fill(icon.rectTransform, 22f);
@@ -833,6 +929,44 @@ public class PhoneUI : MonoBehaviour
         Pressable(button);
         phoneButton = b.gameObject;
         phoneButton.SetActive(false);
+    }
+
+    // The phone button sits just left of the weapon box (top right), level with it; where that box is hidden (in a vehicle),
+    // in the top-right corner the box leaves free (the cash and the wanted stars stay clear below it).
+    static readonly Vector2 PhoneButtonPosition = new Vector2(-80f, -90f);
+    const float PhoneButtonSize = 92f, PhoneButtonGap = 16f;
+    WeaponSelectorPanel weaponPanel;
+    float nextPanelLookup;
+    readonly Vector3[] panelCorners = new Vector3[4];
+
+    void PlacePhoneButton()
+    {
+        var rect = (RectTransform)phoneButton.transform;
+        if (weaponPanel == null && Time.unscaledTime >= nextPanelLookup)
+        {
+            nextPanelLookup = Time.unscaledTime + 1f;
+            weaponPanel = FindFirstObjectByType<WeaponSelectorPanel>();
+        }
+        Canvas panelCanvas = weaponPanel != null ? weaponPanel.GetComponentInParent<Canvas>() : null;
+        float s = canvasRect.localScale.x;
+        if (weaponPanel == null || !weaponPanel.isActiveAndEnabled || panelCanvas == null || !panelCanvas.enabled
+            || panelCanvas.rootCanvas.renderMode != RenderMode.ScreenSpaceOverlay || s <= 0f)
+        {
+            rect.sizeDelta = new Vector2(PhoneButtonSize, PhoneButtonSize);
+            rect.anchoredPosition = PhoneButtonPosition;
+            return;
+        }
+        ((RectTransform)weaponPanel.transform).GetWorldCorners(panelCorners);   // screen pixels (overlay canvas)
+        float size = Mathf.Min(PhoneButtonSize, (panelCorners[2].y - panelCorners[0].y) / s);
+        rect.sizeDelta = new Vector2(size, size);
+        rect.position = new Vector3(panelCorners[0].x - (size * 0.5f + PhoneButtonGap) * s, (panelCorners[0].y + panelCorners[2].y) * 0.5f, 0f);
+    }
+
+    GameMapUI map;
+    bool MapIsOpen()
+    {
+        if (map == null) map = FindFirstObjectByType<GameMapUI>();
+        return map != null && map.IsMapOpen;
     }
 
     // ---------- UI helpers ----------
