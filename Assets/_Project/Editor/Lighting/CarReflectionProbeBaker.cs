@@ -15,14 +15,17 @@ namespace OpenworldCrime.EditorTools
     ///   nearest its centre, 2 m up (car height). Its influence box covers its square plus Blend Distance, so neighbouring probes
     ///   blend instead of popping. No box projection: the boxes follow a grid, not the street walls, and a wrong box warps the
     ///   reflection more than the small parallax error of an infinitely distant capture on a 120 m square.
-    /// - The scene's own city-wide probes (any other ReflectionProbe in the scene) are baked with both sets too, as the fallback
-    ///   outside the street squares; the street probes have a higher importance, so they win wherever they reach.
-    /// - Night: CityDayNightController.Apply(true), and for every probe the street lamps nearest to it are switched on before its
-    ///   capture (the controller only lights the lamps around one camera at a time).
-    /// - Textures: custom baked EXR cubemaps, baked and imported at 64 px with mipmaps and compression (ASTC 6x6 on Android).
+    /// - The scene's own city-wide probes (any other enabled ReflectionProbe in the scene) are baked with both sets too, as the
+    ///   fallback outside the street squares; the street probes have a higher importance, so they win wherever they reach.
+    ///   Switched-off probes (the two old city-wide box probes) are left alone; outside the squares the sky reflection applies.
+    /// - Night: CityDayNightController.Apply(true) plus the night lightmaps of the bright bake (BakedLightingSwitcher's night set,
+    ///   which holds every street lamp's light pool). Without that baked set, the realtime street lamps nearest each probe are
+    ///   switched on before its capture instead (the controller only lights the lamps around one camera at a time).
+    /// - Textures: custom baked EXR cubemaps, baked and imported at 128 px with mipmaps and compression (ASTC 8x8 on Android, about 33 KB a cubemap):
+    ///   the clear coat is glossy enough to read mip 0, where 64 px looked soft and blocky.
     ///   Each capture's HDR outliers are soft-clamped (SoftClampCubemapFile) before import: unclamped, the night crossing glow
     ///   and the lamps (values 20-35) and the sun (half-float overflow) tinted every probe-lit surface yellow-green / red.
-    /// Runs on the editor update loop (a few probes per tick); progress in the status bar and Temp/car_probe_bake_status.txt.
+    /// Captures use Camera.RenderToCubemap (see CaptureProbe). Runs on the editor update loop (a few probes per tick); progress in the status bar and Temp/car_probe_bake_status.txt.
     /// The day/night state of the scene is restored when it finishes. Menu: Tools > OpenworldCrime > Lighting > Bake Car Reflection Probes.
     /// </summary>
     public static class CarReflectionProbeBaker
@@ -30,14 +33,14 @@ namespace OpenworldCrime.EditorTools
         private const string RootName = "CarReflectionProbes";
         private const string OutputFolder = "Assets/_Project/Lighting/CarReflectionProbes";
         private const string StatusFile = "Temp/car_probe_bake_status.txt";
-        private const float CellSize = 120f;
+        private const float CellSize = 160f;
         private const float BlendDistance = 20f;
         private const float ProbeHeight = 2f;
         private const float BoxHeight = 60f;
         private const int MinLanePoints = 8;
         // Baked at the size the cubemaps are imported at: a bigger bake was only downscaled on import (and bloated the EXRs).
-        private const int BakeResolution = 64;
-        private const int ImportSize = 64;
+        private const int BakeResolution = 128;
+        private const int ImportSize = 128;
         // HDR soft clamp of the captures (see SoftClampCubemapFile): values pass unchanged up to the knee and approach the limit.
         private const float HdrKnee = 0.8f;
         private const float HdrLimit = 2f;
@@ -54,6 +57,9 @@ namespace OpenworldCrime.EditorTools
         private static double startTime;
         private static double dayTime;
         private static Camera lampCamera;
+        private static LightmapData[] dayLightmaps;
+        private static Camera captureCamera;
+        private static Cubemap captureCube;
 
         public static bool IsRunning => queue != null;
 
@@ -71,7 +77,7 @@ namespace OpenworldCrime.EditorTools
             List<ReflectionProbe> probes = PlaceProbes(roads);
             foreach (ReflectionProbe other in Object.FindObjectsByType<ReflectionProbe>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             {
-                if (!probes.Contains(other)) probes.Add(other);
+                if (other.enabled && !probes.Contains(other)) probes.Add(other);
             }
             EnsureFolder(OutputFolder + "/Day");
             EnsureFolder(OutputFolder + "/Night");
@@ -90,8 +96,10 @@ namespace OpenworldCrime.EditorTools
 
         private static List<ReflectionProbe> PlaceProbes(TSMainManager roads)
         {
-            GameObject rootObject = GameObject.Find(RootName);
+            GameObject rootObject = FindRoot();
             if (rootObject == null) rootObject = new GameObject(RootName);
+            // Switched on for the bake (a probe on an inactive object is not captured); it stays on afterwards.
+            rootObject.SetActive(true);
             Transform root = rootObject.transform;
             for (int c = root.childCount - 1; c >= 0; c--) Object.DestroyImmediate(root.GetChild(c).gameObject);
 
@@ -159,9 +167,8 @@ namespace OpenworldCrime.EditorTools
             {
                 ReflectionProbe probe = queue[index];
                 if (probe == null) continue;
-                if (night) LightLampsAround(controller, probe.transform.position);
-                Lightmapping.BakeReflectionProbe(probe, TexturePath(night, index));
-                SoftClampCubemapFile(TexturePath(night, index));
+                if (night && dayLightmaps == null) LightLampsAround(controller, probe.transform.position);
+                CaptureProbe(probe, TexturePath(night, index));
             }
             EditorUtility.DisplayProgressBar("Car reflection probes", $"{(night ? "night" : "day")} {index}/{queue.Count}", (index + (night ? queue.Count : 0)) / (2f * queue.Count));
             Status($"{(night ? "night" : "day")}: {index}/{queue.Count} ({EditorApplication.timeSinceStartup - startTime:F0} s)");
@@ -173,9 +180,55 @@ namespace OpenworldCrime.EditorTools
                 night = true;
                 index = 0;
                 controller.Apply(true);
+                ShowNightLightmaps();
                 return;
             }
             Finish(null);
+        }
+
+        // The root may be inactive (switched off by hand), which GameObject.Find does not see.
+        private static GameObject FindRoot()
+        {
+            foreach (GameObject go in EditorSceneManager.GetActiveScene().GetRootGameObjects())
+            {
+                if (go.name == RootName) return go;
+            }
+            return null;
+        }
+
+        // The bright bake's night lightmaps (street lamp pools, night sky light) in place of the day ones the scene loads with, so
+        // the night captures see the city as it looks at night in game. BakedLightingSwitcher only runs in play mode.
+        private static void ShowNightLightmaps()
+        {
+            var switcher = Object.FindFirstObjectByType<BakedLightingSwitcher>(FindObjectsInactive.Include);
+            if (switcher == null || !switcher.enabled) return;
+            var serialized = new SerializedObject(switcher);
+            var day = serialized.FindProperty("daySet").objectReferenceValue as BakedLightingSet;
+            var nightSet = serialized.FindProperty("nightSet").objectReferenceValue as BakedLightingSet;
+            if (day == null || nightSet == null || nightSet.HasOwnLayout || day.LightmapCount == 0) return;
+            LightmapData[] maps = LightmapSettings.lightmaps;
+            int start = -1;
+            for (int i = 0; i + nightSet.LightmapCount <= maps.Length; i++)
+            {
+                if (maps[i].lightmapColor == day.GetLightmapColor(0)) { start = i; break; }
+            }
+            if (start < 0) return;
+            dayLightmaps = new LightmapData[maps.Length];
+            for (int i = 0; i < maps.Length; i++)
+                dayLightmaps[i] = new LightmapData { lightmapColor = maps[i].lightmapColor, lightmapDir = maps[i].lightmapDir, shadowMask = maps[i].shadowMask };
+            for (int i = 0; i < nightSet.LightmapCount; i++)
+            {
+                maps[start + i].lightmapColor = nightSet.GetLightmapColor(i);
+                maps[start + i].lightmapDir = nightSet.GetLightmapDirection(i);
+            }
+            LightmapSettings.lightmaps = maps;
+        }
+
+        private static void RestoreDayLightmaps()
+        {
+            if (dayLightmaps == null) return;
+            LightmapSettings.lightmaps = dayLightmaps;
+            dayLightmaps = null;
         }
 
         // The controller lights only the lamps nearest one camera: a camera at the probe gets the lamps around it lit for its capture.
@@ -196,6 +249,9 @@ namespace OpenworldCrime.EditorTools
             EditorApplication.update -= Tick;
             EditorUtility.ClearProgressBar();
             if (lampCamera != null) Object.DestroyImmediate(lampCamera.gameObject);
+            if (captureCamera != null) Object.DestroyImmediate(captureCamera.gameObject);
+            if (captureCube != null) Object.DestroyImmediate(captureCube);
+            RestoreDayLightmaps();
             List<ReflectionProbe> probes = queue;
             queue = null;
             var controller = Object.FindFirstObjectByType<CityDayNightController>(FindObjectsInactive.Include);
@@ -223,7 +279,7 @@ namespace OpenworldCrime.EditorTools
                 EditorUtility.SetDirty(probes[i]);
             }
 
-            GameObject rootObject = GameObject.Find(RootName);
+            GameObject rootObject = FindRoot();
             var switcher = rootObject.GetComponent<ReflectionProbeDayNight>();
             if (switcher == null) switcher = rootObject.AddComponent<ReflectionProbeDayNight>();
             switcher.EditorSetup(controller, probes.ToArray(), day, nightSet);
@@ -236,6 +292,36 @@ namespace OpenworldCrime.EditorTools
                             $"cubemaps in memory (editor platform) {bytes / 1024f / 1024f:F2} MB";
             Status(report);
             Debug.Log("[CarReflectionProbeBaker] " + report);
+        }
+
+        // Renders the probe's view with Camera.RenderToCubemap and writes it (soft-clamped) as the probe's EXR. Not
+        // Lightmapping.BakeReflectionProbe: with this project's URP setup it wrote black cubemaps after the first few probes of a
+        // run (every later probe of both sets came out a flat 2 KB black EXR) and then crashed the editor in native code.
+        private static void CaptureProbe(ReflectionProbe probe, string path)
+        {
+            if (captureCamera == null)
+            {
+                var go = new GameObject("CarProbeCaptureCamera") { hideFlags = HideFlags.HideAndDontSave };
+                captureCamera = go.AddComponent<Camera>();
+                captureCamera.enabled = false;
+            }
+            if (captureCube == null || captureCube.width != BakeResolution)
+                captureCube = new Cubemap(BakeResolution, TextureFormat.RGBAHalf, false) { hideFlags = HideFlags.HideAndDontSave };
+            captureCamera.transform.SetPositionAndRotation(probe.transform.position, Quaternion.identity);
+            captureCamera.nearClipPlane = probe.nearClipPlane;
+            captureCamera.farClipPlane = probe.farClipPlane;
+            captureCamera.cullingMask = probe.cullingMask;
+            captureCamera.clearFlags = probe.clearFlags == ReflectionProbeClearFlags.Skybox ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
+            captureCamera.backgroundColor = probe.backgroundColor;
+            captureCamera.allowHDR = true;
+            captureCamera.allowMSAA = false;
+            if (!captureCamera.RenderToCubemap(captureCube, 63))
+            {
+                Debug.LogError($"[CarReflectionProbeBaker] Could not render '{probe.name}'.", probe);
+                return;
+            }
+            WriteCubemapFile(captureCube, path, true);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
         }
 
         /// <summary>
@@ -256,8 +342,14 @@ namespace OpenworldCrime.EditorTools
             importer.SaveAndReimport();
             var cube = AssetDatabase.LoadAssetAtPath<Cubemap>(path);
             if (cube == null) return;
+            WriteCubemapFile(cube, path, clamp);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+        }
 
-            // A Gamma project converts HDR texels to gamma space on import; the file holds linear values.
+        // Writes a readable cubemap as a horizontal-strip EXR (+X -X +Y -Y +Z -Z), linear and optionally soft-clamped.
+        private static void WriteCubemapFile(Cubemap cube, string path, bool clamp)
+        {
+            // A Gamma project renders, and converts HDR texels on import, in gamma space; the file holds linear values.
             bool gamma = PlayerSettings.colorSpace == ColorSpace.Gamma;
             int size = cube.width;
             var strip = new Texture2D(size * 6, size, TextureFormat.RGBAHalf, false, true);
@@ -280,7 +372,6 @@ namespace OpenworldCrime.EditorTools
             strip.Apply(false);
             File.WriteAllBytes(path, strip.EncodeToEXR(ExrCompression));
             Object.DestroyImmediate(strip);
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
         }
 
         private static Color SoftClamp(Color c)
@@ -315,7 +406,7 @@ namespace OpenworldCrime.EditorTools
                 var android = importer.GetPlatformTextureSettings("Android");
                 android.overridden = true;
                 android.maxTextureSize = ImportSize;
-                android.format = TextureImporterFormat.ASTC_6x6;
+                android.format = TextureImporterFormat.ASTC_8x8;
                 importer.SetPlatformTextureSettings(android);
                 importer.SaveAndReimport();
             }
