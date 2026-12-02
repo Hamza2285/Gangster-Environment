@@ -546,6 +546,7 @@ namespace OpenworldCrime.Vehicles
         private void AddContactHelpers()
         {
             if (GetComponent<VehicleHumanContactFx>() == null) gameObject.AddComponent<VehicleHumanContactFx>();
+            if (GetComponent<VehicleParkedBumpFilter>() == null) gameObject.AddComponent<VehicleParkedBumpFilter>(); // no crash when someone runs into it parked
             if (GetComponent<VehicleEngineAudioSmoother>() == null) gameObject.AddComponent<VehicleEngineAudioSmoother>(); // no engine-sound flutter at speed
             if (GetComponent<VehicleShiftAssist>() == null) gameObject.AddComponent<VehicleShiftAssist>(); // upshift before the rev limiter
             if (GetComponent<VehicleDriftAssist>() == null && GetComponent<BikeHandlingAssist>() == null) gameObject.AddComponent<VehicleDriftAssist>(); // calmer steering at speed, slides (cars only)

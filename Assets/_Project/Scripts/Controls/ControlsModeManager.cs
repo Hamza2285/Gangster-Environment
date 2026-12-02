@@ -47,6 +47,9 @@ namespace OpenworldCrime.Controls
         private bool appliedMobile;
         private bool cursorReleasedByEscape;
         private bool[] keyboardOnlyStartStates = new bool[0];
+        // The player's vehicle interaction (same object as the PlayerManager): the exit button shows only once he is seated,
+        // not while getting in or already getting out.
+        private PlayerVehicleInteraction vehicleInteraction;
 #if UNITY_EDITOR
         // RCC keeps the controller type on its shared settings asset; put it back after play mode.
         private int originalRccControllerIndex = -1;
@@ -73,6 +76,10 @@ namespace OpenworldCrime.Controls
         {
             if (playerManager != null) playerManager.OnStateChanged += HandlePlayerStateChanged;
             PlayerVehicleInteraction.OnExitLockChanged += HandleExitLockChanged;
+            // Looked up here, not cached once: a character switch retargets playerManager and cycles this component.
+            vehicleInteraction = playerManager != null ? playerManager.GetComponent<PlayerVehicleInteraction>() : null;
+            if (vehicleInteraction != null) vehicleInteraction.OnStateChanged += HandleVehicleStateChanged;
+            if (applied) RefreshLayout();
         }
 
         private void Start() => Apply();
@@ -81,6 +88,8 @@ namespace OpenworldCrime.Controls
         {
             if (playerManager != null) playerManager.OnStateChanged -= HandlePlayerStateChanged;
             PlayerVehicleInteraction.OnExitLockChanged -= HandleExitLockChanged;
+            if (vehicleInteraction != null) vehicleInteraction.OnStateChanged -= HandleVehicleStateChanged;
+            vehicleInteraction = null;
         }
 
 #if UNITY_EDITOR
@@ -205,11 +214,14 @@ namespace OpenworldCrime.Controls
         // The exit button goes while getting out is locked (e.g. the intro chase until the cops are lost).
         private void HandleExitLockChanged(bool locked) => RefreshLayout();
 
+        private void HandleVehicleStateChanged(VehicleInteractionState state) => RefreshLayout();
+
         private void RefreshLayout()
         {
             bool inVehicle = playerManager != null && playerManager.IsInVehicle;
             if (onFootControls != null) onFootControls.SetActive(useMobileControls && !inVehicle);
-            if (vehicleControls != null) vehicleControls.SetActive(useMobileControls && inVehicle && !PlayerVehicleInteraction.IsExitLocked);
+            bool seated = inVehicle && (vehicleInteraction == null || vehicleInteraction.State == VehicleInteractionState.InVehicle);
+            if (vehicleControls != null) vehicleControls.SetActive(useMobileControls && seated && !PlayerVehicleInteraction.IsExitLocked);
             if (rccCanvas != null) rccCanvas.SetActive(useMobileControls && inVehicle);
             for (int i = 0; i < keyboardOnlyObjects.Length; i++)
                 if (keyboardOnlyObjects[i] != null) SetHudVisible(keyboardOnlyObjects[i], !useMobileControls && keyboardOnlyStartStates[i]);
