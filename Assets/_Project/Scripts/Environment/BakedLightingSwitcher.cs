@@ -58,6 +58,16 @@ namespace OpenworldCrime.Environment
         [SerializeField] private bool disableRealtimeStreetLights = true;
         [SerializeField] private GameObject[] realtimeStreetLights = new GameObject[0];
 
+        [Header("Night Probe Limit")]
+        [Tooltip("Compress the brightest night light probes. The night bake puts probes right next to the baked street lamps, where " +
+            "the lamp's light is many times (in places thousands of times) stronger than anywhere on the street; everything lit by " +
+            "probes there (lamp posts, cars, people) is blown out and floods the screen through bloom.")]
+        [SerializeField] private bool limitNightProbes = true;
+        [Tooltip("Probe brightness (1 = a fully lit daytime surface) up to which a night probe is left exactly as baked.")]
+        [SerializeField, Min(0.05f)] private float nightProbeSoftStart = 0.8f;
+        [Tooltip("Brightest a night probe can get; probes above Soft Start are eased towards this (colour and direction are kept).")]
+        [SerializeField, Min(0.1f)] private float nightProbeMax = 1.6f;
+
         /// <summary>True while the night bake is shown (or the blend is past half way).</summary>
         public bool IsShowingNight { get; private set; }
         /// <summary>True while blended lightmaps are shown.</summary>
@@ -89,7 +99,11 @@ namespace OpenworldCrime.Environment
         {
             if (!valid) return;
             if (dayProbes == null) dayProbes = daySet.DecodeProbes();
-            if (nightProbes == null) nightProbes = nightSet.DecodeProbes();
+            if (nightProbes == null)
+            {
+                nightProbes = nightSet.DecodeProbes();
+                if (limitNightProbes) LimitProbes(nightProbes, nightProbeSoftStart, nightProbeMax);
+            }
             LightProbes.tetrahedralizationCompleted += HandleProbesRebuilt;
             SceneManager.sceneUnloaded += HandleSceneUnloaded;
             SetRealtimeStreetLightsActive(!disableRealtimeStreetLights);
@@ -322,6 +336,33 @@ namespace OpenworldCrime.Environment
             SphericalHarmonicsL2[] all = loaded.bakedProbes;
             System.Array.Copy(probes, 0, all, start, probes.Length);
             loaded.bakedProbes = all;
+        }
+
+        /// <summary>
+        /// Eases every probe brighter than <paramref name="softStart"/> towards <paramref name="max"/> (never above it), scaling
+        /// the whole probe so its colour and direction stay as baked. Brightness = its average light plus its directional part,
+        /// of the strongest colour channel. Runs once on the decoded copy; the bake asset is not changed.
+        /// </summary>
+        private static void LimitProbes(SphericalHarmonicsL2[] probes, float softStart, float max)
+        {
+            if (probes == null) return;
+            float range = Mathf.Max(0.0001f, max - softStart);
+            for (int i = 0; i < probes.Length; i++)
+            {
+                SphericalHarmonicsL2 sh = probes[i];
+                float peak = 0f;
+                for (int rgb = 0; rgb < 3; rgb++)
+                {
+                    float x = sh[rgb, 1], y = sh[rgb, 2], z = sh[rgb, 3];
+                    float channel = sh[rgb, 0] + Mathf.Sqrt(x * x + y * y + z * z);
+                    if (channel > peak) peak = channel;
+                }
+                // A broken probe (NaN / infinite) would poison every object near it: replace it with darkness.
+                if (float.IsNaN(peak) || float.IsInfinity(peak)) { probes[i] = new SphericalHarmonicsL2(); continue; }
+                if (peak <= softStart) continue;
+                float limited = softStart + range * (1f - Mathf.Exp(-(peak - softStart) / range));
+                probes[i] = sh * (limited / peak);
+            }
         }
 
         private void HandleProbesRebuilt()

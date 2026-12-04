@@ -20,6 +20,9 @@ namespace OpenworldCrime.Vehicles
             public float drop;
             [Tooltip("Degrees the seated driver is reclined about the hips.")]
             public float recline;
+            [Tooltip("0 = the seated mesh as baked (legs hanging down); 1.. = Leg Pose Meshes[n - 1] (feet higher, legs further " +
+                     "forward) for low cabin floors.")]
+            public int legPose;
         }
 
         [Serializable]
@@ -46,6 +49,15 @@ namespace OpenworldCrime.Vehicles
             public GameObject pedPrefab;
             [Tooltip("Police officer: drives police cars only.")]
             public bool police;
+            [Tooltip("The same seated pose with the legs stretched further forward and the feet raised (feet higher with each " +
+                     "entry), for cars whose cabin floor is close below the seat. Same vertex order and materials as Seated Mesh. " +
+                     "Baked by Tools > OpenworldCrime > Vehicles > Bake Seated Leg Poses.")]
+            public Mesh[] legPoseMeshes = new Mesh[0];
+
+            /// <summary>The seated mesh for a fit's leg pose (the baked seated mesh when that pose is missing).</summary>
+            public Mesh SeatedMeshFor(SeatFit fit) =>
+                fit.legPose > 0 && legPoseMeshes != null && fit.legPose <= legPoseMeshes.Length && legPoseMeshes[fit.legPose - 1] != null
+                    ? legPoseMeshes[fit.legPose - 1] : seatedMesh;
         }
 
         [SerializeField] private Entry[] entries = new Entry[0];
@@ -90,7 +102,7 @@ namespace OpenworldCrime.Vehicles
             var filter = visual.GetComponentInChildren<MeshFilter>(true);
             var renderer = filter != null ? filter.GetComponent<MeshRenderer>() : null;
             if (filter == null || renderer == null) return;
-            filter.sharedMesh = e.seatedMesh;
+            filter.sharedMesh = e.SeatedMeshFor(fit);
             renderer.sharedMaterials = e.materials;
             GetSeatedPose(e.seatedHips, fit, out Vector3 position, out Quaternion rotation);
             visual.transform.localScale = Vector3.one;
