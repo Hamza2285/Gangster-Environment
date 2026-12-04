@@ -32,6 +32,13 @@ namespace OpenworldCrime.Vehicles
                  "sat on the rev limiter (throttle cut on / off several times a second: the engine sound fluttered like rapid gear " +
                  "changes). The shift speeds are lowered to what each gear can actually reach.")]
         [SerializeField, Range(0.75f, 0.99f)] private float upshiftAtRevShare = 0.92f;
+        [Tooltip("Number of forward gears (fewer = fewer shifts, longer pulls). The final drive is adjusted so the top gear stays as " +
+                 "long as before. 0 = the car's own.")]
+        [SerializeField, Range(0, 8)] private int gearCount;
+        [Tooltip("RCC's rev limiter. It fires on an RPM that has the idle RPM added on top of the wheel-driven revs, so it cuts the " +
+                 "throttle before the shift points above are reached, and again and again in top gear, which sounds like constant " +
+                 "gear changes. Off = no cuts; the shift points and the car's top speed limit the revs instead.")]
+        [SerializeField] private bool revLimiter = true;
 
         [Header("Steering (speed sensitive)")]
         [Tooltip("Front wheel angle (deg) when slow: sharp turns in town.")]
@@ -128,6 +135,8 @@ namespace OpenworldCrime.Vehicles
         [Tooltip("Counter-steering gets this share of the slide angle as extra steering lock.")]
         [SerializeField, Range(0f, 1f)] private float counterSteerLockShare = 0.6f;
 
+        /// <summary>Rev share at which <see cref="VehicleShiftAssist"/> steps in: just above the shift points set here.</summary>
+        public float AssistUpshiftRevShare => Mathf.Clamp(upshiftAtRevShare + 0.02f, 0.94f, 0.98f);
         public float LowSpeedSteerAngle => lowSpeedSteerAngle;
         public float DriftFromKmh => driftFromKmh;
         public float DriftFullKmh => Mathf.Max(driftFullKmh, driftFromKmh + 1f);
@@ -193,8 +202,16 @@ namespace OpenworldCrime.Vehicles
             car.gearShiftingThreshold = gearShiftingThreshold;
             car.clutchInertia = clutchInertia;
             car.finalRatio *= finalDriveMultiplier;
+            if (!revLimiter) car.useRevLimiter = false;
             // The prefabs carry gear speeds built for another top speed; rebuild them for this car.
             car.InitGears();
+            if (gearCount > 0 && gearCount != car.totalGears)
+            {
+                float topRatio = car.gears[car.gears.Length - 1].maxRatio;
+                car.totalGears = gearCount;
+                car.InitGears();
+                car.finalRatio *= topRatio / car.gears[car.gears.Length - 1].maxRatio;
+            }
             MatchShiftSpeedsToGearing(car);
 
             car.steerAngle = lowSpeedSteerAngle;

@@ -167,6 +167,8 @@ namespace OpenworldCrime.Pedestrians
         public event Action<Vector3> OnMeleeBlocked;
         /// <summary>Asked for each melee hit: true = the hit lands on a guard (set by the brawler while it blocks).</summary>
         public Func<Transform, bool> BlockCheck;
+        /// <summary>Asked for each vehicle impact: false = it does nothing to him (set by police officers for their own cars).</summary>
+        public Func<VehicleImpact, bool> VehicleImpactFilter;
         /// <summary>
         /// Raised for every damage a living pedestrian takes (any pedestrian, e.g. for crime reporting). Args: the pedestrian, the
         /// Invector damage (sender, type), whether it killed him. Hits on a body that was already dead are not reported.
@@ -284,6 +286,7 @@ namespace OpenworldCrime.Pedestrians
         public void ReceiveVehicleImpact(VehicleImpact impact)
         {
             if (!valid || !isActiveAndEnabled || Time.time - lastVehicleHitTime < hitCooldown) return;
+            if (VehicleImpactFilter != null && !VehicleImpactFilter(impact)) return;
 
             Vector3 flatVelocity = impact.Velocity;
             flatVelocity.y = 0f;

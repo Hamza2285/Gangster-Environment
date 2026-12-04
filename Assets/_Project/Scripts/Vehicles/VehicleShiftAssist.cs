@@ -31,6 +31,9 @@ namespace OpenworldCrime.Vehicles
         {
             car = GetComponent<RCC_CarControllerV3>();
             if (car == null) enabled = false;
+            // A car whose profile holds its gears longer also gets its assisted shift later.
+            VehicleHandlingProfile profile = TryGetComponent(out RCCVehicleAdapter adapter) ? adapter.HandlingProfile : null;
+            if (profile != null) upshiftRevShare = profile.AssistUpshiftRevShare;
         }
 
         private void FixedUpdate()

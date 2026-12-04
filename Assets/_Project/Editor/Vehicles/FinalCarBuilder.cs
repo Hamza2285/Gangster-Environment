@@ -42,6 +42,8 @@ namespace OpenworldCrime.EditorTools
             public readonly RCC_CarControllerV3.WheelType Drive;
             public readonly int TrafficFrequency;
             public readonly float Scale;
+            /// <summary>Set for the imported FBX models (Assets/Fbx); null for the Assets/GameObject source prefabs.</summary>
+            public NewModelSpec Spec;
 
             public CarDef(string source, string name, CarClass cls, float mass, float maxSpeed, float torque, float brake,
                 RCC_CarControllerV3.WheelType drive, int trafficFrequency, float scale)
@@ -225,6 +227,8 @@ namespace OpenworldCrime.EditorTools
             public string SteeringSource;
             public Renderer DriverDoor;
             public MeshFilter MainBody;
+            public bool NewModel;
+            public List<Renderer> FarExtras;   // new models: LOD0 renderers also shown in LOD1
             public float AxleY => (WheelCenters[0].y + WheelCenters[2].y) * 0.5f;
             public float AxleMidZ => (WheelCenters[0].z + WheelCenters[2].z) * 0.5f;
         }
@@ -233,6 +237,7 @@ namespace OpenworldCrime.EditorTools
         /// on the root (wheels on y = 0, body centred on x / z, facing +Z).</summary>
         private static ModelInfo PlaceModel(CarDef def, Transform parent, Transform root, int layer)
         {
+            if (def.Spec != null) return PlaceNewModel(def, parent, root, layer);
             var src = AssetDatabase.LoadAssetAtPath<GameObject>($"{SourceFolder}/{def.Source}.prefab");
             if (src == null) throw new System.Exception($"source prefab {SourceFolder}/{def.Source}.prefab not found");
             var inst = (GameObject)Object.Instantiate(src, parent);
@@ -300,13 +305,13 @@ namespace OpenworldCrime.EditorTools
         }
 
         // Keeps only visible mesh renderers (and the transforms above them) with nothing but Transform / MeshFilter / MeshRenderer.
-        private static void Clean(Transform inst, int layer)
+        private static void Clean(Transform inst, int layer, bool dropJunk = true)
         {
             var keep = new HashSet<Transform>();
             foreach (var r in inst.GetComponentsInChildren<MeshRenderer>(true))
             {
                 var mf = r.GetComponent<MeshFilter>();
-                if (mf == null || mf.sharedMesh == null || !IsVisible(r, inst) || IsJunk(r)) continue;
+                if (mf == null || mf.sharedMesh == null || !IsVisible(r, inst) || (dropJunk && IsJunk(r))) continue;
                 keep.Add(r.transform);
             }
             var needed = new HashSet<Transform>();
@@ -418,7 +423,7 @@ namespace OpenworldCrime.EditorTools
             {
                 if (wheelSet.Contains(r) || r == info.DriverDoor || r == info.Steering) continue;
                 string n = r.name.ToLowerInvariant();
-                if (n.Contains("glass") || n.Contains("light") || n.Contains("interior")) continue;
+                if (n.Contains("glass") || n.Contains("light") || n.Contains("interior") || n.EndsWith("_distance")) continue;
                 Vector3 s = RootBounds(r, root).size;
                 float v = s.x * s.y * s.z;
                 if (v > bestVolume) { bestVolume = v; info.MainBody = r.GetComponent<MeshFilter>(); }
@@ -602,11 +607,14 @@ namespace OpenworldCrime.EditorTools
                 FitBodyColliders(model, body, rt, layer);
 
                 // Seat from the cabin (steering wheel, floor, roof), dummy refitted (hands on the wheel, feet on the floor).
-                CabinFit cabin = FitCabin(info, model, rt, crownAboveHips);
+                CabinFit cabin = (info.NewModel ? FitNewModelCabin(info, model, rt, seatT, bones, hipsOffset) : null) // the model's own seat
+                                 ?? FitCabin(info, model, rt, crownAboveHips);
                 seatT.localRotation = Quaternion.identity;
                 seatT.localPosition = cabin.Hips - hipsOffset;
                 Vector3 seat = seatT.localPosition;
                 FitDummy(bones, rt, cabin);
+                if (info.NewModel) SettleHeadUnderRoof(rt, seatT, dummy, bones, cabin); // the real head mesh under the roof lining
+                seat = seatT.localPosition;
 
                 DoorGeometry door0 = DoorGeometryOf(info, body, seat, rt);
                 SetPoint(rt, "EnterPoint", new Vector3(door0.OuterX - 0.45f, 0.02f, door0.HandleZ - 0.05f), 90f);
@@ -641,8 +649,8 @@ namespace OpenworldCrime.EditorTools
                 var so = new SerializedObject(adapter);
                 so.FindProperty("driverDoor").objectReferenceValue = door;
                 so.ApplyModifiedPropertiesWithoutUndo();
-                adapter.EditorSetHandlingProfile(LoadHandlingProfile(def.Class));
-                adapter.EditorSetEngineSound(CarPolishSetup.LoadEngineSound(def.Name)); // per-model engine character (Car Polish)
+                adapter.EditorSetHandlingProfile(def.Spec != null ? NewModelHandling(def) : LoadHandlingProfile(def.Class));
+                adapter.EditorSetEngineSound(CarPolishSetup.LoadEngineSound(def.Spec != null ? def.Spec.EngineGroup : def.Name)); // per-model engine character (Car Polish)
 
                 root.GetComponent<Rigidbody>().mass = def.Mass;
                 ApplyHandling(rcc, def, body);
@@ -790,7 +798,7 @@ namespace OpenworldCrime.EditorTools
                 so.ApplyModifiedPropertiesWithoutUndo();
 
                 SetupCulling(root, info);
-                CarPolishSetup.ApplyTrafficEngineLoop(root, def.Name); // same engine character as the drivable twin
+                CarPolishSetup.ApplyTrafficEngineLoop(root, def.Spec != null ? def.Spec.EngineGroup : def.Name); // same engine character as the drivable twin
                 PrefabUtility.SaveAsPrefabAsset(root, path);
                 return "traffic ok";
             }
@@ -807,6 +815,7 @@ namespace OpenworldCrime.EditorTools
             public float FloorY;
             public float RoofY;
             public float Headroom;
+            public float Sunk;      // how far the figure was already put into the cushion for the roof
             public string Note = "";
         }
 
@@ -1025,6 +1034,11 @@ namespace OpenworldCrime.EditorTools
         {
             var group = root.GetComponent<LODGroup>();
             if (group == null) group = root.AddComponent<LODGroup>();
+            if (info.NewModel)
+            {
+                SetupNewModelLods(group, info);
+                return;
+            }
             var renderers = new List<Renderer>();
             foreach (var r in info.Renderers) if (r != null) renderers.Add(r);
             group.SetLODs(new[] { new LOD(0.015f, renderers.ToArray()) });

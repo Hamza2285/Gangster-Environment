@@ -6,7 +6,7 @@ namespace OpenworldCrime.Vehicles
     /// Engine character of one car model (configuration only, never changed at runtime): which RCC engine clips it uses and the
     /// pitch / volume range they are played at. <see cref="RCCVehicleAdapter"/> writes it onto the car's RCC_CarControllerV3 in
     /// its Awake, before RCC creates its engine AudioSources, so RCC and <see cref="VehicleEngineAudioSmoother"/> simply play these
-    /// values. Empty clip fields keep the prefab's own clip. Heavier cars: lower pitch range; sports cars: higher and raspier clips.
+    /// values. Empty clip fields keep the prefab's own clip. Cars share three sets: jeeps / SUVs, sports cars, saloons.
     /// Assets live in Assets/_Project/Data/Vehicles/EngineSounds (created and assigned by Tools > OpenworldCrime > Vehicles >
     /// Car Polish > Apply Engine Sounds; re-running it never overwrites values tuned here).
     /// </summary>
@@ -35,7 +35,7 @@ namespace OpenworldCrime.Vehicles
         [Range(0f, 1f)] public float idleVolume = 0.85f;
 
         [Header("Traffic")]
-        [Tooltip("Single loop used by the iTS traffic twin of this model (iTS drives its pitch). Empty = keep the traffic prefab's.")]
+        [Tooltip("Single loop used by the iTS traffic twin of this model (iTS drives its pitch); TrafficVehicleAdapter applies it when the car is created. Empty = keep the traffic prefab's.")]
         public AudioClip trafficLoop;
 
         /// <summary>Writes the sound onto an RCC car. Call before RCC's Awake (it creates its AudioSources there).</summary>

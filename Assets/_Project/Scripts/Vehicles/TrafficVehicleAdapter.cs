@@ -176,6 +176,7 @@ namespace OpenworldCrime.Vehicles
             lights = GetComponent<VehicleLights>();
             if (simpleCar != null) baseBrakeTorque = simpleCar.brakeTorque;
             if (trafficAI != null) baseIgnoreTrafficLight = trafficAI.ignoreTrafficLight;
+            ApplyEngineLoop();
             if (!stealable) return;
 
             // Validated up front, so a takeover can never leave a half-set-up vehicle behind.
@@ -192,6 +193,18 @@ namespace OpenworldCrime.Vehicles
                 if (!c.isTrigger) solidColliders.Add(c);
             }
             if (simpleCar == null) Debug.LogWarning($"[{nameof(TrafficVehicleAdapter)}] No TSSimpleCar on '{name}'; the car stops with iTS' full brake for the player.", this);
+        }
+
+        // The engine loop comes from the drivable twin's engine sound data, so traffic and drivable cars are tuned in one place
+        // (iTS still drives the pitch). A car without a twin, or a twin without a traffic loop, keeps the prefab's clip.
+        private void ApplyEngineLoop()
+        {
+            VehicleEngineSound sound = drivablePrefab != null ? drivablePrefab.EngineSound : null;
+            if (sound == null || sound.trafficLoop == null) return;
+            var engineAudio = GetComponent<AudioSource>();
+            if (engineAudio == null || engineAudio.clip == sound.trafficLoop) return;
+            engineAudio.clip = sound.trafficLoop;
+            if (engineAudio.playOnAwake && engineAudio.enabled) engineAudio.Play();
         }
 
         // iTS re-enables pooled cars through TSTrafficAI.Enable (GameObject.SetActive), so every reuse starts clean.

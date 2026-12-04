@@ -22,6 +22,20 @@ namespace OpenworldCrime.Vehicles
         Combined
     }
 
+    /// <summary>The four lamp corners of a car (front headlights, rear tail / brake lights), for broken lamps.</summary>
+    [Flags]
+    public enum VehicleLampCorner
+    {
+        None = 0,
+        FrontLeft = 1,
+        FrontRight = 2,
+        RearLeft = 4,
+        RearRight = 8,
+        Front = FrontLeft | FrontRight,
+        Rear = RearLeft | RearRight,
+        All = Front | Rear
+    }
+
     /// <summary>
     /// Drives a vehicle's existing light materials (no extra emission geometry): each authored slot (renderer + material index +
     /// role) is switched between shared runtime variants of its own material (emission off / dim / full), so it stays SRP Batcher
@@ -36,9 +50,16 @@ namespace OpenworldCrime.Vehicles
     /// - night: the global <see cref="SetNightLevel"/> (VehicleNightLightsSync follows the day/night blend). Each car has its own
     ///   switch-on point in the dusk (Night Switch Range), so the street lights up car by car rather than all at once, and its
     ///   lamps ramp up / down over Lamp Ramp Seconds in a few steps (still shared material variants, one per step);
-    /// - wreck: <see cref="VehicleHealth.OnDestroyedWreck"/> puts every lamp out until the car is reused.
+    /// - wreck: <see cref="VehicleHealth.OnDestroyedWreck"/> puts every lamp out until the car is reused;
+    /// - broken lamps: <see cref="BreakLamps"/> (from <see cref="VehicleLampDamage"/>, added at runtime) breaks single corners. One lamp
+    ///   material usually covers both sides, so a slot with a broken corner switches to a shared variant with the broken-lamp copy
+    ///   of its shader, which darkens and cracks only the broken corner's pixels (two car-space planes per variant, see
+    ///   Shaders/Vehicles/BrokenLamp.hlsl). Intact cars keep their usual variants. Broken lamps stay until the car is disabled
+    ///   (pooled / respawned) or <see cref="RepairLamps"/>.
     /// Real-time Light components: everything in Other Realtime Lights is switched off for good; Realtime Headlights are only on for
     /// the vehicle the player drives, while the headlights are on and within Realtime Light Distance of the camera.
+    /// Every other car's headlights are seen through <see cref="VehicleHeadlightBeams"/> (fake beams, road pool, lamp glow), added
+    /// at runtime when the prefab has none and driven by <see cref="HeadlightsChanged"/>.
     /// </summary>
     [DisallowMultipleComponent]
     public class VehicleLights : MonoBehaviour
@@ -89,6 +110,39 @@ namespace OpenworldCrime.Vehicles
         [Tooltip("Real-time headlights are switched off beyond this distance (m) from the camera. Exposed for the graphics profiles.")]
         [SerializeField, Min(0f)] private float realtimeLightDistance = 60f;
 
+        [Header("Fake Headlights")]
+        [Tooltip("Adds VehicleHeadlightBeams at runtime when the car has none (fake beams, road pool and lamp glow while the headlights are on).")]
+        [SerializeField] private bool addHeadlightBeams = true;
+
+        [Header("Lamp Damage")]
+        [Tooltip("Adds VehicleLampDamage at runtime when the car has none (crashes break single lamps).")]
+        [SerializeField] private bool addLampDamage = true;
+        [Tooltip("Empty = the shared Resources/VehicleLampDamageSettings.")]
+        [SerializeField] private VehicleLampDamageSettings lampDamageSettings;
+
+        /// <summary>Raised when <see cref="HeadlightsOn"/> changes (fake headlight beams follow it).</summary>
+        public event Action<bool> HeadlightsChanged;
+        private bool raisedHeadlightsOn;
+
+        /// <summary>Raised when <see cref="BrokenLamps"/> changes (fake headlight beams drop a broken lamp).</summary>
+        public event Action LampsChanged;
+        /// <summary>The lamp corners broken right now.</summary>
+        public VehicleLampCorner BrokenLamps { get; private set; }
+        /// <summary>The settings lamp damage uses (own reference or the shared Resources copy; may be null).</summary>
+        public VehicleLampDamageSettings LampDamageSettings
+        {
+            get
+            {
+                if (lampDamageSettings == null) lampDamageSettings = VehicleLampDamageSettings.LoadShared();
+                return lampDamageSettings;
+            }
+        }
+
+        /// <summary>The authored light material slots.</summary>
+        public IReadOnlyList<LightSlot> Slots => slots;
+        /// <summary>The real-time headlight spots (only lit for the player's vehicle).</summary>
+        public IReadOnlyList<Light> RealtimeHeadlights => realtimeHeadlights;
+
         /// <summary>Global night switch (true from the middle of the dusk); cars decide individually from <see cref="NightLevel"/>.</summary>
         public static bool NightMode { get; private set; }
         /// <summary>Raised when <see cref="NightMode"/> changes.</summary>
@@ -100,8 +154,17 @@ namespace OpenworldCrime.Vehicles
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
         private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
-        // Runtime-only shared variants: one per (source material, role tint, level). Bounded by light materials x 3.
-        private static readonly Dictionary<(Material, VehicleLightRole, Level, float), Material> variants = new Dictionary<(Material, VehicleLightRole, Level, float), Material>();
+        // Broken-lamp values of the shaders in Shaders/Vehicles/BrokenLamp.hlsl (LitInput fields those shaders do not use otherwise).
+        // The right plane is the _ST (scale xy, offset zw) of the unused _DetailAlbedoMap.
+        private static readonly int BreakRightPlaneTexId = Shader.PropertyToID("_DetailAlbedoMap");
+        private static readonly int BreakFrontPlaneId = Shader.PropertyToID("_SpecColor");
+        private static readonly int BreakMaskId = Shader.PropertyToID("_DetailNormalMapScale");
+        private static readonly int BreakDarknessId = Shader.PropertyToID("_ClearCoatMask");
+        private static readonly int BreakCrackId = Shader.PropertyToID("_ClearCoatSmoothness");
+        // Runtime-only shared variants: one per (source material, role tint, level, intensity, broken corners + their planes).
+        // Intact cars only use the first four (bounded by light materials x levels); broken ones add a few per model and mask.
+        private static readonly Dictionary<(Material, VehicleLightRole, Level, float, int, Vector4, Vector4), Material> variants =
+            new Dictionary<(Material, VehicleLightRole, Level, float, int, Vector4, Vector4), Material>();
 
         private readonly List<Material> materialBuffer = new List<Material>(8);
         private Material[] sourceMaterials = new Material[0];
@@ -118,6 +181,10 @@ namespace OpenworldCrime.Vehicles
         private bool carNight;
         private float lampScale = 1f;
         private Coroutine rampRoutine;
+        // Per slot, in the slot renderer's object space (built on the first break): car-local x, and the front / rear split.
+        private Vector4[] rightPlanes;
+        private Vector4[] frontPlanes;
+        private float[] spotBaseIntensity;
 
         /// <summary>Sets the global night state (raises <see cref="OnNightModeChanged"/>). Called by the time-of-day system.</summary>
         public static void SetNightMode(bool night) => SetNightLevel(night ? 1f : 0f);
@@ -176,6 +243,9 @@ namespace OpenworldCrime.Vehicles
                 if (rccLight != null) rccLight.enabled = false;
             }
             SetRealtimeHeadlights(false);
+            if (addHeadlightBeams && GetComponent<VehicleHeadlightBeams>() == null) gameObject.AddComponent<VehicleHeadlightBeams>();
+            // Collisions reach the Rigidbody's object: only cars whose lights sit on it can tell where they were hit.
+            if (addLampDamage && GetComponent<VehicleLampDamage>() == null && GetComponent<Rigidbody>() != null) gameObject.AddComponent<VehicleLampDamage>();
         }
 
         private void OnEnable()
@@ -202,6 +272,142 @@ namespace OpenworldCrime.Vehicles
             if (trafficAI != null) trafficAI.OnUpdateAI -= HandleTrafficUpdate;
             if (health != null) health.OnDestroyedWreck -= HandleWrecked;
             SetRealtimeHeadlights(false);
+            // Pooled (iTS), parked away or respawned: every reuse starts with whole lamps (OnEnable re-applies the materials).
+            if (BrokenLamps != VehicleLampCorner.None)
+            {
+                BrokenLamps = VehicleLampCorner.None;
+                ApplySpotShare();
+                LampsChanged?.Invoke();
+            }
+        }
+
+        /// <summary>
+        /// Breaks lamp corners (no effects: <see cref="VehicleLampDamage"/> plays those). Already broken corners are ignored.
+        /// Returns the corners that broke now.
+        /// </summary>
+        public VehicleLampCorner BreakLamps(VehicleLampCorner corners)
+        {
+            corners &= VehicleLampCorner.All & ~BrokenLamps;
+            if (corners == VehicleLampCorner.None) return VehicleLampCorner.None;
+            EnsureBreakPlanes();
+            BrokenLamps |= corners;
+            Apply(true);
+            ApplySpotShare();
+            if (!FrontLampIntact) SetRealtimeHeadlights(false);
+            LampsChanged?.Invoke();
+            return corners;
+        }
+
+        /// <summary>Makes every lamp whole again (repair).</summary>
+        public void RepairLamps()
+        {
+            if (BrokenLamps == VehicleLampCorner.None) return;
+            BrokenLamps = VehicleLampCorner.None;
+            Apply(true);
+            ApplySpotShare();
+            LampsChanged?.Invoke();
+        }
+
+        /// <summary>True while at least one headlight is whole.</summary>
+        public bool FrontLampIntact => (BrokenLamps & VehicleLampCorner.Front) != VehicleLampCorner.Front;
+
+        // The realtime spot of the player's car (one central spot on every drivable) dims with one headlight left and goes out
+        // with none (UpdateRealtimeHeadlights). Base intensities are taken on the first break, after the beam settings tuned them.
+        private void ApplySpotShare()
+        {
+            if (realtimeHeadlights.Length == 0) return;
+            if (spotBaseIntensity == null)
+            {
+                if (BrokenLamps == VehicleLampCorner.None) return;
+                spotBaseIntensity = new float[realtimeHeadlights.Length];
+                for (int i = 0; i < realtimeHeadlights.Length; i++) spotBaseIntensity[i] = realtimeHeadlights[i] != null ? realtimeHeadlights[i].intensity : 0f;
+            }
+            VehicleLampCorner front = BrokenLamps & VehicleLampCorner.Front;
+            VehicleLampDamageSettings settings = LampDamageSettings;
+            float share = front == VehicleLampCorner.None ? 1f : settings != null ? settings.OneHeadlightSpotShare : 0.55f;
+            for (int i = 0; i < realtimeHeadlights.Length; i++)
+            {
+                if (realtimeHeadlights[i] != null) realtimeHeadlights[i].intensity = spotBaseIntensity[i] * share;
+            }
+        }
+
+        // Corners a slot shows: headlights the front pair, rear roles the rear pair, combined materials all four.
+        private static VehicleLampCorner SlotCorners(VehicleLightRole role)
+        {
+            switch (role)
+            {
+                case VehicleLightRole.Headlight: return VehicleLampCorner.Front;
+                case VehicleLightRole.Combined: return VehicleLampCorner.All;
+                default: return VehicleLampCorner.Rear;
+            }
+        }
+
+        // Per slot, from the local transform chain (the same for every copy of a model wherever it is, so the variants are shared):
+        // the right plane gives car-local x in metres; the front plane is fixed for front / rear roles, and splits combined
+        // materials at the centre of their geometry along the car.
+        private void EnsureBreakPlanes()
+        {
+            if (rightPlanes != null) return;
+            rightPlanes = new Vector4[slots.Length];
+            frontPlanes = new Vector4[slots.Length];
+            float splitZ = CombinedSplitZ();
+            for (int i = 0; i < slots.Length; i++)
+            {
+                Renderer r = slots[i].renderer;
+                if (r == null) continue;
+                Matrix4x4 objectToCar = ObjectToCar(r.transform);
+                rightPlanes[i] = Round(new Vector4(objectToCar.m00, objectToCar.m01, objectToCar.m02, objectToCar.m03));
+                switch (slots[i].role)
+                {
+                    case VehicleLightRole.Headlight: frontPlanes[i] = new Vector4(0f, 0f, 0f, 1f); break;
+                    case VehicleLightRole.Combined: frontPlanes[i] = Round(new Vector4(objectToCar.m20, objectToCar.m21, objectToCar.m22, objectToCar.m23 - splitZ)); break;
+                    default: frontPlanes[i] = new Vector4(0f, 0f, 0f, -1f); break;
+                }
+            }
+        }
+
+        private Matrix4x4 ObjectToCar(Transform t)
+        {
+            Matrix4x4 m = Matrix4x4.identity;
+            for (Transform p = t; p != null && p != transform; p = p.parent) m = Matrix4x4.TRS(p.localPosition, p.localRotation, p.localScale) * m;
+            return m;
+        }
+
+        // Middle (car-local z) of the combined lamp materials' geometry: front lamps ahead of it, rear lamps behind.
+        private float CombinedSplitZ()
+        {
+            bool any = false;
+            float min = 0f, max = 0f;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots[i].role != VehicleLightRole.Combined) continue;
+                Mesh mesh = SharedMeshOf(slots[i].renderer);
+                if (mesh == null) continue;
+                Bounds b = mesh.GetSubMesh(Mathf.Min(slots[i].materialIndex, mesh.subMeshCount - 1)).bounds;
+                Matrix4x4 m = ObjectToCar(slots[i].renderer.transform);
+                for (int k = 0; k < 8; k++)
+                {
+                    Vector3 corner = b.center + Vector3.Scale(b.extents, new Vector3((k & 1) == 0 ? -1f : 1f, (k & 2) == 0 ? -1f : 1f, (k & 4) == 0 ? -1f : 1f));
+                    float z = m.MultiplyPoint3x4(corner).z;
+                    min = any ? Mathf.Min(min, z) : z;
+                    max = any ? Mathf.Max(max, z) : z;
+                    any = true;
+                }
+            }
+            return any ? (min + max) * 0.5f : 0f;
+        }
+
+        internal static Mesh SharedMeshOf(Renderer r)
+        {
+            if (r == null) return null;
+            if (r is SkinnedMeshRenderer skinned) return skinned.sharedMesh;
+            return r.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;
+        }
+
+        private static Vector4 Round(Vector4 v)
+        {
+            const float step = 10000f;
+            return new Vector4(Mathf.Round(v.x * step) / step, Mathf.Round(v.y * step) / step, Mathf.Round(v.z * step) / step, Mathf.Round(v.w * step) / step);
         }
 
         // Only RCC vehicles poll (a few bool compares per frame while the engine runs, a few times a second when parked; swaps only
@@ -304,8 +510,14 @@ namespace OpenworldCrime.Vehicles
                 r.GetSharedMaterials(materialBuffer);
                 int index = slots[i].materialIndex;
                 if (index >= materialBuffer.Count) continue;
-                materialBuffer[index] = GetVariant(source, slots[i].role, level);
+                materialBuffer[index] = GetVariant(source, slots[i].role, level, i);
                 r.SetSharedMaterials(materialBuffer);
+            }
+            bool on = HeadlightsOn;
+            if (on != raisedHeadlightsOn)
+            {
+                raisedHeadlightsOn = on;
+                HeadlightsChanged?.Invoke(on);
             }
         }
 
@@ -322,17 +534,50 @@ namespace OpenworldCrime.Vehicles
             }
         }
 
-        private Material GetVariant(Material source, VehicleLightRole role, Level level)
+        private Material GetVariant(Material source, VehicleLightRole role, Level level, int slotIndex)
         {
             float ramp = level == Level.Off ? 1f : Mathf.Clamp01(lampScale);
-            var key = (source, role, level, fullIntensity * (level == Level.Dim ? dimShare : 1f) * ramp);
+            float intensity = fullIntensity * (level == Level.Dim ? dimShare : 1f) * ramp;
+
+            // Broken corners this slot shows. Without a broken-lamp shader for its material, the slot only goes dark once all of
+            // its corners are broken (it cannot show one side broken).
+            VehicleLampCorner shown = SlotCorners(role);
+            VehicleLampCorner broken = BrokenLamps & shown;
+            Shader brokenShader = null;
+            if (broken != VehicleLampCorner.None)
+            {
+                VehicleLampDamageSettings settings = LampDamageSettings;
+                brokenShader = settings != null ? settings.GetBrokenShader(source.shader) : null;
+                if (brokenShader == null)
+                {
+                    if (broken == shown) level = Level.Off;
+                    broken = VehicleLampCorner.None;
+                }
+            }
+            Vector4 right = broken != VehicleLampCorner.None ? rightPlanes[slotIndex] : Vector4.zero;
+            Vector4 front = broken != VehicleLampCorner.None ? frontPlanes[slotIndex] : Vector4.zero;
+            if (level == Level.Off) intensity = fullIntensity;
+            var key = (source, role, level, intensity, (int)broken, right, front);
             if (variants.TryGetValue(key, out Material variant) && variant != null) return variant;
 
             variant = new Material(source)
             {
-                name = $"{source.name} ({role} {level})",
+                name = broken == VehicleLampCorner.None ? $"{source.name} ({role} {level})" : $"{source.name} ({role} {level} broken {(int)broken})",
                 hideFlags = HideFlags.DontSave
             };
+            if (broken != VehicleLampCorner.None)
+            {
+                string[] keywords = source.shaderKeywords;
+                variant.shader = brokenShader;
+                for (int k = 0; k < keywords.Length; k++) variant.EnableKeyword(keywords[k]);
+                VehicleLampDamageSettings settings = LampDamageSettings;
+                variant.SetTextureScale(BreakRightPlaneTexId, new Vector2(right.x, right.y));
+                variant.SetTextureOffset(BreakRightPlaneTexId, new Vector2(right.z, right.w));
+                variant.SetVector(BreakFrontPlaneId, front);
+                variant.SetFloat(BreakMaskId, (int)broken);
+                variant.SetFloat(BreakDarknessId, settings.LensDarkness);
+                variant.SetFloat(BreakCrackId, settings.CrackBrightness);
+            }
             if (level == Level.Off)
             {
                 variant.SetColor(EmissionColorId, Color.black);
@@ -367,7 +612,7 @@ namespace OpenworldCrime.Vehicles
             if (realtimeHeadlights.Length == 0) return;
             float maxDistance = RealtimeLightDistance;
             // A global 0 switches real-time headlights off; a vehicle's own 0 means no distance limit (original behaviour).
-            bool wanted = headlightsOn && !wrecked && drivableAdapter != null && drivableAdapter.IsControlled && GlobalRealtimeLightDistance != 0f;
+            bool wanted = headlightsOn && !wrecked && FrontLampIntact && drivableAdapter != null && drivableAdapter.IsControlled && GlobalRealtimeLightDistance != 0f;
             if (wanted && maxDistance > 0f)
             {
                 if (cameraTransform == null && Camera.main != null) cameraTransform = Camera.main.transform;
