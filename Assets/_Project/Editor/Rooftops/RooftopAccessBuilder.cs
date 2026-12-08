@@ -10,7 +10,7 @@ namespace OpenworldCrime.EditorTools
     /// <summary>
     /// Rooftop access for every hivizcayne tower (re-runnable; menu Tools > OpenworldCrime > Rooftops > Build Rooftop Access).
     /// Per tower, under the scene root "Rooftop Access":
-    /// - a street door on the front wall (frame, doors, a lit "roof" sign) with the shop-style <see cref="EntryMarker"/> and a
+    /// - a street door on the front wall, or the road-facing east wall for the turned towers (RooftopStreetDoors) (frame, doors, a lit "roof" sign) with the shop-style <see cref="EntryMarker"/> and a
     ///   <see cref="RooftopDoor"/> ("Go to Roof") that takes the player up behind a fade;
     /// - on the roof a small stair-house with its own door, marker and <see cref="RooftopDoor"/> ("Go Down") back to the street;
     /// - stairs from the roof up to a jump platform that sticks out over the street front, with railings and a striped edge.
@@ -113,14 +113,16 @@ namespace OpenworldCrime.EditorTools
             float arrivalY = HivizcayneRoofLayout.SurfaceY(col, arrivalPos);
             Transform roofArrival = Point(roof, "Roof Arrival", new Vector3(arrivalPos.x, float.IsNaN(arrivalY) ? roofY : arrivalY, arrivalPos.z), Quaternion.LookRotation(east));
 
-            // --- street
+            // --- street (on the front wall, or on the east wall for the turned towers whose front faces no road)
             float baseY = building.position.y;
-            float doorX = PickStreetDoorX(building, baseY);
-            Vector3 wall = HivizcayneRoofLayout.ToWorld(building, new Vector2(doorX, HivizcayneRoofLayout.StreetWallZ));
-            float groundY = HivizcayneRoofLayout.GroundY(wall + south * 1.6f, baseY);
+            Vector3 wall;
+            Vector3 outward = south;
+            if (RooftopStreetDoors.UsesEastDoor(building.name)) RooftopStreetDoors.EastDoor(building, out wall, out outward);
+            else wall = HivizcayneRoofLayout.ToWorld(building, new Vector2(PickStreetDoorX(building, baseY), HivizcayneRoofLayout.StreetWallZ));
+            float groundY = HivizcayneRoofLayout.GroundY(wall + outward * 1.6f, baseY);
             Transform street = new GameObject("Street Door").transform;
             street.SetParent(group, false);
-            street.SetPositionAndRotation(new Vector3(wall.x, groundY, wall.z), Quaternion.LookRotation(south));
+            street.SetPositionAndRotation(new Vector3(wall.x, groundY, wall.z), Quaternion.LookRotation(outward));
             Box(street, "Frame", new Vector3(0f, 1.55f, 0.06f), new Vector3(2.6f, 3.1f, 0.3f), trim, false);
             Box(street, "Door Left", new Vector3(-0.56f, 1.27f, 0.22f), new Vector3(1.08f, 2.5f, 0.06f), door, false);
             Box(street, "Door Right", new Vector3(0.56f, 1.27f, 0.22f), new Vector3(1.08f, 2.5f, 0.06f), door, false);
@@ -128,10 +130,10 @@ namespace OpenworldCrime.EditorTools
             Box(street, "Glass Right", new Vector3(0.56f, 1.6f, 0.26f), new Vector3(0.7f, 1.2f, 0.02f), glass, false);
             Box(street, "Canopy", new Vector3(0f, 3.25f, 0.55f), new Vector3(3.2f, 0.14f, 1.2f), metal, false);
             Card(street, "Sign", new Vector3(0f, 2.75f, 0.27f), Quaternion.Euler(0f, 180f, 0f), 0.55f, sign);
-            Transform streetArrival = Point(street, "Street Arrival", street.position + south * 3.3f, Quaternion.LookRotation(south));
+            Transform streetArrival = Point(street, "Street Arrival", street.position + outward * 3.3f, Quaternion.LookRotation(outward));
 
             // Doors (trigger + marker) both ways.
-            Door(street, "Go to Roof", street.position + south * 1.7f, "Go to Roof", roofArrival, marker);
+            Door(street, "Go to Roof", street.position + outward * 1.7f, "Go to Roof", roofArrival, marker);
             Door(roof, "Go Down", new Vector3(roofDoorPos.x, roofY, roofDoorPos.z), "Go Down", streetArrival, marker);
 
             // --- stairs and jump platform

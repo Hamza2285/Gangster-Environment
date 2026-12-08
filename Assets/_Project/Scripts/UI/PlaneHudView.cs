@@ -7,7 +7,7 @@ namespace OpenworldCrime.UI
     /// <summary>
     /// Touch controls while flying a plane: shows the plane stick + THR + / THR - buttons (mobile mode only) while the player
     /// pilots (<see cref="PlaneController.OnPlayerPilotingChanged"/>) and keeps RCC's car pedals / steering hidden meanwhile
-    /// (ControlsModeManager shows them for every vehicle; the exit button of the vehicle controls stays). With keyboard and
+    /// (ControlsModeManager shows them for every vehicle; they and the HORN are masked through FlightCarControlsMask; the exit button of the vehicle controls stays). With keyboard and
     /// mouse a short key hint shows instead. Same pattern as <see cref="HelicopterHudView"/>. Visual only: the controls press
     /// virtual inputs that <see cref="PlaneController"/> reads. No Update.
     /// </summary>
@@ -38,6 +38,7 @@ namespace OpenworldCrime.UI
         {
             PlaneController.OnPlayerPilotingChanged -= HandlePiloting;
             ControlsModeManager.OnControlsModeChanged -= HandleControlsMode;
+            FlightCarControlsMask.Set(this, false, rccCanvas);
         }
 
         private void HandlePiloting(PlaneController plane, bool isPiloting)
@@ -56,7 +57,8 @@ namespace OpenworldCrime.UI
         {
             if (touchControls != null) touchControls.SetActive(piloting && mobile);
             if (keyHint != null) keyHint.SetActive(piloting && !mobile);
-            if (piloting && rccCanvas != null && rccCanvas.activeSelf) rccCanvas.SetActive(false);
+            // The car controls are masked (not deactivated): ControlsModeManager re-activates them after this on entering.
+            FlightCarControlsMask.Set(this, piloting, rccCanvas);
         }
 
 #if UNITY_EDITOR
