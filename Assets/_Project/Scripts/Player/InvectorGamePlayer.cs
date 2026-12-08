@@ -32,6 +32,14 @@ namespace OpenworldCrime.Player
         private bool riding;
         private bool posed;
 
+        /// <summary>
+        /// A playable character became the one being played (its player root switched on: scene start or a character switch).
+        /// </summary>
+        public static event System.Action<InvectorGamePlayer> OnPlayerActivated;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => OnPlayerActivated = null;
+
         public Transform CameraPivot => rideCameraPivot;
         /// <summary>The player's view camera (moved directly by the caller while <see cref="IsPosed"/>).</summary>
         public Camera PlayerCamera => playerCamera;
@@ -55,6 +63,7 @@ namespace OpenworldCrime.Player
             GamePlayer.Register(this);
             vehicleInteraction.OnVehicleEnterStarted += HandleVehicleEnterStarted;
             vehicleInteraction.OnVehicleExited += HandleVehicleExited;
+            OnPlayerActivated?.Invoke(this);
         }
 
         private void OnDisable()

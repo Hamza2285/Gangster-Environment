@@ -25,6 +25,8 @@ namespace OpenworldCrime.Vehicles
         /// <summary>The prefab this instance was made from (the pool key).</summary>
         public GameObject Prefab { get; private set; }
         public bool InUse { get; private set; }
+        /// <summary>The anchor the effect sits on while it burns or smokes (null once it fades out where it is, or when free).</summary>
+        public Transform FollowTarget => following ? follow : null;
 
         private ParticleSystem[] systems = new ParticleSystem[0];
         private AudioSource[] audioSources = new AudioSource[0];

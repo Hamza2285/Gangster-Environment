@@ -14,6 +14,10 @@ namespace OpenworldCrime.Environment
     /// renderer-wide property block (custom-provided light probe SH). A per-material property block replaces that block for its
     /// material, so the wet blocks wiped the night fill's probe lighting and the character turned almost black in the night rain.
     /// Swimming soaks the character at once (PlayerSwimController); he drips and dries from there once out of the water.
+    /// The drops follow the rain itself, not the slow drying: they ease off as the rain eases off and are gone Drip Fade Seconds
+    /// after it stops, after leaving the water, or after getting under cover (a vehicle, a shop / interior). Putting on other
+    /// clothes (PlayerWardrobe.Changed) dresses the character dry: wetness and drops start again from zero unless it is raining
+    /// on him right then.
     /// Updates only when the wetness changed by a step; nothing per frame while dry.
     /// </summary>
     [DisallowMultipleComponent]
@@ -33,6 +37,8 @@ namespace OpenworldCrime.Environment
         [Tooltip("Wet smoothness never goes above this (glossier shows the rim / speckle above, and reflects the dark rain sky).")]
         [SerializeField, Range(0f, 1f)] private float maxWetSmoothness = 0.33f;
         [SerializeField, Min(0f)] private float maxDripRate = 9f;
+        [Tooltip("Seconds the drops take to stop once the rain has stopped (or after getting out of the water / under cover).")]
+        [SerializeField, Min(0.1f)] private float dripFadeSeconds = 3f;
         [SerializeField, Range(0.005f, 0.1f)] private float applyStep = 0.02f;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -42,14 +48,18 @@ namespace OpenworldCrime.Environment
 
         private readonly List<Slot> slots = new List<Slot>();
         private readonly List<Material> buffer = new List<Material>(8);
+        // Clothing parts showing when the slots were built (to tell a clothes change from a cash change).
+        private readonly HashSet<Renderer> shownParts = new HashSet<Renderer>();
         // Source material -> its wet copy. Kept for the component's lifetime (both characters, character switches).
         private readonly Dictionary<Material, Material> wetCopies = new Dictionary<Material, Material>();
         private bool wetShown;
         private PlayableCharacter player;
         private PlayerVehicleInteractionState vehicleState;
         private float wetness, applied = -1f;
-        private float nextLookup;
+        private float drip;
+        private float nextLookup, nextWardrobeLookup;
         private bool swimming;
+        private PlayerWardrobe wardrobe;
 
         /// <summary>How wet the played character is, 0-1.</summary>
         public float Wetness => wetness;
@@ -71,7 +81,10 @@ namespace OpenworldCrime.Environment
         private void OnDisable()
         {
             OpenworldCrime.Player.PlayerSwimController.OnPlayerSwimmingChanged -= HandleSwimming;
+            WatchWardrobe(null);
             swimming = false;
+            drip = 0f;
+            if (drips != null) drips.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             Clear();
             applied = -1f;
         }
@@ -84,26 +97,66 @@ namespace OpenworldCrime.Environment
                 FindPlayer();
             }
             if (player == null) return;
+            // The clothing store puts its wardrobe on the character when it is needed: picked up once it is there.
+            if (wardrobe == null && Time.unscaledTime >= nextWardrobeLookup)
+            {
+                nextWardrobeLookup = Time.unscaledTime + 1f;
+                WatchWardrobe(player.GetComponent<PlayerWardrobe>());
+            }
 
-            bool sheltered = vehicleState.InVehicle;
+            bool sheltered = vehicleState.InVehicle || IsIndoors();
             float rain = sheltered ? 0f : weather.Intensity;
             wetness = rain > wetness
                 ? Mathf.MoveTowards(wetness, rain, Time.deltaTime / wetSeconds)
                 : Mathf.MoveTowards(wetness, rain, Time.deltaTime / drySeconds);
             if (swimming) wetness = 1f;
-
-            if (drips != null)
-            {
-                var em = drips.emission;
-                float rate = sheltered || swimming ? 0f : wetness * maxDripRate;
-                em.rateOverTime = rate;
-                if (rate > 0.01f && !drips.isPlaying) drips.Play();
-                else if (rate <= 0.01f && drips.isPlaying) drips.Stop();
-            }
+            UpdateDrips(swimming ? 0f : Mathf.Min(wetness, rain), swimming);
 
             if (Mathf.Abs(wetness - applied) < applyStep && !(wetness == 0f && applied > 0f)) return;
             applied = wetness;
             Apply(wetness);
+        }
+
+        // Drops while it rains on the character (as heavy as the rain, never more than he is wet), and for a few seconds after.
+        // Out of the water he comes out dripping fully and stops within the fade as well.
+        private void UpdateDrips(float target, bool inWater)
+        {
+            if (inWater) drip = 1f;
+            else drip = target >= drip ? target : Mathf.MoveTowards(drip, target, Time.deltaTime / dripFadeSeconds);
+            if (drips == null) return;
+            float rate = inWater ? 0f : drip * maxDripRate;
+            var em = drips.emission;
+            em.rateOverTime = rate;
+            if (rate > 0.01f && !drips.isPlaying) drips.Play();
+            else if (rate <= 0.01f && drips.isPlaying) drips.Stop();
+        }
+
+        // Under a roof: inside the clothing store (Hamza's, loaded into the city scene) or one of our interiors.
+        private static bool IsIndoors()
+        {
+            var store = ClothingStoreTravel.Instance;
+            if (store != null && store.Inside) return true;
+            var interiors = OpenworldCrime.Interiors.InteriorTravelManager.Instance;
+            return interiors != null && interiors.IsInside;
+        }
+
+        private void WatchWardrobe(PlayerWardrobe next)
+        {
+            if (wardrobe == next) return;
+            if (wardrobe != null) wardrobe.Changed -= HandleOutfitChanged;
+            wardrobe = next;
+            if (wardrobe != null) wardrobe.Changed += HandleOutfitChanged;
+        }
+
+        // Fresh clothes are dry clothes: no wet look and no drops (unless it is raining on him right now, which wets them again
+        // from zero). Changed is also raised for cash changes: only an actual look change resets anything.
+        private void HandleOutfitChanged()
+        {
+            if (player == null || !IsOutfitDifferent()) return;
+            wetness = 0f;
+            drip = 0f;
+            if (drips != null) drips.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            RebuildSlots();
         }
 
         private void Apply(float w)
@@ -158,11 +211,33 @@ namespace OpenworldCrime.Environment
         {
             Clear();
             slots.Clear();
+            WatchWardrobe(null);
             player = null;
+            drip = 0f;
+            if (drips != null) drips.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             foreach (PlayableCharacter c in PlayableCharacter.All)
                 if (c != null && c.gameObject.activeInHierarchy) { player = c; break; }
             if (player == null) return;
             vehicleState = new PlayerVehicleInteractionState(player.GetComponent<OpenworldCrime.Player.PlayerVehicleInteraction>());
+            WatchWardrobe(player.GetComponent<PlayerWardrobe>());
+            nextWardrobeLookup = Time.unscaledTime + 1f;
+            RebuildSlots();
+            if (drips != null)
+            {
+                var animator = player.GetComponent<Animator>();
+                Transform anchor = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Chest) : player.transform;
+                drips.transform.SetParent(anchor != null ? anchor : player.transform, false);
+                drips.transform.localPosition = Vector3.zero;
+            }
+        }
+
+        // The played character's material slots (the wet look puts copies on them), the originals back on first.
+        private void RebuildSlots()
+        {
+            Clear();
+            slots.Clear();
+            shownParts.Clear();
+            if (player == null) return;
             foreach (SkinnedMeshRenderer r in player.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 r.GetSharedMaterials(buffer);
@@ -177,15 +252,22 @@ namespace OpenworldCrime.Environment
                     }
                     slots.Add(new Slot { renderer = r, index = i, original = m, wet = copy, baseColor = m.GetColor(BaseColorId), smoothness = m.GetFloat(SmoothnessId) });
                 }
-            }
-            if (drips != null)
-            {
-                var animator = player.GetComponent<Animator>();
-                Transform anchor = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Chest) : player.transform;
-                drips.transform.SetParent(anchor != null ? anchor : player.transform, false);
-                drips.transform.localPosition = Vector3.zero;
+                if (r.gameObject.activeInHierarchy && r.enabled) shownParts.Add(r);
             }
             applied = -1f;
+        }
+
+        // True when other clothing parts show than when the slots were last built (a purchase, not just cash).
+        private bool IsOutfitDifferent()
+        {
+            int shown = 0;
+            foreach (SkinnedMeshRenderer r in player.GetComponentsInChildren<SkinnedMeshRenderer>(false))
+            {
+                if (!r.enabled) continue;
+                if (!shownParts.Contains(r)) return true;
+                shown++;
+            }
+            return shown != shownParts.Count;
         }
 
         private void HandleSwimming(bool isSwimming) => swimming = isSwimming;

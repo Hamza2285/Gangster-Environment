@@ -7,7 +7,7 @@ namespace OpenworldCrime.UI
     /// <summary>
     /// Touch controls while flying a helicopter: shows the helicopter stick + UP / DOWN buttons (mobile mode only) while the
     /// player pilots (<see cref="HelicopterController.OnPlayerPilotingChanged"/>), and keeps RCC's car pedals / steering hidden
-    /// meanwhile (ControlsModeManager shows them for every vehicle; the exit button of the vehicle controls stays). With
+    /// meanwhile (ControlsModeManager shows them for every vehicle; they and the HORN are masked through FlightCarControlsMask; the exit button of the vehicle controls stays). With
     /// keyboard and mouse a short key hint shows instead. Visual only: the controls press virtual inputs that
     /// <see cref="HelicopterController"/> reads. No Update.
     /// </summary>
@@ -38,6 +38,7 @@ namespace OpenworldCrime.UI
         {
             HelicopterController.OnPlayerPilotingChanged -= HandlePiloting;
             ControlsModeManager.OnControlsModeChanged -= HandleControlsMode;
+            FlightCarControlsMask.Set(this, false, rccCanvas);
         }
 
         private void HandlePiloting(HelicopterController helicopter, bool isPiloting)
@@ -57,7 +58,8 @@ namespace OpenworldCrime.UI
         {
             if (touchControls != null) touchControls.SetActive(piloting && mobile);
             if (keyHint != null) keyHint.SetActive(piloting && !mobile);
-            if (piloting && rccCanvas != null && rccCanvas.activeSelf) rccCanvas.SetActive(false);
+            // The car controls are masked (not deactivated): ControlsModeManager re-activates them after this on entering.
+            FlightCarControlsMask.Set(this, piloting, rccCanvas);
         }
     }
 }

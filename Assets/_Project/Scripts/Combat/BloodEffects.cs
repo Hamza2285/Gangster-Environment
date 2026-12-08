@@ -85,6 +85,25 @@ namespace OpenworldCrime.Combat
         private int nextSplash;
         private int nextMark;
         private float lastVehicleBlood;
+        private OpenworldCrime.Environment.WaterManager water;
+        private bool waterLooked;
+
+        // No blood in the water: a fall, hit or death in (or just above) the water only splashes water.
+        private bool InWater(Vector3 point)
+        {
+            if (!waterLooked)
+            {
+                waterLooked = true;
+                water = FindFirstObjectByType<OpenworldCrime.Environment.WaterManager>();
+            }
+            return water != null && water.TryGetSurface(point, out float surface) && point.y < surface + 0.5f;
+        }
+
+        private static bool InWater(Component character)
+        {
+            PlayerSwimController swim = character != null ? character.GetComponent<PlayerSwimController>() : null;
+            return swim != null && swim.IsSubmerged;
+        }
 
         private void Awake()
         {
@@ -193,7 +212,7 @@ namespace OpenworldCrime.Combat
         /// <summary>A blood mark on the ground under a point (nothing if there is no ground within reach).</summary>
         public void MarkGround(Vector3 above, float size)
         {
-            if (marks.Count == 0 || !Physics.Raycast(above + Vector3.up * 0.5f, Vector3.down, out RaycastHit hit, 3f, groundLayers, QueryTriggerInteraction.Ignore)) return;
+            if (marks.Count == 0 || InWater(above) || !Physics.Raycast(above + Vector3.up * 0.5f, Vector3.down, out RaycastHit hit, 3f, groundLayers, QueryTriggerInteraction.Ignore)) return;
             Mark m = marks[nextMark];
             nextMark = (nextMark + 1) % marks.Count;
             m.Transform.gameObject.SetActive(true);
@@ -228,7 +247,7 @@ namespace OpenworldCrime.Combat
         private void HandleVehicleHit(VehicleImpact impact)
         {
             // The car driving into the person, not the person running into a standing car.
-            if (impact.ClosingSpeed < minVehicleHitSpeed || Time.time - lastVehicleBlood < 0.25f) return;
+            if (impact.ClosingSpeed < minVehicleHitSpeed || Time.time - lastVehicleBlood < 0.25f || InWater(impact.Point)) return;
             lastVehicleBlood = Time.time;
             Splash(impact.Point, impact.VehicleVelocity + Vector3.up * 2f);
             StartCoroutine(MarkLater(impact.Point + impact.VehicleVelocity * 0.15f, 1f, Random.Range(markSize.x, markSize.y)));
@@ -238,7 +257,7 @@ namespace OpenworldCrime.Combat
         // right at the impact that spreads out.
         private void HandleHardLanding(PlayerFreeFall faller, Vector3 point, float severity)
         {
-            if (faller == null || !faller.gameObject.activeInHierarchy) return;
+            if (faller == null || !faller.gameObject.activeInHierarchy || InWater(faller) || InWater(point)) return;
             int count = Mathf.RoundToInt(Mathf.Lerp(landingSplashes.x, landingSplashes.y, severity));
             float turn = Random.Range(0f, 360f);
             for (int i = 0; i < count; i++)
@@ -266,6 +285,7 @@ namespace OpenworldCrime.Combat
             if (damage == null || damage.damageValue < minPlayerDamage || !player.gameObject.activeInHierarchy) return;
             if (System.Array.IndexOf(playerDamageTypes, damage.damageType) < 0) return;
             Transform hips = Hips(player);
+            if (InWater(player) || InWater(hips.position)) return;
             Vector3 point = damage.hitPosition != Vector3.zero ? damage.hitPosition : hips.position;
             Splash(point, damage.force.sqrMagnitude > 0.01f ? damage.force : Vector3.up);
             StartCoroutine(MarkWhenSettled(hips, Random.Range(markSize.x, markSize.y)));
@@ -273,7 +293,7 @@ namespace OpenworldCrime.Combat
 
         private void HandlePlayerDied(vHealthController player)
         {
-            if (!player.gameObject.activeInHierarchy) return;
+            if (!player.gameObject.activeInHierarchy || InWater(player)) return;
             StartCoroutine(MarkWhenSettled(Hips(player), deathPoolSize));
         }
 
