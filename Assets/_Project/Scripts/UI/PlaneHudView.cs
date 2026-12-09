@@ -5,7 +5,8 @@ using UnityEngine;
 namespace OpenworldCrime.UI
 {
     /// <summary>
-    /// Touch controls while flying a plane: shows the plane stick + THR + / THR - buttons (mobile mode only) while the player
+    /// Touch controls while flying a plane: shows the plane controls - GLIDE LEFT / RIGHT, TURN LEFT / RIGHT, THRUST, BRAKE and
+    /// the PITCH stick, from the <see cref="TouchLayoutResource"/> prefab - (mobile mode only) while the player
     /// pilots (<see cref="PlaneController.OnPlayerPilotingChanged"/>) and keeps RCC's car pedals / steering hidden meanwhile
     /// (ControlsModeManager shows them for every vehicle; they and the HORN are masked through FlightCarControlsMask; the exit button of the vehicle controls stays). With keyboard and
     /// mouse a short key hint shows instead. Same pattern as <see cref="HelicopterHudView"/>. Visual only: the controls press
@@ -14,7 +15,7 @@ namespace OpenworldCrime.UI
     [DisallowMultipleComponent]
     public class PlaneHudView : MonoBehaviour
     {
-        [Tooltip("Plane stick and THR + / THR - buttons (on the touch controls canvas).")]
+        [Tooltip("Plane controls root (on the touch controls canvas); holds the Plane Touch Layout prefab.")]
         [SerializeField] private GameObject touchControls;
         [Tooltip("Keyboard hint shown while flying with keyboard and mouse.")]
         [SerializeField] private GameObject keyHint;
@@ -22,8 +23,16 @@ namespace OpenworldCrime.UI
         [SerializeField] private GameObject rccCanvas;
         [SerializeField] private ControlsModeManager controlsMode;
 
+        /// <summary>Name of the touch layout prefab's root (GLIDE / TURN / THRUST / BRAKE buttons and the PITCH stick).</summary>
+        public const string TouchLayoutName = "Plane Touch Layout";
+        /// <summary>Resources path of that prefab (built by PlaneTouchControlsBuilder).</summary>
+        public const string TouchLayoutResource = "UI/PlaneTouchControls";
+
         private bool piloting;
         private bool mobile;
+
+        /// <summary>The plane controls root on the touch controls canvas, shown while piloting in mobile mode.</summary>
+        public GameObject TouchControls => touchControls;
 
         private void Awake() => mobile = controlsMode != null && controlsMode.IsMobile;
 
