@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Invector.vCharacterController;
+using OpenworldCrime.Controls;
 using OpenworldCrime.Environment;
 using UnityEngine;
 
@@ -17,7 +18,7 @@ namespace OpenworldCrime.Vehicles
     /// (crash damage, smoke, fire, explosion); a wreck loses its rotor and falls. Getting out only when landed or hovering
     /// low; in the air the pilot jumps out instead (<see cref="IVehicleExitRule.AllowsAirJump"/>: parachute pose or ragdoll fall).
     /// Input: keyboard W/S, A/D, Q/E, Space (up), Left Ctrl (down); touch: the helicopter stick and UP / DOWN buttons
-    /// (HelicopterHudView), read through Invector's GenericInput like every other control.
+    /// (HelicopterHudView), read through Invector's GenericInput like every other control (<see cref="TouchAwareInput"/>).
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Rigidbody))]
@@ -313,10 +314,11 @@ namespace OpenworldCrime.Vehicles
             }
             else if (IsControlled && !menu)
             {
-                stick = Mathf.Clamp(pitchInput.GetAxis(), -1f, 1f);
-                turn = Mathf.Clamp(yawInput.GetAxis(), -1f, 1f);
-                collective = (upInput.GetButton() ? 1f : 0f) - (downInput.GetButton() ? 1f : 0f);
-                strafe = (strafeRightInput.GetButton() ? 1f : 0f) - (strafeLeftInput.GetButton() ? 1f : 0f);
+                // Through TouchAwareInput: the touch stick / buttons write virtual inputs that are not in Unity's Input Manager.
+                stick = Mathf.Clamp(TouchAwareInput.GetAxis(pitchInput), -1f, 1f);
+                turn = Mathf.Clamp(TouchAwareInput.GetAxis(yawInput), -1f, 1f);
+                collective = (TouchAwareInput.GetButton(upInput) ? 1f : 0f) - (TouchAwareInput.GetButton(downInput) ? 1f : 0f);
+                strafe = (TouchAwareInput.GetButton(strafeRightInput) ? 1f : 0f) - (TouchAwareInput.GetButton(strafeLeftInput) ? 1f : 0f);
             }
             else if (!IsControlled) collective = -0.5f; // left with the rotor still turning: it settles down
             // Rotor load for the sound: collective (climbing loads it most) and forward speed.

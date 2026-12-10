@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Invector;
 using OpenworldCrime.Vehicles;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.SceneManagement;
 
 namespace OpenworldCrime.Police
@@ -17,7 +18,9 @@ namespace OpenworldCrime.Police
     /// - Gunfire: no shot without a clear line from the muzzle to the suspect (<see cref="PoliceSidearm.Gate"/>): the shot is called
     ///   off, it does no damage, and a miss ends on the wall it would have crossed.
     /// - Unit add-ons: <see cref="PoliceOfficerConduct"/> / <see cref="PoliceAimPose"/> on officers, <see cref="PoliceCarConduct"/> /
-    ///   <see cref="PoliceCarGunAim"/> on cruisers.
+    ///   <see cref="PoliceCarGunAim"/> / <see cref="PoliceCarAreaAccess"/> on cruisers.
+    /// - Areas off the road network (<see cref="PoliceAccessAreas"/>, e.g. the airport): cruisers drive in after the suspect, and
+    ///   the extra NavMesh + links for the officers on foot there are loaded while this is enabled.
     /// - Map markers: <see cref="PoliceMapMarkers"/> is installed beside it at scene load.
     /// The dispatcher works on a runtime copy of its <see cref="PoliceSettings"/> (the asset is never changed); the distances are
     /// set on the live dispatcher and units (<see cref="PoliceUnitFields"/>) and are gone when play stops.
@@ -72,6 +75,9 @@ namespace OpenworldCrime.Police
         private int vetoFrame = -1;
         private float nextUnitSetup;
         private int allowance;
+        private PoliceAccessAreas accessAreas;
+        private readonly List<NavMeshDataInstance> accessNavMeshes = new List<NavMeshDataInstance>();
+        private readonly List<NavMeshLinkInstance> accessLinks = new List<NavMeshLinkInstance>();
 
         /// <summary>The designer's settings asset (the dispatcher itself works on a runtime copy of it).</summary>
         public PoliceSettings AssetSettings => assetSettings;
@@ -102,6 +108,9 @@ namespace OpenworldCrime.Police
                 return;
             }
             ApplyDispatchRules();
+            accessAreas = PoliceAccessAreas.Load();
+            if (accessAreas == null)
+                Debug.LogWarning($"[{nameof(PoliceFieldRules)}] No {PoliceAccessAreas.ResourceName} in Resources: the police will not follow into the airport.", this);
         }
 
         private void ApplyDispatchRules()
@@ -122,11 +131,16 @@ namespace OpenworldCrime.Police
             PoliceUnitFields.Set(dispatcher, "outOfSightDistance", outOfSightDistance);
         }
 
-        private void OnEnable() => PoliceSidearm.Gate = GateShot;
+        private void OnEnable()
+        {
+            PoliceSidearm.Gate = GateShot;
+            LoadAccessNavMesh();
+        }
 
         private void OnDisable()
         {
             if (PoliceSidearm.Gate == GateShot) PoliceSidearm.Gate = null;
+            UnloadAccessNavMesh();
             if (playerHealth != null) playerHealth.onStartReceiveDamage.RemoveListener(HandlePlayerDamage);
             playerHealth = null;
             ReleaseShield();
@@ -190,7 +204,45 @@ namespace OpenworldCrime.Police
                 if (!car.TryGetComponent<PoliceCarGunAim>(out _)) car.gameObject.AddComponent<PoliceCarGunAim>();
                 if (!car.TryGetComponent(out PoliceCarConduct conduct)) conduct = car.gameObject.AddComponent<PoliceCarConduct>();
                 conduct.Initialise(dispatcher);
+                if (accessAreas == null) continue;
+                if (!car.TryGetComponent(out PoliceCarAreaAccess access)) access = car.gameObject.AddComponent<PoliceCarAreaAccess>();
+                access.Initialise(accessAreas);
             }
+        }
+
+        // The officers on foot need NavMesh in the access areas; it is kept loaded with the police rules (small, airport only).
+        private void LoadAccessNavMesh()
+        {
+            if (accessAreas == null || accessNavMeshes.Count > 0) return;
+            foreach (NavMeshData data in accessAreas.ExtraNavMeshes)
+            {
+                if (data == null) continue;
+                NavMeshDataInstance instance = NavMesh.AddNavMeshData(data);
+                if (instance.valid) accessNavMeshes.Add(instance);
+            }
+            foreach (PoliceAccessAreas.Link link in accessAreas.NavMeshLinks)
+            {
+                var linkData = new NavMeshLinkData
+                {
+                    startPosition = link.start,
+                    endPosition = link.end,
+                    width = link.width,
+                    bidirectional = true,
+                    costModifier = -1f,
+                    area = 0,
+                    agentTypeID = 0
+                };
+                NavMeshLinkInstance instance = NavMesh.AddLink(linkData);
+                if (NavMesh.IsLinkValid(instance)) accessLinks.Add(instance);
+            }
+        }
+
+        private void UnloadAccessNavMesh()
+        {
+            foreach (NavMeshDataInstance instance in accessNavMeshes) instance.Remove();
+            foreach (NavMeshLinkInstance instance in accessLinks) NavMesh.RemoveLink(instance);
+            accessNavMeshes.Clear();
+            accessLinks.Clear();
         }
 
         // ---------------------------------------------------------------------------------------------------------------

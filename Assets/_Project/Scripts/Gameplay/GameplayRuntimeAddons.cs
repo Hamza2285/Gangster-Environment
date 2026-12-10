@@ -1,5 +1,8 @@
+using OpenworldCrime.Environment;
 using OpenworldCrime.Interiors;
+using OpenworldCrime.Controls;
 using OpenworldCrime.Player;
+using OpenworldCrime.Story.Missions;
 using OpenworldCrime.UI;
 using OpenworldCrime.Vehicles;
 using UnityEngine;
@@ -12,7 +15,8 @@ namespace OpenworldCrime.Gameplay
     /// now), as soon as the scene with the playable characters has loaded: one "Runtime Addons" object under ///Manager///
     /// with <see cref="SeatedDriverLook"/> (the car / helicopter / plane driver looks like the character driving),
     /// <see cref="PhoneContactSwap"/> (the phone lists the other character) and <see cref="RooftopStreetDoorRelocator"/>
-    /// (parachute towers' street doors on the road side). It also puts the "Touch Controls" canvas back at the scene root when it
+    /// (parachute towers' street doors on the road side) and <see cref="RoadBlockerClearance"/> (stray invisible colliders off
+    /// the airport causeway). It also fills the plane's touch controls from the Plane Touch Layout prefab, puts the "Touch Controls" canvas back at the scene root when it
     /// was left under a switched-off object (it sits under the disabled "Directional Light" in the saved scene, which hid the
     /// on-foot stick, the vehicle exit button and the helicopter / plane controls), and gives each playable character a
     /// <see cref="RagdollGetUpGuard"/> (gets up after a ragdoll even when Invector's end-of-frame check does not come back).
@@ -23,6 +27,7 @@ namespace OpenworldCrime.Gameplay
         private const string ManagerRootName = "///Manager///";
         private const string HostName = "Runtime Addons";
         private const string TouchControlsName = "Touch Controls";
+        private const string RccControlsName = "RCC Mobile Controls";
 
         private static bool hooked;
 
@@ -58,9 +63,65 @@ namespace OpenworldCrime.Gameplay
                 AddIfMissing<SeatedDriverLook>(host);
                 AddIfMissing<PhoneContactSwap>(host);
                 AddIfMissing<RooftopStreetDoorRelocator>(host);
+                AddIfMissing<RoadBlockerClearance>(host);
+                InstallBoatHud(scene, host);
+                InstallStoryMissions(scene, host);
             }
             ShowTouchControls(scene);
+            InstallPlaneTouchLayout(scene);
             AddGetUpGuards(scene);
+        }
+
+        // The scene's plane controls (stick + THR + / THR -) are replaced by the Plane Touch Layout prefab (GLIDE / TURN / THRUST /
+        // BRAKE with labels, PITCH stick). Skipped once the scene's plane controls hold the prefab.
+        private static void InstallPlaneTouchLayout(Scene scene)
+        {
+            foreach (PlaneHudView view in Object.FindObjectsByType<PlaneHudView>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                GameObject controls = view.TouchControls;
+                if (view.gameObject.scene != scene || controls == null || controls.transform.Find(PlaneHudView.TouchLayoutName) != null) continue;
+                var prefab = Resources.Load<GameObject>(PlaneHudView.TouchLayoutResource);
+                if (prefab == null)
+                {
+                    Debug.LogWarning($"[{nameof(GameplayRuntimeAddons)}] No '{PlaneHudView.TouchLayoutResource}' prefab in Resources; the plane keeps its old touch controls.");
+                    return;
+                }
+                for (int i = controls.transform.childCount - 1; i >= 0; i--) Object.Destroy(controls.transform.GetChild(i).gameObject);
+                GameObject layout = Object.Instantiate(prefab, controls.transform, false);
+                layout.name = PlaneHudView.TouchLayoutName;
+            }
+        }
+
+        // The boat's touch layout (on the touch controls canvas, hidden until a boat is driven) and the view that shows it.
+        private static void InstallBoatHud(Scene scene, GameObject host)
+        {
+            if (Object.FindFirstObjectByType<BoatHudView>(FindObjectsInactive.Include) != null) return;
+            var prefab = Resources.Load<GameObject>(BoatHudView.TouchLayoutResource);
+            Canvas canvas = null;
+            foreach (Canvas c in Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (c.name == TouchControlsName && c.gameObject.scene == scene) { canvas = c; break; }
+            GameObject layout = null;
+            if (prefab != null && canvas != null)
+            {
+                layout = Object.Instantiate(prefab, canvas.transform, false);
+                layout.name = prefab.name;
+                layout.SetActive(false);
+            }
+            else Debug.LogWarning($"[{nameof(GameplayRuntimeAddons)}] Boat touch controls not installed (prefab: {prefab != null}, '{TouchControlsName}' canvas: {canvas != null}).");
+            GameObject rcc = null;
+            foreach (GameObject root in scene.GetRootGameObjects())
+                if (root.name == RccControlsName) { rcc = root; break; }
+            host.AddComponent<BoatHudView>().Configure(layout, rcc, Object.FindFirstObjectByType<ControlsModeManager>(FindObjectsInactive.Include));
+        }
+
+        // Story missions played in the city (Chapter 2 "The Drop"); each waits for its own start condition.
+        private static void InstallStoryMissions(Scene scene, GameObject host)
+        {
+            if (Object.FindFirstObjectByType<PackageDropMission>(FindObjectsInactive.Include) != null) return;
+            var prefab = Resources.Load<PackageDropMission>(PackageDropMission.ResourcePath);
+            if (prefab == null) { Debug.LogWarning($"[{nameof(GameplayRuntimeAddons)}] No '{PackageDropMission.ResourcePath}' in Resources: Chapter 2 is not installed."); return; }
+            PackageDropMission mission = Object.Instantiate(prefab, host.transform, false);
+            mission.name = prefab.name;
         }
 
         // Every playable character (one per PlayerVehicleInteraction) with an Invector ragdoll gets the get-up guard.

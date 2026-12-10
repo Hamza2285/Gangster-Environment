@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Invector.vCharacterController;
+using OpenworldCrime.Controls;
 using OpenworldCrime.Environment;
 using UnityEngine;
 
@@ -13,7 +14,7 @@ namespace OpenworldCrime.Vehicles
     /// (<see cref="HelicopterCamera"/> with pitch follow) and <see cref="VehicleHealth"/> for damage / explosion.
     /// Arcade flight model (mobile friendly; the velocity is set each physics step, no aerodynamic forces):
     /// - Ground: throttle accelerates down the runway, roll / rudder input steers the nose wheel (tight when slow), throttle down
-    ///   at idle brakes. Above Rotate Speed pulling up lifts the nose; above Takeoff Speed with the nose up it flies.
+    ///   brakes. Above Rotate Speed pulling up lifts the nose; above Takeoff Speed with the nose up it flies.
     /// - Air: roll input banks (the bank turns the plane), pitch input climbs / dives, rudder yaws a little. Without input the
     ///   bank and pitch level themselves. Climbing costs speed, diving gains it. Below Stall Speed the wings lose lift: the
     ///   plane sinks and the nose drops until it has speed again.
@@ -21,7 +22,10 @@ namespace OpenworldCrime.Vehicles
     ///   harder, a hit at speed, or the water destroys it (VehicleHealth explosion; the player side ejects the pilot).
     /// Getting out only when stopped on the ground; in the air the pilot jumps out (parachute with a bag, ragdoll without).
     /// Input (Invector GenericInput, like every other control): keyboard W / S throttle, A / D roll (nose wheel on the ground),
-    /// Up / Down arrows pitch, Q / E rudder; touch: the plane stick (X roll, Y pitch) and THR + / THR - buttons. Invert Pitch
+    /// Up / Down arrows pitch, Q / E rudder; touch (<see cref="TouchAwareInput"/>): PITCH UP / PITCH DOWN (nose up / down),
+    /// optionally a plane stick (X roll, Y pitch), GLIDE LEFT /
+    /// GLIDE RIGHT (bank), TURN LEFT / TURN RIGHT (rudder; nose wheel on the ground), THRUST and BRAKE (throttle up / down; on
+    /// the ground throttle down also brakes the wheels). Invert Pitch
     /// (default on, flight-sim style): Up arrow / stick up = nose down, Down arrow / stick pulled down = nose up.
     /// Feel: every input is eased (SmoothDamp), the pitch rate follows its target with a response time and eases off near the
     /// pitch limits and the ceiling, the bank is SmoothDamped - nothing snaps when a key is pressed or released.
@@ -61,6 +65,15 @@ namespace OpenworldCrime.Vehicles
         [SerializeField] private GenericInput noseDownKey = new GenericInput("DownArrow", "", "");
         [SerializeField] private GenericInput rudderLeftInput = new GenericInput("Q", "", "");
         [SerializeField] private GenericInput rudderRightInput = new GenericInput("E", "", "");
+        [Tooltip("Touch GLIDE LEFT / GLIDE RIGHT buttons: full bank (roll) left / right, added to the stick's X.")]
+        [SerializeField] private GenericInput glideLeftButton = new GenericInput("", "", "M_PlaneGlideLeft");
+        [SerializeField] private GenericInput glideRightButton = new GenericInput("", "", "M_PlaneGlideRight");
+        [Tooltip("Touch TURN LEFT / TURN RIGHT buttons: rudder (yaw) left / right; nose-wheel steering on the ground.")]
+        [SerializeField] private GenericInput turnLeftButton = new GenericInput("", "", "M_PlaneTurnLeft");
+        [SerializeField] private GenericInput turnRightButton = new GenericInput("", "", "M_PlaneTurnRight");
+        [Tooltip("Touch PITCH UP / PITCH DOWN buttons: nose up (climb, take-off rotation) / nose down. Not affected by Invert Pitch.")]
+        [SerializeField] private GenericInput pitchUpButton = new GenericInput("", "", "M_PlanePitchUp");
+        [SerializeField] private GenericInput pitchDownButton = new GenericInput("", "", "M_PlanePitchDown");
         [Tooltip("On (default, flight-sim style): Up arrow / stick up = nose down, Down arrow / stick pulled down = nose up. " +
                  "Off: up = nose up (arcade).")]
         [SerializeField] private bool invertPitch = true;
@@ -418,14 +431,20 @@ namespace OpenworldCrime.Vehicles
             }
             else if (IsControlled && !GamePlayer.MenuOpen)
             {
-                bool up = throttleUpInput.GetButton(), down = throttleDownInput.GetButton();
+                // Through TouchAwareInput: the touch stick / buttons write virtual inputs that are not in Unity's Input Manager.
+                bool up = TouchAwareInput.GetButton(throttleUpInput), down = TouchAwareInput.GetButton(throttleDownInput);
                 throttleDelta = (up ? 1f : 0f) - (down ? 1f : 0f);
-                brake = down && Throttle01 <= 0.001f;
-                roll = Mathf.Clamp(rollInput.GetAxis(), -1f, 1f);
-                float stickPitch = Mathf.Clamp(pitchInput.GetAxis(), -1f, 1f);
-                float keyPitch = (noseUpKey.GetButton() ? 1f : 0f) - (noseDownKey.GetButton() ? 1f : 0f);
-                pitchIn = Mathf.Clamp(stickPitch + keyPitch, -1f, 1f) * (invertPitch ? -1f : 1f);
-                rudder = (rudderRightInput.GetButton() ? 1f : 0f) - (rudderLeftInput.GetButton() ? 1f : 0f);
+                // Throttle down / BRAKE on the ground also works the wheel brakes at once (not only after the throttle reached idle).
+                brake = down && IsGrounded;
+                float glide = (TouchAwareInput.GetButton(glideRightButton) ? 1f : 0f) - (TouchAwareInput.GetButton(glideLeftButton) ? 1f : 0f);
+                roll = Mathf.Clamp(TouchAwareInput.GetAxis(rollInput) + glide, -1f, 1f);
+                float stickPitch = Mathf.Clamp(TouchAwareInput.GetAxis(pitchInput), -1f, 1f);
+                float keyPitch = (TouchAwareInput.GetButton(noseUpKey) ? 1f : 0f) - (TouchAwareInput.GetButton(noseDownKey) ? 1f : 0f);
+                float buttonPitch = (TouchAwareInput.GetButton(pitchUpButton) ? 1f : 0f) - (TouchAwareInput.GetButton(pitchDownButton) ? 1f : 0f);
+                pitchIn = Mathf.Clamp(Mathf.Clamp(stickPitch + keyPitch, -1f, 1f) * (invertPitch ? -1f : 1f) + buttonPitch, -1f, 1f);
+                bool turnLeft = TouchAwareInput.GetButton(rudderLeftInput) || TouchAwareInput.GetButton(turnLeftButton);
+                bool turnRight = TouchAwareInput.GetButton(rudderRightInput) || TouchAwareInput.GetButton(turnRightButton);
+                rudder = (turnRight ? 1f : 0f) - (turnLeft ? 1f : 0f);
             }
             else
             {
