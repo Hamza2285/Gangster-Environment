@@ -100,7 +100,7 @@ namespace OpenworldCrime.Club
             bool keys = !IsTouch();
             bool dance = privateDance != null && privateDance.IsActive;
             if (throwLabel != null) throwLabel.text = keys ? throwTextKeys : throwText;
-            if (leaveLabel != null) leaveLabel.text = (dance ? "LEAVE" : "STAND UP") + (keys ? "  [X]" : "");
+            if (leaveLabel != null) leaveLabel.text = (dance ? "SKIP" : "STAND UP") + (keys ? "  [X]" : "");
             if (timerText != null) timerText.gameObject.SetActive(dance);
         }
 

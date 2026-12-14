@@ -9,8 +9,10 @@ namespace OpenworldCrime.Vehicles
     /// Build Drivable Bikes); when the dummy is shown, the one matching the character sitting on the seat is picked.
     /// The posed copy then takes the character's current look: every skinned mesh part (clothes from the clothing store, our
     /// outfit slots) is shown or hidden and uses the same materials as on the character, matched by name, so the rider wears
-    /// what the player wears instead of the default outfit the copy was built with.
-    /// Runs only when the dummy is switched on (OnEnable), never per frame.
+    /// what the player wears instead of the default outfit the copy was built with. When the character wears a model the
+    /// posed copy was not built from (e.g. Jason's new model), the copy's own meshes are hidden and a render-only copy of the
+    /// character's model (<see cref="CharacterModelCopy"/>, built once per character and kept) is posed like it instead.
+    /// Runs only when the dummy is switched on / off (OnEnable / OnDisable), never per frame.
     /// </summary>
     [DisallowMultipleComponent]
     public class BikeRiderVisual : MonoBehaviour
@@ -27,6 +29,10 @@ namespace OpenworldCrime.Vehicles
 
         private readonly System.Collections.Generic.Dictionary<string, SkinnedMeshRenderer> characterParts =
             new System.Collections.Generic.Dictionary<string, SkinnedMeshRenderer>();
+        private readonly System.Collections.Generic.Dictionary<Transform, CharacterModelCopy> modelCopies =
+            new System.Collections.Generic.Dictionary<Transform, CharacterModelCopy>();
+        private readonly System.Collections.Generic.List<Renderer> hiddenPoseParts = new System.Collections.Generic.List<Renderer>();
+        private CharacterModelCopy shownCopy;
 
         private void OnEnable()
         {
@@ -40,7 +46,45 @@ namespace OpenworldCrime.Vehicles
             {
                 if (riders[i].pose != null) riders[i].pose.SetActive(i == pick);
             }
-            if (seated != null && pick < riders.Length && riders[pick].pose != null) CopyLook(seated, riders[pick].pose);
+            if (seated == null || pick >= riders.Length || riders[pick].pose == null) return;
+            GameObject pose = riders[pick].pose;
+            Transform model = CharacterModelCopy.FindModel(seated, out Transform hips);
+            if (model != null && !CharacterModelCopy.WearsSameModel(model, hips, pose.transform)) ShowModelCopy(model, hips, pose);
+            else CopyLook(seated, pose);
+        }
+
+        private void OnDisable()
+        {
+            foreach (Renderer r in hiddenPoseParts) if (r != null) r.enabled = true;
+            hiddenPoseParts.Clear();
+            if (shownCopy != null && shownCopy.Root != null) shownCopy.Root.gameObject.SetActive(false);
+            shownCopy = null;
+        }
+
+        // The character's own model, posed like the rider copy, in place of the copy's meshes.
+        private void ShowModelCopy(Transform model, Transform hips, GameObject pose)
+        {
+            if (!modelCopies.TryGetValue(model, out CharacterModelCopy copy) || copy.Root == null)
+            {
+                copy = CharacterModelCopy.Build(model, hips, transform);
+                modelCopies[model] = copy;
+            }
+            copy.PlaceIn(model, pose.transform);
+            CharacterModelCopy.CopyLook(model, copy.Root);
+            if (!copy.HasShownPart())
+            {
+                copy.Root.gameObject.SetActive(false);
+                CopyLook(model, pose);
+                return;
+            }
+            foreach (SkinnedMeshRenderer r in pose.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (!r.enabled || copy.Parts.Contains(r)) continue;
+                r.enabled = false;
+                hiddenPoseParts.Add(r);
+            }
+            copy.Root.gameObject.SetActive(true);
+            shownCopy = copy;
         }
 
         // Shows the same clothing parts with the same materials as the character.

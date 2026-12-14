@@ -45,7 +45,8 @@ namespace OpenworldCrime.Economy
     [DisallowMultipleComponent]
     public class SaveManager : MonoBehaviour
     {
-        private const string PrefsKey = "OWC_SaveData";
+        /// <summary>The PlayerPrefs key of the save (the editor's new-game reset deletes it).</summary>
+        public const string PrefsKey = "OWC_SaveData";
 
         public static SaveManager Instance { get; private set; }
 

@@ -193,7 +193,15 @@ namespace OpenworldCrime.EditorTools.Story
         // ---------------------------------------------------------------- markers / package / plane
 
         // A yellow copy of the shop entry marker (ring, column, arrow) with a map blip on its root.
-        private static GameObject Marker(string name, Sprite blipIcon, float blipSize, float scale, StringBuilder log)
+        private static GameObject Marker(string name, Sprite blipIcon, float blipSize, float scale, StringBuilder log) =>
+            Marker(name, blipIcon, blipSize, scale, MarkerYellow, "MissionMarker_", log);
+
+        /// <summary>
+        /// A copy of the shop entry marker (ring, column, arrow) tinted <paramref name="colour"/> (materials saved as
+        /// <paramref name="materialPrefix"/> + the original's name) with a map blip on its root, saved as a prefab under the mission
+        /// prefab folder. Used by the other story mission builders too.
+        /// </summary>
+        internal static GameObject Marker(string name, Sprite blipIcon, float blipSize, float scale, Color colour, string materialPrefix, StringBuilder log)
         {
             var source = AssetDatabase.LoadAssetAtPath<GameObject>(EntryMarkerPath);
             if (source == null) { log.AppendLine("  missing " + EntryMarkerPath); return null; }
@@ -205,11 +213,11 @@ namespace OpenworldCrime.EditorTools.Story
                 foreach (Renderer r in marker.GetComponentsInChildren<Renderer>(true))
                 {
                     Material original = r.sharedMaterial;
-                    string path = $"{MaterialFolder}/MissionMarker_{original.name}.mat";
+                    string path = $"{MaterialFolder}/{materialPrefix}{original.name}.mat";
                     var tinted = AssetDatabase.LoadAssetAtPath<Material>(path);
                     if (tinted == null) { tinted = new Material(original); AssetDatabase.CreateAsset(tinted, path); }
                     else tinted.CopyPropertiesFromMaterial(original);
-                    Color c = MarkerYellow;
+                    Color c = colour;
                     c.a = original.GetColor("_BaseColor").a;
                     tinted.SetColor("_BaseColor", c);
                     EditorUtility.SetDirty(tinted);
@@ -219,7 +227,7 @@ namespace OpenworldCrime.EditorTools.Story
                 var blip = marker.AddComponent<MapBlip>();
                 var so = new SerializedObject(blip);
                 so.FindProperty("icon").objectReferenceValue = blipIcon;
-                so.FindProperty("iconColour").colorValue = MarkerYellow;
+                so.FindProperty("iconColour").colorValue = colour;
                 so.FindProperty("backgroundColour").colorValue = BlipBackground;
                 so.FindProperty("size").floatValue = blipSize;
                 so.FindProperty("tracksMovement").boolValue = false;
@@ -527,7 +535,7 @@ namespace OpenworldCrime.EditorTools.Story
 
         // ---------------------------------------------------------------- art
 
-        private static Sprite Glyph(string file, System.Func<float, float, float> glyph)
+        internal static Sprite Glyph(string file, System.Func<float, float, float> glyph)
         {
             string path = ArtFolder + "/" + file + ".png";
             ProceduralArt.SaveTexture(path, 128, 128, (u, v) => new Color(1f, 1f, 1f, Mathf.Clamp01(glyph(u * 2f - 1f, v * 2f - 1f))), sprite: true, maxSize: 128);

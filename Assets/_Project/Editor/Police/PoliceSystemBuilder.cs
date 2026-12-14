@@ -37,13 +37,13 @@ namespace OpenworldCrime.EditorTools
         private const string AnimationFolder = "Assets/_Project/Animations/Police";
         private const string ArtFolder = "Assets/_Project/Art/Police";
 
-        private const string SettingsPath = DataFolder + "/PoliceSettings.asset";
-        private const string ControllerPath = AnimationFolder + "/PoliceOfficerCombat.controller";
+        internal const string SettingsPath = DataFolder + "/PoliceSettings.asset";
+        internal const string ControllerPath = AnimationFolder + "/PoliceOfficerCombat.controller";
         private const string StarPath = ArtFolder + "/WantedStar.png";
         private const string StarOutlinePath = ArtFolder + "/WantedStarOutline.png";
         private const string FlashTexturePath = ArtFolder + "/MuzzleFlash.png";
-        private const string FlashMaterialPath = ArtFolder + "/PoliceMuzzleFlash.mat";
-        private const string TracerMaterialPath = ArtFolder + "/PoliceTracer.mat";
+        internal const string FlashMaterialPath = ArtFolder + "/PoliceMuzzleFlash.mat";
+        internal const string TracerMaterialPath = ArtFolder + "/PoliceTracer.mat";
         private const string CruiserPath = PrefabFolder + "/PoliceCruiser.prefab";
 
         private const string StreetOfficerController = "Assets/Game/Police/PoliceOfficer.controller";
@@ -390,7 +390,7 @@ namespace OpenworldCrime.EditorTools
         }
 
         // The pistol is placed from the aim pose itself: grip in the palm, barrel along the forearm, so it lines up whatever the rig.
-        private static PoliceSidearm BuildPistol(GameObject officer, Animator animator, Material flash, Material tracer, out GameObject weaponModel)
+        internal static PoliceSidearm BuildPistol(GameObject officer, Animator animator, Material flash, Material tracer, out GameObject weaponModel)
         {
             Transform hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
             Transform forearm = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);

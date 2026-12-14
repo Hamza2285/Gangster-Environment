@@ -20,6 +20,9 @@ namespace OpenworldCrime.Weapons
         [SerializeField] private WeaponCatalog catalog;
         [SerializeField] private vItemManager itemManager;
         [SerializeField] private vShooterManager shooterManager;
+        [Tooltip("A new game (no saved arsenal yet) starts without the inventory's start weapons (ammo is kept); guns are bought in " +
+                 "the gun shop. Weapons owned in an existing save are unaffected.")]
+        [SerializeField] private bool newGameWithoutWeapons = true;
 
         /// <summary>Raised after the saved arsenal has been applied to the inventory (the wheel / shop can refresh).</summary>
         public event Action OnArsenalReady;
@@ -128,6 +131,7 @@ namespace OpenworldCrime.Weapons
             GameSaveData data = save.Data;
             if (!data.hasArsenal)
             {
+                if (newGameWithoutWeapons) RemoveWeaponsNotIn(null);
                 WriteSnapshot();
                 return;
             }
@@ -138,6 +142,8 @@ namespace OpenworldCrime.Weapons
                 if (!itemManager.ContainItem(id) && itemManager.itemListData.items.Exists(it => it.id == id))
                     itemManager.AddItem(new ItemReference(id) { amount = 1, addToEquipArea = false }, true);
             }
+            // The inventory adds its start weapons every session; a save that never had them (a new game) must not get them back.
+            if (newGameWithoutWeapons) RemoveWeaponsNotIn(data.ownedWeapons);
 
             for (int i = 0; i < data.reserveAmmo.Count; i++)
             {
@@ -154,6 +160,20 @@ namespace OpenworldCrime.Weapons
                 if (attribute != null) attribute.value = data.clipAmmo[i].value;
             }
             shooterManager.UpdateTotalAmmo();
+        }
+
+        // Catalog weapons in the inventory that are not in <paramref name="owned"/> (null: none are owned) are taken out.
+        private void RemoveWeaponsNotIn(List<int> owned)
+        {
+            IReadOnlyList<WeaponDefinition> weapons = catalog.Weapons;
+            List<vItem> items = itemManager.items;
+            for (int w = 0; w < weapons.Count; w++)
+            {
+                int id = weapons[w].itemId;
+                if (id < 0 || (owned != null && owned.Contains(id))) continue;
+                for (int i = items.Count - 1; i >= 0; i--)
+                    if (items[i] != null && items[i].id == id) itemManager.DestroyItem(items[i], items[i].amount);
+            }
         }
 
         private void RemoveAmmo(int ammoItemId, int amount)

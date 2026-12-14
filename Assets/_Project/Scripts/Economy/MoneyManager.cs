@@ -11,8 +11,10 @@ namespace OpenworldCrime.Economy
     [DisallowMultipleComponent]
     public class MoneyManager : MonoBehaviour
     {
-        [Tooltip("Cash for a new game (no save yet).")]
-        [SerializeField, Min(0)] private int startingMoney = 5000;
+        // Renamed from "startingMoney" on purpose (no FormerlySerializedAs): the gameplay scene still stores the old $5,000 under
+        // that name and cannot be re-saved for now; a new game now starts broke and earns its money in the story missions.
+        [Tooltip("Cash for a new game (no save yet). An existing save keeps its balance.")]
+        [SerializeField, Min(0)] private int newGameMoney = 0;
         [SerializeField, Min(0)] private int maxMoney = 999999999;
 
         public static MoneyManager Instance { get; private set; }
@@ -39,14 +41,14 @@ namespace OpenworldCrime.Economy
             if (save == null)
             {
                 Debug.LogWarning($"[{nameof(MoneyManager)}] No SaveManager; money will not be saved.", this);
-                Balance = startingMoney;
+                Balance = newGameMoney;
             }
             else
             {
                 if (!save.Data.hasMoney)
                 {
                     save.Data.hasMoney = true;
-                    save.Data.money = startingMoney;
+                    save.Data.money = newGameMoney;
                     save.RequestSave();
                 }
                 Balance = save.Data.money;
