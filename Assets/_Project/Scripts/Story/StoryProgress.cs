@@ -41,9 +41,35 @@ namespace OpenworldCrime.Story
 
         private const string MissionDonePrefix = "Story.Mission.Done.";
         private const string MissionCheckpointPrefix = "Story.Mission.Checkpoint.";
+        private const string MissionFlagsPrefix = "Story.Mission.Flags.";
+        private const string GunShopUnlockedKey = "Story.GunShopUnlocked";
+
+        /// <summary>Raised when the gun shops open for good (Chapter 3 sends Jason there).</summary>
+        public static event System.Action OnGunShopUnlocked;
+
+        /// <summary>The gun shops are shut (no door, no map blip) until Chapter 3 sends Jason to buy a gun; open for good after.</summary>
+        public static bool GunShopUnlocked => PlayerPrefs.GetInt(GunShopUnlockedKey, 0) == 1;
+
+        public static void UnlockGunShop()
+        {
+            if (GunShopUnlocked) return;
+            PlayerPrefs.SetInt(GunShopUnlockedKey, 1);
+            PlayerPrefs.Save();
+            OnGunShopUnlocked?.Invoke();
+        }
+
+        /// <summary>Mission-specific progress bits kept across a retry (e.g. which targets are already dead). Cleared with the checkpoint.</summary>
+        public static int GetMissionFlags(string missionId) => PlayerPrefs.GetInt(MissionFlagsPrefix + missionId, 0);
+
+        public static void SetMissionFlags(string missionId, int flags)
+        {
+            if (GetMissionFlags(missionId) == flags) return;
+            PlayerPrefs.SetInt(MissionFlagsPrefix + missionId, flags);
+            PlayerPrefs.Save();
+        }
 
         /// <summary>Ids of the story missions played in the city, so a full reset clears them all.</summary>
-        public static readonly string[] MissionIds = { "chapter2_package_drop" };
+        public static readonly string[] MissionIds = { "chapter2_package_drop", "chapter3_hit_list" };
 
         public static bool IsMissionDone(string missionId) => PlayerPrefs.GetInt(MissionDonePrefix + missionId, 0) == 1;
 
@@ -62,6 +88,7 @@ namespace OpenworldCrime.Story
         {
             PlayerPrefs.SetInt(MissionDonePrefix + missionId, 1);
             PlayerPrefs.DeleteKey(MissionCheckpointPrefix + missionId);
+            PlayerPrefs.DeleteKey(MissionFlagsPrefix + missionId);
             PlayerPrefs.Save();
             OnMissionCompleted?.Invoke(missionId);
         }
@@ -71,6 +98,14 @@ namespace OpenworldCrime.Story
         {
             PlayerPrefs.DeleteKey(MissionDonePrefix + missionId);
             PlayerPrefs.DeleteKey(MissionCheckpointPrefix + missionId);
+            PlayerPrefs.DeleteKey(MissionFlagsPrefix + missionId);
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>The gun shops are shut again (testing; open scenes pick it up on their next load).</summary>
+        public static void ResetGunShopLock()
+        {
+            PlayerPrefs.DeleteKey(GunShopUnlockedKey);
             PlayerPrefs.Save();
         }
 
@@ -80,7 +115,16 @@ namespace OpenworldCrime.Story
             PlayerPrefs.DeleteKey(ChapterKey);
             PlayerPrefs.DeleteKey(IntroMissionDoneKey);
             foreach (string id in MissionIds) ResetMission(id);
+            ResetGunShopLock();
             PlayerPrefs.Save();
+        }
+    
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            OnChapterCompleted = null;
+            OnMissionCompleted = null;
+            OnGunShopUnlocked = null;
         }
     }
 }

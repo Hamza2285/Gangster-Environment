@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using OpenworldCrime.Economy;
 using OpenworldCrime.Player;
+using OpenworldCrime.Police;
 using OpenworldCrime.UI;
 using UnityEngine;
 
@@ -12,7 +13,10 @@ namespace OpenworldCrime.Club
     /// <summary>
     /// Paid private dance in the VIP booth. The marker (trigger + "Private Dance $X" prompt) takes the payment, then behind a
     /// fade the player is seated on the booth sofa, the booth dancer and the booth light come on and she dances for him
-    /// (dance clips only) for <see cref="durationSeconds"/> or until he leaves; another fade puts him back at the marker.
+    /// (dance clips only, slow cinematic camera drift) for <see cref="durationSeconds"/> or until he skips; the screen then
+    /// fades to black and puts him back at the marker.
+    /// Refused with a message while the player is wanted or cannot pay. The club addon (<see cref="ClubAddon"/>) sets the
+    /// current price, length and dancer at runtime (<see cref="Configure"/>).
     /// </summary>
     [DisallowMultipleComponent]
     public class ClubPrivateDance : MonoBehaviour, IPlayerInteractable
@@ -38,6 +42,14 @@ namespace OpenworldCrime.Club
         [SerializeField, Min(5f)] private float durationSeconds = 40f;
         [SerializeField, Min(0f)] private float fadeDuration = 0.45f;
 
+        [Header("Cinematic camera")]
+        [Tooltip("Slow orbit around the dancer either side of the booth camera (degrees).")]
+        [SerializeField, Range(0f, 30f)] private float cameraOrbitDegrees = 9f;
+        [Tooltip("Gentle push-in over the dance (fraction of the camera distance).")]
+        [SerializeField, Range(0f, 0.4f)] private float cameraPushIn = 0.12f;
+        [Tooltip("Height of the camera's look target above the dancer's feet (upper body / face framing).")]
+        [SerializeField, Min(0f)] private float cameraLookHeight = 1.3f;
+
         /// <summary>Raised when a dance starts (true, screen still black) and after it ended (false).</summary>
         public event Action<bool> OnSessionChanged;
         /// <summary>Whole seconds left, raised when the value changes.</summary>
@@ -52,10 +64,11 @@ namespace OpenworldCrime.Club
         private string brokeMessage;
         private bool leaveRequested;
 
+        private const string WantedMessage = "Lose the cops first";
+
         private void Awake()
         {
-            prompt = "Private Dance  $" + price;
-            brokeMessage = "Not enough cash (private dance $" + price + ")";
+            RefreshTexts();
             if (seating == null || fader == null || boothSeat == null || dancer == null)
             {
                 Debug.LogError($"[{nameof(ClubPrivateDance)}] Missing references on '{name}'.", this);
@@ -66,11 +79,36 @@ namespace OpenworldCrime.Club
             if (boothLight != null) boothLight.enabled = false;
         }
 
+        /// <summary>Replaces the price, the dance length and (when given) the dancer; used by the club addon at runtime.</summary>
+        public void Configure(int newPrice, float seconds, GameObject newDancer)
+        {
+            price = Mathf.Max(0, newPrice);
+            durationSeconds = Mathf.Max(5f, seconds);
+            if (newDancer != null && newDancer != dancer)
+            {
+                if (dancer != null) dancer.SetActive(false);
+                dancer = newDancer;
+                dancer.SetActive(IsActive);
+            }
+            RefreshTexts();
+        }
+
+        private void RefreshTexts()
+        {
+            prompt = "Private Dance  $" + price;
+            brokeMessage = "Not enough cash (private dance $" + price + ")";
+        }
+
         public bool CanInteract(PlayerManager player) => isActiveAndEnabled && !IsActive && player != null && !seating.IsSeated && !player.IsInVehicle;
 
         public void Interact(PlayerManager player)
         {
             if (!CanInteract(player)) return;
+            if (WantedManager.IsPlayerWanted)
+            {
+                OnMessage?.Invoke(WantedMessage);
+                return;
+            }
             MoneyManager money = MoneyManager.Instance;
             if (money == null || !money.TrySpend(price))
             {
@@ -80,7 +118,7 @@ namespace OpenworldCrime.Club
             StartCoroutine(Session(player));
         }
 
-        /// <summary>Ends the running dance early (HUD button / key).</summary>
+        /// <summary>Skips to the end of the running dance (HUD button / key).</summary>
         public void Leave()
         {
             if (IsActive) leaveRequested = true;
@@ -106,12 +144,16 @@ namespace OpenworldCrime.Club
             OnSessionChanged?.Invoke(true);
             yield return new WaitForSeconds(0.8f); // hips fitted and camera settled behind the black
             seating.SnapCamera();
+            var gamePlayer = player.GetComponent<InvectorGamePlayer>();
+            Transform cam = gamePlayer != null && gamePlayer.PlayerCamera != null && boothCamera != null ? gamePlayer.PlayerCamera.transform : null;
+            if (cam != null) FrameCamera(cam, 0f, 0f);
             yield return fader.FadeTo(0f, fadeDuration);
 
             float timeLeft = durationSeconds;
             int shown = -1;
             while (timeLeft > 0f && !leaveRequested && seating.IsSeated)
             {
+                if (cam != null) FrameCamera(cam, 1f - timeLeft / durationSeconds, durationSeconds - timeLeft);
                 int seconds = Mathf.CeilToInt(timeLeft);
                 if (seconds != shown)
                 {
@@ -122,6 +164,7 @@ namespace OpenworldCrime.Club
                 yield return null;
             }
 
+            // Dance over: plain fade back to the club.
             yield return fader.FadeTo(1f, fadeDuration);
             seating.StandUp(standPoint);
             SetBooth(false);
@@ -129,6 +172,17 @@ namespace OpenworldCrime.Club
             OnSessionChanged?.Invoke(false);
             yield return null;
             yield return fader.FadeTo(0f, fadeDuration);
+        }
+
+        // Slow orbit around the dancer and a gentle push-in from the booth camera, framed on her upper body.
+        private void FrameCamera(Transform cam, float progress, float elapsed)
+        {
+            Vector3 pivot = dancer.transform.position + Vector3.up * cameraLookHeight;
+            Vector3 offset = boothCamera.position - pivot;
+            float angle = cameraOrbitDegrees * Mathf.Sin(elapsed * 0.22f);
+            float distance = 1f - cameraPushIn * Mathf.SmoothStep(0f, 1f, progress);
+            Vector3 position = pivot + Quaternion.Euler(0f, angle, 0f) * offset * distance;
+            cam.SetPositionAndRotation(position, Quaternion.LookRotation(pivot - position));
         }
 
         private void SetBooth(bool dancing)

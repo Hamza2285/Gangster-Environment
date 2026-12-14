@@ -139,11 +139,11 @@ namespace OpenworldCrime.Story.Missions
 
         private void HandleObjective(string text) => objective.text = text ?? "";
 
-        private void HandleCounter(int current, int total)
+        private void HandleCounter(int current, int total, string label)
         {
             if (counter == null) return;
             counter.gameObject.SetActive(total > 0);
-            counter.text = counterLabel + "  " + current + " / " + total;
+            counter.text = (string.IsNullOrEmpty(label) ? counterLabel : label) + "  " + current + " / " + total;
         }
 
         private void HandleWarning(string text)

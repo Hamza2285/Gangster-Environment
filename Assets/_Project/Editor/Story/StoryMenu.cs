@@ -81,5 +81,77 @@ namespace OpenworldCrime.EditorTools.Story
             if (mission == null && required) Debug.LogWarning("[Story] No Chapter 2 mission in the running scene (GameplayRuntimeAddons installs it in the gameplay scene).");
             return mission;
         }
+    
+        // ---------------------------------------------------------------- Chapter 3 "The List"
+
+        private const string Chapter3Menu = "Tools/OpenworldCrime/Story/Chapter 3 (The List)/";
+        private const string Chapter3Id = "chapter3_hit_list";
+
+        [MenuItem(Chapter3Menu + "Reset (gun shop locked, plays after the boat job)")]
+        private static void ResetChapter3()
+        {
+            StoryProgress.ResetMission(Chapter3Id);
+            StoryProgress.ResetGunShopLock();
+            HitListMission mission = Chapter3(false);
+            if (mission != null) mission.Abort();
+            Debug.Log("[Story] Chapter 3 reset: Mia calls again after the boat job, the gun shops are shut (re-enter Play mode to see them locked again).");
+        }
+
+        [MenuItem(Chapter3Menu + "Skip To Mia's Call (Play mode)")]
+        private static void SkipToMiaCall() => Begin3(HitListMission.Checkpoint.MiaCall);
+
+        [MenuItem(Chapter3Menu + "Skip To The emilioMission Marker (Play mode)")]
+        private static void SkipToMeeting() => Begin3(HitListMission.Checkpoint.Meeting);
+
+        [MenuItem(Chapter3Menu + "Skip To The Gun Purchase (Play mode)")]
+        private static void SkipToGun() => Begin3(HitListMission.Checkpoint.GunShop);
+
+        [MenuItem(Chapter3Menu + "Skip To The Targets (Play mode, gives a pistol)")]
+        private static void SkipToTargets()
+        {
+            HitListMission mission = Chapter3(true);
+            if (mission == null) return;
+            mission.DebugGrantCheapestGun();
+            Begin3(HitListMission.Checkpoint.Targets);
+        }
+
+        [MenuItem(Chapter3Menu + "Skip To Mia's Call (Play mode)", true)]
+        [MenuItem(Chapter3Menu + "Skip To The emilioMission Marker (Play mode)", true)]
+        [MenuItem(Chapter3Menu + "Skip To The Gun Purchase (Play mode)", true)]
+        [MenuItem(Chapter3Menu + "Skip To The Targets (Play mode, gives a pistol)", true)]
+        private static bool InPlayMode3() => Application.isPlaying;
+
+        // The chapter waits for the boat job: marked done here so the skip can start.
+        private static void Begin3(HitListMission.Checkpoint checkpoint)
+        {
+            HitListMission mission = Chapter3(true);
+            if (mission == null) return;
+            if (!StoryProgress.IsMissionDone(Chapter2Id)) StoryProgress.CompleteMission(Chapter2Id);
+            mission.Begin(checkpoint);
+        }
+
+        private static HitListMission Chapter3(bool required)
+        {
+            if (!Application.isPlaying) return null;
+            var mission = Object.FindFirstObjectByType<HitListMission>();
+            if (mission == null && required) Debug.LogWarning("[Story] No Chapter 3 mission in the running scene (GameplayRuntimeAddons installs it in the gameplay scene).");
+            return mission;
+        }
+
+        // ---------------------------------------------------------------- new game
+
+        [MenuItem("Tools/OpenworldCrime/Story/New Game (reset story, money and weapons)")]
+        private static void NewGame()
+        {
+            if (Application.isPlaying)
+            {
+                Debug.LogWarning("[Story] Exit Play mode first: the running game would write its money and weapons back.");
+                return;
+            }
+            StoryProgress.ResetAll();
+            PlayerPrefs.DeleteKey(OpenworldCrime.Economy.SaveManager.PrefsKey);   // the save (money, weapons): $0 and no guns on the next start
+            PlayerPrefs.Save();
+            Debug.Log("[Story] New game: prologue, opening mission, Chapter 2 and 3 play again; $0 and no guns on the next ENTER GAME.");
+        }
     }
 }

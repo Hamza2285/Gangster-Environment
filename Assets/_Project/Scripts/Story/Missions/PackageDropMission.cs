@@ -5,7 +5,6 @@ using OpenworldCrime.Environment;
 using OpenworldCrime.Player;
 using OpenworldCrime.Vehicles;
 using UnityEngine;
-using UnityEngine.Rendering.Universal;
 
 namespace OpenworldCrime.Story.Missions
 {
@@ -66,8 +65,7 @@ namespace OpenworldCrime.Story.Missions
         private GameObject objectiveMarker;
         private DropPlaneFlyover plane;
         private readonly List<FloatingPackage> packages = new List<FloatingPackage>();
-        private Camera shotCamera;
-        private Camera hiddenMainCamera;
+        private readonly MissionShotCamera shots = new MissionShotCamera();
 
         private PlayerVehicleInteraction driver;
         private OpenworldCrime.Player.PlayerManager playerManager; // qualified: SharedAssets has a global PlayerManager
@@ -87,7 +85,8 @@ namespace OpenworldCrime.Story.Missions
                 return;
             }
             if (water == null) water = FindFirstObjectByType<WaterManager>();
-            if (data.hudPrefab != null) hud = Instantiate(data.hudPrefab);
+            // One mission screen for all story missions: made here only when no other mission made one.
+            if (data.hudPrefab != null && FindFirstObjectByType<MissionHudView>(FindObjectsInactive.Include) == null) hud = Instantiate(data.hudPrefab);
             startRoutine = StartCoroutine(WaitForStart());
         }
 
@@ -522,7 +521,7 @@ namespace OpenworldCrime.Story.Missions
         {
             string reason = failure;
             OnMissionFailed?.Invoke(this, reason);
-            if (shotCamera != null) EndShots();
+            EndShots();
             if (playerManager != null) playerManager.SetInputLocked(false);
             if (playerManager != null && playerManager.Combat != null) playerManager.Combat.SetCombatInputLocked(false);
             MissionHud.ClearLine();
@@ -605,48 +604,12 @@ namespace OpenworldCrime.Story.Missions
             barkRoutine = null;
         }
 
-        // A camera for the face-to-face shots, set up like the game camera (the game camera is paused meanwhile).
-        private Camera BeginShots()
-        {
-            Camera main = Camera.main;
-            var go = new GameObject("Mission Shot Camera");
-            shotCamera = go.AddComponent<Camera>();
-            if (main != null)
-            {
-                shotCamera.CopyFrom(main);
-                UniversalAdditionalCameraData source = main.GetUniversalAdditionalCameraData();
-                UniversalAdditionalCameraData target = shotCamera.GetUniversalAdditionalCameraData();
-                target.renderPostProcessing = source.renderPostProcessing;
-                target.antialiasing = source.antialiasing;
-                target.renderShadows = source.renderShadows;
-                main.enabled = false;
-                hiddenMainCamera = main;
-            }
-            shotCamera.targetTexture = null;
-            shotCamera.fieldOfView = 38f;
-            return shotCamera;
-        }
+        private Camera BeginShots() => shots.Begin();
 
-        private void EndShots()
-        {
-            if (hiddenMainCamera != null) hiddenMainCamera.enabled = true;
-            hiddenMainCamera = null;
-            if (shotCamera != null) Destroy(shotCamera.gameObject);
-            shotCamera = null;
-        }
+        private void EndShots() => shots.End();
 
-        // Over the listener's shoulder onto the speaker's face.
-        private void FrameOverShoulder(Camera cam, Transform listener, Transform speaker)
-        {
-            Vector3 toSpeaker = Flat3(speaker.position - listener.position);
-            if (toSpeaker.sqrMagnitude < 0.01f) toSpeaker = listener.forward;
-            toSpeaker.Normalize();
-            Vector3 right = Vector3.Cross(Vector3.up, toSpeaker);
-            Vector3 position = listener.position - toSpeaker * 1.25f + right * 0.55f + Vector3.up * 1.7f;
-            Transform head = Head(speaker);
-            Vector3 look = head != null ? head.position : speaker.position + Vector3.up * 1.6f;
-            cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(look - position));
-        }
+        private void FrameOverShoulder(Camera cam, Transform listener, Transform speaker) =>
+            MissionShotCamera.FrameOverShoulder(cam, listener, speaker, Head(speaker));
 
         // ------------------------------------------------------------------ spawning
 

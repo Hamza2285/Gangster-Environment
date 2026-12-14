@@ -12,8 +12,8 @@ namespace OpenworldCrime.Story.Missions
     public static class MissionHud
     {
         public static event Action<string> OnObjective;
-        /// <summary>Counter "current / total" (total 0 hides it).</summary>
-        public static event Action<int, int> OnCounter;
+        /// <summary>Counter "LABEL  current / total" (total 0 hides it; a null label keeps the view's default word).</summary>
+        public static event Action<int, int, string> OnCounter;
         /// <summary>Big centre banner: title, subtitle, seconds.</summary>
         public static event Action<string, string, float> OnBanner;
         /// <summary>Phone notification: caller, text.</summary>
@@ -31,7 +31,7 @@ namespace OpenworldCrime.Story.Missions
         public static event Action OnTapPressed;
 
         public static void SetObjective(string text) => OnObjective?.Invoke(text);
-        public static void SetCounter(int current, int total) => OnCounter?.Invoke(current, total);
+        public static void SetCounter(int current, int total, string label = null) => OnCounter?.Invoke(current, total, label);
         public static void ShowBanner(string title, string subtitle, float seconds) => OnBanner?.Invoke(title, subtitle, seconds);
         public static void ShowNotification(string caller, string text) => OnNotification?.Invoke(caller, text);
         public static void ShowLine(string speaker, string line) => OnLine?.Invoke(speaker, line);

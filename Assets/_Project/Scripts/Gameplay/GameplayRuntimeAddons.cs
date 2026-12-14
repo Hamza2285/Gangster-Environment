@@ -19,7 +19,11 @@ namespace OpenworldCrime.Gameplay
     /// the airport causeway). It also fills the plane's touch controls from the Plane Touch Layout prefab, puts the "Touch Controls" canvas back at the scene root when it
     /// was left under a switched-off object (it sits under the disabled "Directional Light" in the saved scene, which hid the
     /// on-foot stick, the vehicle exit button and the helicopter / plane controls), and gives each playable character a
-    /// <see cref="RagdollGetUpGuard"/> (gets up after a ragdoll even when Invector's end-of-frame check does not come back).
+    /// <see cref="RagdollGetUpGuard"/> (gets up after a ragdoll even when Invector's end-of-frame check does not come back), the story
+    /// missions (Chapter 2 / 3, from Resources), the drunk system (<see cref="DrunkManager"/> and its effects, from Resources) and a
+    /// <see cref="GunShopStoryLock"/> on every gun shop door (shut until Chapter 3). Before all of that each playable character
+    /// gets the model its <see cref="PlayerModelProfile"/> names (Resources/Characters/PlayerModels) via
+    /// <see cref="PlayerModelReplacement"/>.
     /// Placing these components in the scene by hand later makes this skip them (it only adds what is missing).
     /// </summary>
     public static class GameplayRuntimeAddons
@@ -28,6 +32,7 @@ namespace OpenworldCrime.Gameplay
         private const string HostName = "Runtime Addons";
         private const string TouchControlsName = "Touch Controls";
         private const string RccControlsName = "RCC Mobile Controls";
+        private const string DrunkSystemResource = "Gameplay/DrunkSystem";
 
         private static bool hooked;
 
@@ -50,6 +55,7 @@ namespace OpenworldCrime.Gameplay
         private static void TryInstall(Scene scene)
         {
             if (!scene.IsValid() || !scene.isLoaded || !HasPlayer(scene)) return;
+            InstallPlayerModels(scene);
             GameObject manager = null;
             foreach (GameObject root in scene.GetRootGameObjects())
                 if (root.name == ManagerRootName) { manager = root; break; }
@@ -66,8 +72,10 @@ namespace OpenworldCrime.Gameplay
                 AddIfMissing<RoadBlockerClearance>(host);
                 InstallBoatHud(scene, host);
                 InstallStoryMissions(scene, host);
+                InstallDrunkSystem(host);
             }
             ShowTouchControls(scene);
+            GunShopStoryLock.Install(scene);
             InstallPlaneTouchLayout(scene);
             AddGetUpGuards(scene);
         }
@@ -114,14 +122,44 @@ namespace OpenworldCrime.Gameplay
             host.AddComponent<BoatHudView>().Configure(layout, rcc, Object.FindFirstObjectByType<ControlsModeManager>(FindObjectsInactive.Include));
         }
 
-        // Story missions played in the city (Chapter 2 "The Drop"); each waits for its own start condition.
+        // Story missions played in the city (Chapter 2 "The Drop", Chapter 3 "The List"); each waits for its own start condition.
         private static void InstallStoryMissions(Scene scene, GameObject host)
         {
-            if (Object.FindFirstObjectByType<PackageDropMission>(FindObjectsInactive.Include) != null) return;
-            var prefab = Resources.Load<PackageDropMission>(PackageDropMission.ResourcePath);
-            if (prefab == null) { Debug.LogWarning($"[{nameof(GameplayRuntimeAddons)}] No '{PackageDropMission.ResourcePath}' in Resources: Chapter 2 is not installed."); return; }
-            PackageDropMission mission = Object.Instantiate(prefab, host.transform, false);
+            InstallMission<PackageDropMission>(PackageDropMission.ResourcePath, "Chapter 2", host);
+            InstallMission<HitListMission>(HitListMission.ResourcePath, "Chapter 3", host);
+        }
+
+        // Drink count, drunk timer and the drunk screen / camera / motion effects (one per scene).
+        private static void InstallDrunkSystem(GameObject host)
+        {
+            if (Object.FindFirstObjectByType<DrunkManager>(FindObjectsInactive.Include) != null) return;
+            var prefab = Resources.Load<DrunkManager>(DrunkSystemResource);
+            if (prefab == null) { Debug.LogWarning($"[{nameof(GameplayRuntimeAddons)}] No '{DrunkSystemResource}' in Resources: drinks never make the player drunk."); return; }
+            DrunkManager system = Object.Instantiate(prefab, host.transform, false);
+            system.name = prefab.name;
+        }
+
+        private static void InstallMission<T>(string resourcePath, string label, GameObject host) where T : MonoBehaviour
+        {
+            if (Object.FindFirstObjectByType<T>(FindObjectsInactive.Include) != null) return;
+            var prefab = Resources.Load<T>(resourcePath);
+            if (prefab == null) { Debug.LogWarning($"[{nameof(GameplayRuntimeAddons)}] No '{resourcePath}' in Resources: {label} is not installed."); return; }
+            T mission = Object.Instantiate(prefab, host.transform, false);
             mission.name = prefab.name;
+        }
+
+        // Playable characters wear the model their PlayerModelProfile names (Jason: the finalC model), swapped before any Start
+        // runs so Invector, the ragdoll and the clothing / wetness / seat scripts only ever see the new model.
+        private static void InstallPlayerModels(Scene scene)
+        {
+            PlayerModelProfile[] profiles = Resources.LoadAll<PlayerModelProfile>(PlayerModelProfile.ResourceFolder);
+            if (profiles.Length == 0) return;
+            foreach (PlayableCharacter character in Object.FindObjectsByType<PlayableCharacter>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (character.gameObject.scene != scene) continue;
+                foreach (PlayerModelProfile profile in profiles)
+                    if (profile.CharacterId == character.id) PlayerModelReplacement.Install(character.gameObject, profile);
+            }
         }
 
         // Every playable character (one per PlayerVehicleInteraction) with an Invector ragdoll gets the get-up guard.
