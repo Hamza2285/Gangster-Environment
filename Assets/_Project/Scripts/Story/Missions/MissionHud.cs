@@ -5,9 +5,9 @@ namespace OpenworldCrime.Story.Missions
 {
     /// <summary>
     /// Event channel between story missions and their screen (<see cref="MissionHudView"/>): a mission says what to show
-    /// (objective, counter, banner, phone notification, subtitles, cutscene bars, fades, warnings) and the view shows it;
+    /// (objective, counter, banner, phone notification, subtitles, cutscene bars, fades, warnings, a meter bar) and the view shows it;
     /// the view reports the player's taps back (SKIP, tap to advance). Neither holds a reference to the other. Stateless
-    /// apart from the subscriptions (cleared on play-mode start).
+    /// apart from the subscriptions and the cutscene flag (cleared on play-mode start).
     /// </summary>
     public static class MissionHud
     {
@@ -26,6 +26,11 @@ namespace OpenworldCrime.Story.Missions
         public static event Action<float, float> OnFade;
         /// <summary>Flashing warning (null / empty clears).</summary>
         public static event Action<string> OnWarning;
+        /// <summary>A bar with a label (e.g. the car's health): label, value 0..1 (below 0 hides it).</summary>
+        public static event Action<string, float> OnMeter;
+
+        /// <summary>True while a mission cutscene is on (letterbox up): other story beats (a phone call) wait for it.</summary>
+        public static bool IsCutsceneOn { get; private set; }
 
         public static event Action OnSkipPressed;
         public static event Action OnTapPressed;
@@ -36,9 +41,15 @@ namespace OpenworldCrime.Story.Missions
         public static void ShowNotification(string caller, string text) => OnNotification?.Invoke(caller, text);
         public static void ShowLine(string speaker, string line) => OnLine?.Invoke(speaker, line);
         public static void ClearLine() => OnLine?.Invoke(null, null);
-        public static void SetCutscene(bool on) => OnCutscene?.Invoke(on);
+        public static void SetCutscene(bool on)
+        {
+            IsCutsceneOn = on;
+            OnCutscene?.Invoke(on);
+        }
         public static void Fade(float alpha, float seconds) => OnFade?.Invoke(alpha, seconds);
         public static void SetWarning(string text) => OnWarning?.Invoke(text);
+        public static void SetMeter(string label, float value) => OnMeter?.Invoke(label, value);
+        public static void HideMeter() => OnMeter?.Invoke(null, -1f);
 
         public static void PressSkip() => OnSkipPressed?.Invoke();
         public static void PressTap() => OnTapPressed?.Invoke();
@@ -47,7 +58,8 @@ namespace OpenworldCrime.Story.Missions
         private static void ResetStatics()
         {
             OnObjective = null; OnCounter = null; OnBanner = null; OnNotification = null; OnLine = null;
-            OnCutscene = null; OnFade = null; OnWarning = null; OnSkipPressed = null; OnTapPressed = null;
+            OnCutscene = null; OnFade = null; OnWarning = null; OnMeter = null; OnSkipPressed = null; OnTapPressed = null;
+            IsCutsceneOn = false;
         }
     }
 }

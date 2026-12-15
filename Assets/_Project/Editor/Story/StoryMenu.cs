@@ -138,6 +138,75 @@ namespace OpenworldCrime.EditorTools.Story
             return mission;
         }
 
+        // ---------------------------------------------------------------- Chapter 4 "The Delivery"
+
+        private const string Chapter4Menu = "Tools/OpenworldCrime/Story/Chapter 4 (The Delivery)/";
+        private const string Chapter4Id = "chapter4_delivery";
+
+        [MenuItem(Chapter4Menu + "Reset (plays after the hit list)")]
+        private static void ResetChapter4()
+        {
+            StoryProgress.ResetMission(Chapter4Id);
+            DeliveryMission mission = Chapter4(false);
+            if (mission != null) mission.Abort();
+            Debug.Log("[Story] Chapter 4 reset: Ruiz calls again after the hit list.");
+        }
+
+        [MenuItem(Chapter4Menu + "Start Ruiz's Call (Play mode)")]
+        private static void StartChapter4Call() => Begin4(DeliveryMission.Checkpoint.Call);
+
+        [MenuItem(Chapter4Menu + "Skip To The Meeting (Play mode)")]
+        private static void SkipToChapter4Meeting()
+        {
+            DeliveryMission mission = Chapter4(true);
+            if (mission == null) return;
+            mission.DebugTeleportNearMeeting();
+            Begin4(DeliveryMission.Checkpoint.Meeting);
+        }
+
+        [MenuItem(Chapter4Menu + "Skip To The Drive (Play mode)")]
+        private static void SkipToChapter4Drive() => Begin4(DeliveryMission.Checkpoint.Drive);
+
+        [MenuItem(Chapter4Menu + "Skip To The Drop-off (Play mode)")]
+        private static void SkipToChapter4DropOff() => Begin4(DeliveryMission.Checkpoint.DropOff);
+
+        [MenuItem(Chapter4Menu + "Damage The Car 30% (Play mode)")]
+        private static void DamageChapter4Car()
+        {
+            DeliveryMission mission = Chapter4(true);
+            if (mission != null) mission.DebugDamageCar(0.3f);
+        }
+
+        [MenuItem(Chapter4Menu + "Start Ruiz's Call (Play mode)", true)]
+        [MenuItem(Chapter4Menu + "Skip To The Meeting (Play mode)", true)]
+        [MenuItem(Chapter4Menu + "Skip To The Drive (Play mode)", true)]
+        [MenuItem(Chapter4Menu + "Skip To The Drop-off (Play mode)", true)]
+        [MenuItem(Chapter4Menu + "Damage The Car 30% (Play mode)", true)]
+        private static bool InPlayMode4() => Application.isPlaying;
+
+        // The chapter waits for the hit list: marked done here (with the chapters before it) so the skip can start.
+        private static void Begin4(DeliveryMission.Checkpoint checkpoint)
+        {
+            DeliveryMission mission = Chapter4(true);
+            if (mission == null) return;
+            if (!StoryProgress.IsMissionDone(Chapter2Id)) StoryProgress.CompleteMission(Chapter2Id);
+            if (!StoryProgress.IsMissionDone(Chapter3Id)) StoryProgress.CompleteMission(Chapter3Id);
+            // The earlier chapters stop waiting for their start (they only check their own "done" flag when the scene starts).
+            PackageDropMission chapter2 = Chapter2(false);
+            if (chapter2 != null && !chapter2.IsRunning) chapter2.Abort();
+            HitListMission chapter3 = Chapter3(false);
+            if (chapter3 != null && !chapter3.IsRunning) chapter3.Abort();
+            mission.Begin(checkpoint);
+        }
+
+        private static DeliveryMission Chapter4(bool required)
+        {
+            if (!Application.isPlaying) return null;
+            var mission = Object.FindFirstObjectByType<DeliveryMission>();
+            if (mission == null && required) Debug.LogWarning("[Story] No Chapter 4 mission in the running scene (GameplayRuntimeAddons installs it in the gameplay scene).");
+            return mission;
+        }
+
         // ---------------------------------------------------------------- new game
 
         [MenuItem("Tools/OpenworldCrime/Story/New Game (reset story, money and weapons)")]
@@ -151,7 +220,7 @@ namespace OpenworldCrime.EditorTools.Story
             StoryProgress.ResetAll();
             PlayerPrefs.DeleteKey(OpenworldCrime.Economy.SaveManager.PrefsKey);   // the save (money, weapons): $0 and no guns on the next start
             PlayerPrefs.Save();
-            Debug.Log("[Story] New game: prologue, opening mission, Chapter 2 and 3 play again; $0 and no guns on the next ENTER GAME.");
+            Debug.Log("[Story] New game: prologue, opening mission, Chapters 2, 3 and 4 play again; $0 and no guns on the next ENTER GAME.");
         }
     }
 }

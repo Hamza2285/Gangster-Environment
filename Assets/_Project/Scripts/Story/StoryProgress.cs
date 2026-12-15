@@ -69,7 +69,7 @@ namespace OpenworldCrime.Story
         }
 
         /// <summary>Ids of the story missions played in the city, so a full reset clears them all.</summary>
-        public static readonly string[] MissionIds = { "chapter2_package_drop", "chapter3_hit_list" };
+        public static readonly string[] MissionIds = { "chapter2_package_drop", "chapter3_hit_list", "chapter4_delivery" };
 
         public static bool IsMissionDone(string missionId) => PlayerPrefs.GetInt(MissionDonePrefix + missionId, 0) == 1;
 

@@ -11,8 +11,11 @@ namespace OpenworldCrime.Story.Missions
         [TextArea(1, 3)] public string line = "";
         [Tooltip("Seconds on screen. 0 = from the length of the line.")]
         [Min(0f)] public float seconds;
+        [Tooltip("Optional recording of the line (subtitles only when empty). With a clip the line stays up as long as it plays.")]
+        public AudioClip voice;
 
-        public float Duration => seconds > 0f ? seconds : Mathf.Clamp(1.6f + line.Length * 0.055f, 2.4f, 5.5f);
+        public float Duration => voice != null ? voice.length + 0.3f
+            : seconds > 0f ? seconds : Mathf.Clamp(1.6f + line.Length * 0.055f, 2.4f, 5.5f);
     }
 
     /// <summary>

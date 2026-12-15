@@ -8,7 +8,8 @@ namespace OpenworldCrime.Story.Missions
     /// <summary>
     /// The story missions' screen (local view script on its own canvas, not a manager): objective line, package counter, the big
     /// MISSION COMPLETE / FAILED banner, the phone notification that slides in from the top right (with its alert sound), the
-    /// cutscene letterbox with "SPEAKER:  line" subtitles, SKIP and a tap-to-advance area, a black fade and a flashing warning.
+    /// cutscene letterbox with "SPEAKER:  line" subtitles, SKIP and a tap-to-advance area, a black fade, a flashing warning and
+    /// a labelled meter bar (the delivery car's health).
     /// Listens to <see cref="MissionHud"/> and sends SKIP / taps back through it; it owns no mission state.
     /// Styled like the story cutscene (game font, yellow speaker names, dark outlines). Update only flashes an active warning.
     /// </summary>
@@ -21,6 +22,16 @@ namespace OpenworldCrime.Story.Missions
         [Tooltip("Word in front of the counter (\"PACKAGES  2 / 5\").")]
         [SerializeField] private string counterLabel = "PACKAGES";
         [SerializeField] private Text warning;
+
+        [Header("Meter (e.g. the car's health)")]
+        [SerializeField] private GameObject meter;
+        [SerializeField] private Text meterLabel;
+        [Tooltip("Fill bar: its right anchor follows the value.")]
+        [SerializeField] private RectTransform meterFill;
+        [SerializeField] private Image meterFillImage;
+        [SerializeField] private Color meterFull = new Color(0.3f, 0.9f, 0.35f, 1f);
+        [SerializeField] private Color meterHalf = new Color(1f, 0.8f, 0.15f, 1f);
+        [SerializeField] private Color meterLow = new Color(1f, 0.25f, 0.2f, 1f);
 
         [Header("Banner")]
         [SerializeField] private GameObject banner;
@@ -62,6 +73,8 @@ namespace OpenworldCrime.Story.Missions
         private Coroutine bannerRoutine, notificationRoutine, fadeRoutine, barsRoutine;
         private Vector2 notificationShown;
         private bool valid;
+        private float meterValue = -1f;
+        private bool cutsceneOn;
         private readonly List<Canvas> hiddenCanvases = new List<Canvas>();
 
         private void Awake()
@@ -81,6 +94,7 @@ namespace OpenworldCrime.Story.Missions
             objective.text = "";
             if (counter != null) counter.gameObject.SetActive(false);
             if (warning != null) warning.gameObject.SetActive(false);
+            if (meter != null) meter.SetActive(false);
             banner.SetActive(false);
             notification.gameObject.SetActive(false);
             subtitle.text = "";
@@ -102,6 +116,7 @@ namespace OpenworldCrime.Story.Missions
             MissionHud.OnCutscene += HandleCutscene;
             MissionHud.OnFade += HandleFade;
             MissionHud.OnWarning += HandleWarning;
+            MissionHud.OnMeter += HandleMeter;
             if (skipButton != null) skipButton.onClick.AddListener(MissionHud.PressSkip);
             if (tapArea != null) tapArea.onClick.AddListener(MissionHud.PressTap);
         }
@@ -116,6 +131,7 @@ namespace OpenworldCrime.Story.Missions
             MissionHud.OnCutscene -= HandleCutscene;
             MissionHud.OnFade -= HandleFade;
             MissionHud.OnWarning -= HandleWarning;
+            MissionHud.OnMeter -= HandleMeter;
             if (skipButton != null) skipButton.onClick.RemoveListener(MissionHud.PressSkip);
             if (tapArea != null) tapArea.onClick.RemoveListener(MissionHud.PressTap);
             ShowGameHud(true);
@@ -151,6 +167,20 @@ namespace OpenworldCrime.Story.Missions
             if (warning == null) return;
             warning.text = text ?? "";
             warning.gameObject.SetActive(!string.IsNullOrEmpty(text));
+        }
+
+        // Shown while a value is set (hidden during a cutscene and back after it).
+        private void HandleMeter(string label, float value)
+        {
+            if (meter == null) return;
+            meterValue = value;
+            if (value < 0f) { meter.SetActive(false); return; }
+            value = Mathf.Clamp01(value);
+            if (meterLabel != null && label != null) meterLabel.text = label;
+            if (meterFill != null) meterFill.anchorMax = new Vector2(value, 1f);
+            if (meterFillImage != null)
+                meterFillImage.color = value > 0.5f ? Color.Lerp(meterHalf, meterFull, (value - 0.5f) * 2f) : Color.Lerp(meterLow, meterHalf, value * 2f);
+            meter.SetActive(!cutsceneOn);
         }
 
         private void HandleBanner(string title, string sub, float seconds)
@@ -223,6 +253,8 @@ namespace OpenworldCrime.Story.Missions
             objective.gameObject.SetActive(!on);
             if (counter != null && on) counter.gameObject.SetActive(false);
             if (warning != null && on) warning.gameObject.SetActive(false);
+            cutsceneOn = on;
+            if (meter != null) meter.SetActive(!on && meterValue >= 0f);
             subtitle.rectTransform.anchoredPosition = new Vector2(subtitle.rectTransform.anchoredPosition.x, on ? cutsceneSubtitleY : playSubtitleY);
             ShowGameHud(!on);
             if (barsRoutine != null) StopCoroutine(barsRoutine);
@@ -305,6 +337,11 @@ namespace OpenworldCrime.Story.Missions
             banner = bannerRoot; bannerTitle = title; bannerSubtitle = sub; bannerAudio = bannerSound;
             notification = notificationRoot; notificationCaller = caller; notificationText = body; notificationAudio = notificationSound;
             barTop = top; barBottom = bottom; subtitle = subtitleText; skipButton = skip; tapArea = tap; fade = fadeImage;
+        }
+
+        public void EditorSetupMeter(GameObject meterRoot, Text label, RectTransform fill, Image fillImage)
+        {
+            meter = meterRoot; meterLabel = label; meterFill = fill; meterFillImage = fillImage;
         }
 #endif
     }
