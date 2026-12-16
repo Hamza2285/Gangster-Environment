@@ -16,6 +16,10 @@ The game is told as flashbacks. Jason sits cuffed in a police interrogation room
 | **Victor Kane** | Crime boss. He runs the docks, the club and half the police. | Smooth and quiet. He never shouts. |
 | **Dex** | Kane's right hand. Jealous of Jason from day one. | Loud, mocking |
 | **Rico** | Runs the gun shop and the firing range. Mia's old friend. | Warm and joking |
+| **Don Emelio** | The boss in the built chapters (4–6). Calm, generous, and plans three moves ahead. Betrays Jason on the tower. | Soft, old-world, never hurried |
+| **Ruiz** | Emelio's contact. Sends Jason the jobs. | Flat and practical |
+| **Lucas Ferro** | Emelio's accountant. Sold the ledgers to the police and tries to fly out. | Fast, scared, bitter |
+| **Vinnie** | Street racer Dex backs against Jason in Chapter 5. | Cocky |
 
 ## Chapter map
 
@@ -26,8 +30,8 @@ The game is told as flashbacks. Jason sits cuffed in a police interrogation room
 | 2 | The Audition | Street race at Dex's set-up, to impress Kane | **I1** |
 | 3 | Clean Hands | Get your gear at the gun shop, train at the range, then defend the club | **I2** |
 | 4 | The Delivery | Built: meet Don Emelio at the Royal Aces, drive his car to the docks with the police after you | **I3** |
-| 5 | Double Cross | An ambush, then get the wounded Mia to the hospital in an ambulance | **I4** |
-| 6 | The Docks | The warehouse: burn Kane's cars, then face Kane | **I5** |
+| 5 | The Showroom | Built: Emelio buys Jason a showroom car, the paint shop, then win a street race for the Don | **I4** |
+| 6 | The Betrayal | Built: ram Ferro's jet with a jeep, steal the cocaine helicopter from the port, deliver it to the tower, then Emelio's bomb and the parachute escape | **I5** |
 | 7 | All Night | (none) | **F**: ending |
 
 ---
@@ -283,55 +287,73 @@ Built in the game as `chapter4_delivery` (DeliveryMission, data `Chapter4_Delive
 |---|---|---|
 | I4-01 | MORENO | Warehouse nine. You know what was in that trunk? |
 | I4-02 | JASON | I never opened it. |
-| I4-03 | MORENO | Ledgers. Every cop, every judge Kane ever paid. |
+| I4-03 | MORENO | Ledgers. Every cop, every judge Emelio ever paid. |
 | I4-04 | JASON | *(first real reaction)* ...Huh. |
-| I4-05 | MORENO | That made you dangerous to him. You just didn't know it yet. |
-| I4-06 | JASON | We figured it out. The hard way. |
+| I4-05 | MORENO | Somebody sold copies to us. Emelio needed a face for it. |
+| I4-06 | JASON | And I was the new face. He bought me a car first. |
 
-## Chapter 5 · Double Cross (ambush, then the hospital)
+## Chapter 5 · The Showroom (built: showroom, paint shop, race for the Don)
 
-**Set-up (phone call)**
+Built in the game as `chapter5_showroom_race` (ShowroomRaceMission, data `Chapter5_ShowroomRace.asset`). It starts some seconds after Chapter 4 once Jason is free (no stars, no call, no cutscene, no race). The car showroom stays locked until this call, then stays open. Subtitles only; every line has a voice clip slot.
 
-| ID | Speaker | Line |
-|---|---|---|
-| C5-01 | DEX | *(phone, too friendly)* Boss wants you and Mia at the old car park. Big job. Come alone. |
-| C5-02 | MIA | *(in the car)* Dex said "please". Dex never says "please". |
-| C5-03 | JASON | Then we keep the engine running. |
-
-**Ambush**
+**Phone call (Don Emelio)**
 
 | ID | Speaker | Line |
 |---|---|---|
-| C5-04 | DEX | Nothing personal. Kane's cleaning house. |
-| C5-05 | JASON | Mia, get down! |
-| C5-06 | MIA | *(she's hit)* Jason... I'm hit. I'm okay. I'm not okay. |
-| C5-07 | DEX | *(running off)* Finish them! |
+| C5-01 | EMELIO | Jason. The ledgers reached the right hands. You did well. |
+| C5-02 | JASON | You said you'd find the rat. |
+| C5-03 | EMELIO | I'm looking. Tonight, I want to give you something. Royal Aces. |
 
-**Getting her to the hospital (ambulance)**
+*Phone notification (RUIZ): "The Don is at the Royal Aces. He has a present for you."*
 
-| ID | Speaker | Line |
-|---|---|---|
-| C5-08 | JASON | Ambulance. Right there. Hold on, Mia. |
-| C5-09 | MIA | You're stealing an ambulance... for me? That's sweet. |
-| C5-10 | JASON | Stop talking. Save it. |
-| C5-11 | MIA | *(weak, if you take a long time)* Jason... drive like a maniac. |
-| C5-12 | MIA | *(if you crash)* Ow! I said maniac, not demolition! |
-| C5-13 | JASON | *(arriving)* We're here. Stay with me. |
-
-**At the hospital**
+**The meeting (cutscene under the Royal Aces board: Emelio, Dex, Ruiz)**
 
 | ID | Speaker | Line |
 |---|---|---|
-| C5-14 | MIA | *(on the stretcher)* Kane tried to kill us. |
-| C5-15 | JASON | Kane made a mistake. |
-| C5-16 | MIA | Jason, don't. |
-| C5-17 | JASON | He knows we've got nothing to lose now. That was his mistake. |
+| C5-04 | EMELIO | A man who drives for me can't drive a stolen car. |
+| C5-05 | EMELIO | There's a showroom on the south side. Pick anything you like. It's paid. |
+| C5-06 | JASON | Anything? |
+| C5-07 | DEX | Pick something slow. Makes it easier when you lose. |
+| C5-08 | EMELIO | Then get it painted. My drivers don't look like taxis. |
+| C5-09 | EMELIO | Tonight there's a race. My money is on you. |
+| C5-10 | DEX | And mine's on the other guy. |
+| C5-11 | EMELIO | Win, Jason. I don't like losing money. |
 
-**Fail**
+*Showroom: four cars that never drive on the street (Aurex Phantom, Strada Furia, Kaizen Raiden, Velluto SR), marked "SHOWROOM ONLY". The BUY button reads "PAID BY THE DON".*
 
 | ID | Speaker | Line |
 |---|---|---|
-| C5-18 | JASON | *(too slow, or Mia lost)* No... no, no. Again. |
+| C5-12 | RUIZ | *(phone, after the car is bought)* Nice. The Don's paint shop is by the Wolf club. Tell them he sent you. |
+| C5-13 | DEX | *(phone, after the paint job)* Pretty. The race is downtown. Try not to scratch it. |
+
+**The race start (cutscene: Dex and Vinnie, the rival racer)**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C5-14 | VINNIE | That's the Don's new boy? Nice paint. |
+| C5-15 | DEX | Don't get attached to it. |
+| C5-16 | JASON | You betting against your own boss, Dex? |
+| C5-17 | DEX | I bet on what's smart. |
+| C5-18 | VINNIE | Ten grand says you're eating my smoke. |
+| C5-19 | JASON | Keep your money. You'll need it for a tow. |
+
+**Mission passed (race prize + $15,000), then Emelio calls**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C5-20 | EMELIO | First place. Dex just paid me ten thousand. |
+| C5-21 | JASON | Tell him I said thanks. |
+| C5-22 | EMELIO | Rest, Jason. Soon I'll need you for something big. |
+
+*Phone notification afterwards (RUIZ): "Nice driving. The Don will call. - R"*
+
+**Fail (Jason keeps the car he bought)**
+
+| Reason on the MISSION FAILED banner | Retry from |
+|---|---|
+| You died / You were busted | The last step reached |
+| Your new car is wrecked / was destroyed | The showroom (pick again) |
+| You lost the race | The race start, with the cutscene |
 
 ---
 
@@ -339,56 +361,96 @@ Built in the game as `chapter4_delivery` (DeliveryMission, data `Chapter4_Delive
 
 | ID | Speaker | Line |
 |---|---|---|
-| I5-01 | MORENO | So you went after Victor Kane. A driver and a girl with a bullet in her. |
-| I5-02 | JASON | Through-and-through. She was walking in two days. Complaining in one. |
-| I5-03 | MORENO | And you went to the docks to kill him. |
-| I5-04 | JASON | We went to the docks to burn him. Every car, every crate, every ledger. |
+| I5-01 | MORENO | A Phenom jet. Wrecked on runway two by a jeep. |
+| I5-02 | JASON | It was a nice jeep. |
+| I5-03 | MORENO | The man on that jet was Lucas Ferro. Our witness. |
+| I5-04 | JASON | *(a beat)* Your witness told me where the Don kept his cocaine. |
 | I5-05 | MORENO | *(checks his watch)* It's four in the morning, Jason. |
 | I5-06 | JASON | You said you had all night. |
 
-## Chapter 6 · The Docks (burn the warehouse, face Kane)
+## Chapter 6 · The Betrayal (built: the jet, the port helicopter, the tower)
 
-**Start**
+Built in the game as `chapter6_betrayal` (BetrayalMission, data `Chapter6_Betrayal.asset`). It starts some seconds after Chapter 5 once Jason is free.
 
-| ID | Speaker | Line |
-|---|---|---|
-| C6-01 | MIA | Six cars, one warehouse, one Kane. Easy. |
-| C6-02 | JASON | You said that about the race. |
-| C6-03 | MIA | And I was right about the race. |
-
-**Burning the cars (one line for each car, played in order)**
+**Phone call (Don Emelio)**
 
 | ID | Speaker | Line |
 |---|---|---|
-| C6-04 | MIA | That's one. |
-| C6-05 | JASON | Three down. |
-| C6-06 | MIA | Five! Last one's by the gate. |
-| C6-07 | JASON | Six. |
+| C6-01 | EMELIO | Jason. I found the rat. |
+| C6-02 | JASON | Who? |
+| C6-03 | EMELIO | Lucas Ferro. My accountant. He sold the ledgers to the police. |
+| C6-04 | EMELIO | He's at the airport. His plane leaves in minutes. Stop it. |
+| C6-05 | JASON | Stop a plane? |
+| C6-06 | EMELIO | Ruiz left you a jeep at the gate. Be creative. |
 
-**Dex**
+*Phone notification (RUIZ): "Jeep's at the airport gate. Ferro's jet is heading for the runway. Move."*
 
-| ID | Speaker | Line |
-|---|---|---|
-| C6-08 | DEX | Hotshot! You should've stayed a nobody! |
-| C6-09 | JASON | *(after Dex goes down)* Should've stayed at the bar, Dex. |
-
-**Kane (final cutscene in the burning warehouse)**
+**The airport (the jet taxis out 3 seconds after Jason is in the jeep; a JET SPEED meter shows its take-off roll)**
 
 | ID | Speaker | Line |
 |---|---|---|
-| C6-10 | KANE | Look at this. Three years of work. You're a driver, Jason. You don't burn things. |
-| C6-11 | JASON | You taught me a few new tricks. |
-| C6-12 | KANE | Then learn this one. Everyone has a price. What's yours? |
-| C6-13 | JASON | Wrong guy. |
-| C6-14 | KANE | *(reaching for his gun)* Then it's... |
-| | | *Two shots. Kane falls. Jason turns: Mia is holding the gun, shaking.* |
-| C6-15 | MIA | ...He was going to shoot you. |
-| C6-16 | JASON | *(takes the gun from her and wipes it on his shirt)* Give it to me. |
-| C6-17 | MIA | Jason, what are you doing? |
-| C6-18 | JASON | Boat's at the end of pier four. Go. |
-| C6-19 | MIA | Not without you. |
-| C6-20 | JASON | Sirens, Mia. Somebody has to keep them busy. Go! |
-| | | *Mia runs. Jason stands in the fire light holding the gun. Red and blue lights fill the warehouse.* |
+| C6-07 | JASON | There he is. A jet against a jeep. Fair fight. |
+
+**The reveal (cutscene by the smoking jet)**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C6-08 | FERRO | *(crawls out of the jet)* Okay! Okay... don't shoot. |
+| C6-09 | JASON | Emelio says hello. |
+| C6-10 | FERRO | Emelio... You think you're his friend? He has no friends. |
+| C6-11 | JASON | The cops. Was it you? |
+| C6-12 | FERRO | Somebody had to. He's moving a full load tonight. |
+| C6-13 | FERRO | The cocaine. All of it. It's in a helicopter at the port. |
+| C6-14 | FERRO | Police are guarding it. He wants someone else to take the risk. |
+| C6-15 | JASON | Then I'll take the helicopter. |
+| C6-16 | FERRO | Then you're a dead man. Like me. |
+| C6-17 | JASON | *(one punch; fade to black)* Not tonight. Sleep it off. |
+| C6-18 | EMELIO | *(phone)* Ferro? |
+| C6-19 | JASON | Sleeping. He talked about a helicopter at the port. |
+| C6-20 | EMELIO | ...Then bring it to me. The helipad on the tower downtown. I'll be waiting. |
+
+**The port (three stars the moment Jason gets close; officers guard the helicopter, police cars come in)**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C6-21 | POLICE | Hey! Step away from the helicopter! |
+| C6-22 | JASON | *(in the air)* Full load of the Don's money under my feet. Easy, Jason. |
+
+**The betrayal (cutscene on the roof: Emelio and Dex take the helicopter)**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C6-23 | EMELIO | Jason. Right on time. As always. |
+| C6-24 | JASON | Ferro said you'd never get your own hands dirty. |
+| C6-25 | EMELIO | Ferro talked too much. Like you, soon. |
+| | | *Dex shoves Jason back. Emelio takes the pilot's seat. The helicopter lifts off.* |
+| C6-26 | DEX | Hey, hotshot! Look down! |
+| C6-27 | EMELIO | The cops know a driver ran my ledgers, my plane and my helicopter. |
+| C6-28 | EMELIO | They will find you here. In pieces. |
+| C6-29 | EMELIO | This building goes up in twenty seconds. Nothing personal. |
+| C6-30 | JASON | You set me up from the start. |
+| C6-31 | EMELIO | From the first race. Goodbye, Jason. |
+
+*Escape: a BOMB 0:20 countdown. "Grab the parachute!", then "Jump off the roof and open the parachute!" with a JUMP! warning, then "Land safely." At zero the roof and walls go up in a chain of blasts and fires (visual only).*
+
+**Safe landing (cutscene looking up at the burning tower)**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C6-32 | JASON | He gave me twenty seconds. |
+| C6-33 | JASON | He should have made it ten. |
+
+*MISSION PASSED, then the caption: **ALL NIGHT**: "Emelio got away. Jason didn't run."*
+
+**Fail**
+
+| Reason on the MISSION FAILED banner | Retry from |
+|---|---|
+| Ferro got away *(the jet climbs past 6 m)* | The airport gate, new jeep, jet parked |
+| The jeep was destroyed | The airport gate |
+| The helicopter was destroyed | The port |
+| The bomb went off with you on the roof | The roof, countdown from 20 |
+| You died *(the fall, the police)* | The step reached |
 
 ---
 
@@ -396,19 +458,19 @@ Built in the game as `chapter4_delivery` (DeliveryMission, data `Chapter4_Delive
 
 | ID | Speaker | Line |
 |---|---|---|
-| F01 | MORENO | Your prints. Your gun. Your story. |
+| F01 | MORENO | Ferro's jet. A stolen police helicopter. A tower on fire. Your name on all of it. |
 | F02 | JASON | My story. |
-| F03 | MORENO | Except you're a driver. You don't shoot people. You told me that yourself. |
-| F04 | JASON | People change. |
+| F03 | MORENO | Except Emelio flew off with the cocaine. And you walked out of the smoke and waited for us. |
+| F04 | JASON | I was tired of running for him. |
 | F05 | | *A knock. An officer leans in and whispers. Moreno's face drops.* |
-| F06 | MORENO | A boat left pier four. Three hours ago. Coast guard lost it in the fog. |
-| F07 | JASON | *(the first real smile)* Huh. Fog. |
-| F08 | MORENO | You sat here all night... |
-| F09 | JASON | You said you had all night, detective. So did she. |
-| F10 | MORENO | *(long pause; he closes the folder)* Kane had half this building on his payroll. Those ledgers would have buried them all. |
-| F11 | MORENO | You did me a favor and I can't even say thank you. |
+| F06 | MORENO | Emelio's helicopter came down at the old airfield an hour ago. We were waiting for it. |
+| F07 | MORENO | Anonymous tip. A woman. She knew the tail number, the load, the time. |
+| F08 | JASON | *(the first real smile)* Huh. A woman. |
+| F09 | MORENO | You sat here all night so she could make that call. |
+| F10 | JASON | You said you had all night, detective. So did she. |
+| F11 | MORENO | *(long pause; he closes the folder)* Emelio, the cocaine, the ledgers. She gave us everything. On one condition. |
 | F12 | JASON | You can take the cuffs off. |
-| F13 | MORENO | *(stands at the door)* ...Don't push it. |
+| F13 | MORENO | *(unlocks them and stands at the door)* ...Don't make me regret it. |
 | | | *The door closes. Jason looks at the photo of Mia on the table. The lamp buzzes. Black.* |
 | | | *Caption: ALL NIGHT. Then: THE END... FOR NOW* |
 
@@ -428,7 +490,9 @@ Short lines for the whole game, so there's no silence in free roam.
 ## Notes for building it in the game
 
 - **Room scenes:** each room scene (I1–I5, F) becomes one StoryScene asset, like `Story_00_Prologue`. They use the same room, cast and camera spots.
-- **Mission cutscenes and phone calls:** these (C2–C6) need the missions to be built first. Only Chapter 1 exists today.
+- **Mission cutscenes and phone calls:** Chapters 4, 5 and 6 are built in the game (C4–C6 lines are in their mission data assets). C2 and C3 above are the original drafts; the built Chapters 2 and 3 have their own lines in their data.
+- **Prologue P04 no longer matches the ending.** It still names Kane, six burned cars and the warehouse. Suggested replacement once the prologue is re-recorded: *"A jet wrecked on runway two. A police helicopter stolen from the port. A tower downtown on fire."*
+- **Boss name:** the built game uses Don Emelio as the boss (Chapters 4–6). The older drafts above still say Victor Kane.
 - **Speakers and placeholders:** the speaker names in capitals are exactly what shows on screen. Chapter 1's lines stay as Hamza wrote them, and line C1-13 is a suggestion for him.
 - **Characters needed:** Kane, Dex and Rico need character models, and Moreno needs a detective model (he uses a uniformed cop model for now).
 - **Recording:** about 170 lines in total, which is roughly 15–20 minutes of recording.
