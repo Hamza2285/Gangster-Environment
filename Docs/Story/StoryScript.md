@@ -25,7 +25,7 @@ The game is told as flashbacks. Jason sits cuffed in a police interrogation room
 | 1 | The Chase | Hamza's intro police chase plus Mia's phone call | Prologue leads into it |
 | 2 | The Audition | Street race at Dex's set-up, to impress Kane | **I1** |
 | 3 | Clean Hands | Get your gear at the gun shop, train at the range, then defend the club | **I2** |
-| 4 | The Delivery | Drive Kane's car to the docks with the police after you | **I3** |
+| 4 | The Delivery | Built: meet Don Emelio at the Royal Aces, drive his car to the docks with the police after you | **I3** |
 | 5 | Double Cross | An ambush, then get the wounded Mia to the hospital in an ambulance | **I4** |
 | 6 | The Docks | The warehouse: burn Kane's cars, then face Kane | **I5** |
 | 7 | All Night | (none) | **F**: ending |
@@ -200,40 +200,80 @@ New line to add at the end of the call. It sets up Chapter 2 and needs Hamza's O
 | I3-05 | MORENO | *(a beat; he doesn't deny it)* ...What did Kane give you next? |
 | I3-06 | JASON | His car. And a trunk I wasn't supposed to open. |
 
-## Chapter 4 · The Delivery (drive to the docks, lose the police)
+## Chapter 4 · The Delivery (built: meet Don Emelio, drive his car to the docks, lose the police)
 
-**Start**
+Built in the game as `chapter4_delivery` (DeliveryMission, data `Chapter4_Delivery.asset`). It starts some seconds after Chapter 3 "The List" once Jason is free (no stars, no call, no cutscene). Subtitles only for now; every line has a voice clip slot (MissionLine.voice).
 
-| ID | Speaker | Line |
-|---|---|---|
-| C4-01 | KANE | One car. One trip. The docks, warehouse nine. Nobody opens the trunk. |
-| C4-02 | JASON | What's in it? |
-| C4-03 | KANE | Your future. Drive carefully. |
-
-**On the way**
+**Phone call (Ruiz)**
 
 | ID | Speaker | Line |
 |---|---|---|
-| C4-04 | MIA | *(phone)* Cops at the bridge. Somebody tipped them. |
-| C4-05 | JASON | Somebody? |
-| C4-06 | MIA | *(phone)* Dex was on the phone all morning. Just saying. |
-| C4-07 | MIA | *(phone, while wanted)* Lose them before the docks. Kane won't open the gate with a parade behind you. |
-| C4-08 | MIA | *(phone, after losing them)* Clean. Get to warehouse nine. |
+| C4-01 | RUIZ | Jason. The Don wants to meet you. Tonight. |
+| C4-02 | JASON | Tonight I was planning to sleep. |
+| C4-03 | RUIZ | Sleep tomorrow. Royal Aces, by the club. Don't make him wait. |
 
-**At the docks**
+*Phone notification (RUIZ): "Royal Aces, next to the club. The Don is waiting. Look for the crown on your map."*
 
-| ID | Speaker | Line |
-|---|---|---|
-| C4-09 | KANE | You were late. |
-| C4-10 | JASON | Your boy Dex invited the police. |
-| C4-11 | KANE | *(looks at Dex for a long second)* ...Dex. Walk with me later. |
-| C4-12 | KANE | *(to Jason)* Here. Your cut. Buy something that goes fast. |
+**The meeting (cutscene outside the club, under the Royal Aces board)**
 
-**Fail**
+*Don Emelio stands on the pavement by a black SUV. Dex leans on the rail behind him. Ruiz waits a step back.*
 
 | ID | Speaker | Line |
 |---|---|---|
-| C4-13 | MIA | *(car wrecked or busted)* Kane's going to want that car back in one piece. Try again. |
+| C4-04 | EMELIO | Jason. Three names, three graves. You work clean. |
+| C4-05 | JASON | You pay on time. I like that. |
+| C4-06 | DEX | He got lucky, Don. Lucky runs out. |
+| C4-07 | EMELIO | Dex doesn't like you. Dex doesn't like anybody. |
+| C4-08 | EMELIO | This car has a locked trunk. Drive it to the docks. |
+| C4-09 | EMELIO | *(the trunk, close)* Don't open it. Don't stop. |
+| C4-10 | JASON | What's in it? |
+| C4-11 | EMELIO | Nothing a driver needs to know. |
+| C4-12 | DEX | Scratch the paint and I bury you in it. |
+| C4-13 | RUIZ | Keys are in it. Our people wait at the warehouse on the water. |
+
+**On the way (over the driving, Ruiz on the phone)**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C4-14 | RUIZ | *(phone, the police are tipped off: three stars, cruisers on the road ahead)* Jason! Somebody talked. The cops know about the car. |
+| C4-15 | JASON | Somebody? Four people knew. |
+| C4-16 | RUIZ | *(phone)* Ask later. Lose them. Don't bring them to the docks. |
+| C4-17 | RUIZ | *(phone, once the stars are gone)* Clean. Now get that car to the water. |
+
+*At the warehouse while still wanted: "Lose the cops first". Out of the car: "Get back in the car" with a 10 second count.*
+
+**The drop-off (cutscene at the waterfront warehouse)**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C4-18 | MARCO | You're late. |
+| C4-19 | JASON | Traffic. Blue lights, sirens. You know how it is. |
+| C4-20 | TITO | Trunk still shut? |
+| C4-21 | JASON | Never touched it. |
+| C4-22 | MARCO | Good. Leave the keys. Walk away, don't look back. |
+| C4-23 | TITO | *(Jason walks off; they open the trunk behind him)* Easy with those. Half the precinct is in these books. |
+| C4-24 | MARCO | Then don't drop them. |
+
+*Hidden detail: the trunk holds Emelio's ledgers of paid cops. Jason never hears C4-23 (it pays off in I4, where Moreno tells him).*
+
+**Mission passed (+$10,000), then Emelio calls**
+
+| ID | Speaker | Line |
+|---|---|---|
+| C4-25 | DON EMELIO | You didn't open it. Good. |
+| C4-26 | JASON | Somebody tipped off the cops. |
+| C4-27 | DON EMELIO | I know. I will find out who. Your money is waiting for you. |
+
+*Phone notification afterwards (RUIZ): "The Don is happy with you. Keep your phone on. - R"*
+
+**Fail (retry at the car outside the club)**
+
+| Reason on the MISSION FAILED banner |
+|---|
+| You died |
+| The car is wrecked *(it catches fire)* / The car was destroyed |
+| You abandoned the car *(more than 10 seconds out of it)* |
+| You were busted |
 
 ---
 

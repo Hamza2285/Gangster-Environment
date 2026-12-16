@@ -487,12 +487,33 @@ namespace OpenworldCrime.EditorTools.Story
                 var view = root.AddComponent<MissionHudView>();
                 view.EditorSetup(objective, counter, warning, banner.gameObject, bannerTitle, bannerSub, bannerAudio, note, caller, message, noteAudio,
                     top, bottom, subtitle, skip, tap, fade);
+                AddMeter(r, view, font);
+                fade.transform.SetAsLastSibling();
                 string path = PrefabFolder + "/MissionHud.prefab";
                 GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
                 log.AppendLine("  " + path);
                 return prefab;
             }
             finally { EditorSceneManager.ClosePreviewScene(preview); }
+        }
+
+        /// <summary>
+        /// The labelled meter bar under the objective (Chapter 4: the delivery car's health), wired to the view. Also used by the
+        /// Chapter 4 builder to add it to an existing HUD prefab.
+        /// </summary>
+        internal static void AddMeter(RectTransform root, MissionHudView view, Font font)
+        {
+            RectTransform meter = Rect(root, "Meter", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -188f), new Vector2(520f, 44f));
+            Text label = Label(Rect(meter, "Label", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(110f, 0f)),
+                font, 32, MarkerYellow, TextAnchor.MiddleLeft);
+            label.text = "CAR";
+            RectTransform back = Rect(meter, "Back", new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0f, 0.5f), new Vector2(110f, 0f), new Vector2(-110f, 24f));
+            Img(back, new Color(0f, 0f, 0f, 0.65f), false);
+            RectTransform fill = Rect(back, "Fill", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(-6f, -6f));
+            fill.anchoredPosition = new Vector2(3f, 0f);
+            Image fillImage = Img(fill, new Color(0.3f, 0.9f, 0.35f, 1f), false);
+            meter.gameObject.SetActive(false);
+            view.EditorSetupMeter(meter.gameObject, label, fill, fillImage);
         }
 
         private static RectTransform Rect(RectTransform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 position, Vector2 size)

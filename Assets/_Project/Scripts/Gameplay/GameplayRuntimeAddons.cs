@@ -20,7 +20,7 @@ namespace OpenworldCrime.Gameplay
     /// was left under a switched-off object (it sits under the disabled "Directional Light" in the saved scene, which hid the
     /// on-foot stick, the vehicle exit button and the helicopter / plane controls), and gives each playable character a
     /// <see cref="RagdollGetUpGuard"/> (gets up after a ragdoll even when Invector's end-of-frame check does not come back), the story
-    /// missions (Chapter 2 / 3, from Resources), the drunk system (<see cref="DrunkManager"/> and its effects, from Resources) and a
+    /// missions (Chapter 2 / 3 / 4, from Resources), the drunk system (<see cref="DrunkManager"/> and its effects, from Resources) and a
     /// <see cref="GunShopStoryLock"/> on every gun shop door (shut until Chapter 3). Before all of that each playable character
     /// gets the model its <see cref="PlayerModelProfile"/> names (Resources/Characters/PlayerModels) via
     /// <see cref="PlayerModelReplacement"/>.
@@ -122,11 +122,12 @@ namespace OpenworldCrime.Gameplay
             host.AddComponent<BoatHudView>().Configure(layout, rcc, Object.FindFirstObjectByType<ControlsModeManager>(FindObjectsInactive.Include));
         }
 
-        // Story missions played in the city (Chapter 2 "The Drop", Chapter 3 "The List"); each waits for its own start condition.
+        // Story missions played in the city (Chapter 2 "The Drop", Chapter 3 "The List", Chapter 4 "The Delivery"); each waits for its own start condition.
         private static void InstallStoryMissions(Scene scene, GameObject host)
         {
             InstallMission<PackageDropMission>(PackageDropMission.ResourcePath, "Chapter 2", host);
             InstallMission<HitListMission>(HitListMission.ResourcePath, "Chapter 3", host);
+            InstallMission<DeliveryMission>(DeliveryMission.ResourcePath, "Chapter 4", host);
         }
 
         // Drink count, drunk timer and the drunk screen / camera / motion effects (one per scene).
