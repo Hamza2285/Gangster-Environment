@@ -78,6 +78,27 @@ namespace OpenworldCrime.Vehicles
             return paintSettings.GetWeight(colourNames[index]);
         }
 
+        /// <summary>Name of colour <paramref name="index"/> ("Black", "RaceRed"...; empty when unnamed or out of range).</summary>
+        public string GetColourName(int index) => index >= 0 && index < colourNames.Length && colourNames[index] != null ? colourNames[index] : "";
+
+        /// <summary>
+        /// The colour a swatch of variant <paramref name="index"/> shows (a paint shop's buttons): the material's paint colour when
+        /// it recolours the body, else its base colour. Grey when out of range.
+        /// </summary>
+        public Color GetSwatchColour(int index)
+        {
+            if (index < 0 || index >= variants.Length || variants[index] == null) return Color.grey;
+            Material m = variants[index];
+            if (m.HasProperty(PaintColourId) && m.HasProperty(PaintRecolourId) && m.GetFloat(PaintRecolourId) > 0.5f) return m.GetColor(PaintColourId);
+            if (m.HasProperty(BaseColourId)) return m.GetColor(BaseColourId);
+            return m.HasProperty(LegacyColourId) ? m.GetColor(LegacyColourId) : Color.grey;
+        }
+
+        private static readonly int PaintColourId = Shader.PropertyToID("_PaintColor");
+        private static readonly int PaintRecolourId = Shader.PropertyToID("_PaintRecolor");
+        private static readonly int BaseColourId = Shader.PropertyToID("_BaseColor");
+        private static readonly int LegacyColourId = Shader.PropertyToID("_Color");
+
         /// <summary>Shows colour <paramref name="index"/> (ignored when out of range).</summary>
         public void ApplyVariant(int index)
         {

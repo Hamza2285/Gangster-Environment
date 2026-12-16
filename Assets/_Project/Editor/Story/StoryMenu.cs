@@ -12,6 +12,10 @@ namespace OpenworldCrime.EditorTools.Story
         private static void ResetStory()
         {
             StoryProgress.ResetAll();
+            // Chapters 5 and 6 are not in StoryProgress's own list yet: reset here, and the showroom locked again.
+            StoryProgress.ResetMission(ShowroomRaceMission.MissionId);
+            StoryProgress.ResetMission(BetrayalMission.MissionId);
+            LockShowroom();
             Debug.Log("[Story] Reset: the prologue and the opening mission play again on the next ENTER GAME.");
         }
 
@@ -207,6 +211,180 @@ namespace OpenworldCrime.EditorTools.Story
             return mission;
         }
 
+        // ---------------------------------------------------------------- Chapter 5 "The Showroom"
+
+        private const string Chapter5Menu = "Tools/OpenworldCrime/Story/Chapter 5 (The Showroom)/";
+        private const string Chapter4DoneId = "chapter4_delivery";
+
+        [MenuItem(Chapter5Menu + "Reset (plays after the delivery, showroom locked)")]
+        private static void ResetChapter5()
+        {
+            StoryProgress.ResetMission(ShowroomRaceMission.MissionId);
+            LockShowroom();
+            ShowroomRaceMission mission = Chapter5(false);
+            if (mission != null) mission.Abort();
+            Debug.Log("[Story] Chapter 5 reset: the Don calls again after the delivery; the showroom is locked.");
+        }
+
+        [MenuItem(Chapter5Menu + "Start The Don's Call (Play mode)")]
+        private static void StartChapter5Call() => Begin5(ShowroomRaceMission.Checkpoint.Call);
+
+        [MenuItem(Chapter5Menu + "Skip To The Meeting (Play mode)")]
+        private static void SkipToChapter5Meeting()
+        {
+            ShowroomRaceMission mission = Chapter5(true);
+            if (mission == null) return;
+            mission.DebugTeleportNearMeeting();
+            Begin5(ShowroomRaceMission.Checkpoint.Meeting);
+        }
+
+        [MenuItem(Chapter5Menu + "Skip To The Showroom (Play mode)")]
+        private static void SkipToChapter5Showroom() => Begin5(ShowroomRaceMission.Checkpoint.Showroom);
+
+        [MenuItem(Chapter5Menu + "Skip To The Paint Shop (Play mode, first showroom car)")]
+        private static void SkipToChapter5Paint()
+        {
+            ShowroomRaceMission mission = Chapter5(true);
+            if (mission == null) return;
+            mission.DebugGiveCar(0);
+            Begin5(ShowroomRaceMission.Checkpoint.Paint);
+        }
+
+        [MenuItem(Chapter5Menu + "Skip To The Race (Play mode, first showroom car)")]
+        private static void SkipToChapter5Race()
+        {
+            ShowroomRaceMission mission = Chapter5(true);
+            if (mission == null) return;
+            mission.DebugGiveCar(0);
+            Begin5(ShowroomRaceMission.Checkpoint.Race);
+        }
+
+        [MenuItem(Chapter5Menu + "Quit The Race (Play mode, tests losing)")]
+        private static void QuitChapter5Race()
+        {
+            ShowroomRaceMission mission = Chapter5(true);
+            if (mission != null) mission.DebugQuitRace();
+        }
+
+        [MenuItem(Chapter5Menu + "Start The Don's Call (Play mode)", true)]
+        [MenuItem(Chapter5Menu + "Skip To The Meeting (Play mode)", true)]
+        [MenuItem(Chapter5Menu + "Skip To The Showroom (Play mode)", true)]
+        [MenuItem(Chapter5Menu + "Skip To The Paint Shop (Play mode, first showroom car)", true)]
+        [MenuItem(Chapter5Menu + "Skip To The Race (Play mode, first showroom car)", true)]
+        [MenuItem(Chapter5Menu + "Quit The Race (Play mode, tests losing)", true)]
+        private static bool InPlayMode5() => Application.isPlaying;
+
+        // The chapter waits for the delivery: the chapters before it are marked done and stop waiting.
+        private static void Begin5(ShowroomRaceMission.Checkpoint checkpoint)
+        {
+            ShowroomRaceMission mission = Chapter5(true);
+            if (mission == null) return;
+            MarkEarlierChaptersDone(4);
+            mission.Begin(checkpoint);
+        }
+
+        // Chapter 5 opens the showroom (ShopStoryLock's saved key); shut again here (a running scene's door updates on its next load).
+        private static void LockShowroom()
+        {
+            PlayerPrefs.DeleteKey("Story.ShopUnlocked." + ShopStoryLock.Kind.Showroom);
+            PlayerPrefs.Save();
+        }
+
+        private static ShowroomRaceMission Chapter5(bool required)
+        {
+            if (!Application.isPlaying) return null;
+            var mission = Object.FindFirstObjectByType<ShowroomRaceMission>();
+            if (mission == null && required) Debug.LogWarning("[Story] No Chapter 5 mission in the running scene (StoryFinaleAddons installs it in the gameplay scene).");
+            return mission;
+        }
+
+        // Chapters 2 to <paramref name="upTo"/> (and Chapter 5 when upTo is 5) marked done; their waiting missions stopped.
+        private static void MarkEarlierChaptersDone(int upTo)
+        {
+            if (!StoryProgress.IsMissionDone(Chapter2Id)) StoryProgress.CompleteMission(Chapter2Id);
+            if (!StoryProgress.IsMissionDone(Chapter3Id)) StoryProgress.CompleteMission(Chapter3Id);
+            if (upTo >= 4 && !StoryProgress.IsMissionDone(Chapter4DoneId)) StoryProgress.CompleteMission(Chapter4DoneId);
+            if (upTo >= 5 && !StoryProgress.IsMissionDone(ShowroomRaceMission.MissionId)) StoryProgress.CompleteMission(ShowroomRaceMission.MissionId);
+            PackageDropMission chapter2 = Chapter2(false);
+            if (chapter2 != null && !chapter2.IsRunning) chapter2.Abort();
+            HitListMission chapter3 = Chapter3(false);
+            if (chapter3 != null && !chapter3.IsRunning) chapter3.Abort();
+            DeliveryMission chapter4 = Chapter4(false);
+            if (chapter4 != null && !chapter4.IsRunning) chapter4.Abort();
+            if (upTo >= 5)
+            {
+                ShowroomRaceMission chapter5 = Chapter5(false);
+                if (chapter5 != null && !chapter5.IsRunning) chapter5.Abort();
+            }
+        }
+
+        // ---------------------------------------------------------------- Chapter 6 "The Betrayal"
+
+        private const string Chapter6Menu = "Tools/OpenworldCrime/Story/Chapter 6 (The Betrayal)/";
+
+        [MenuItem(Chapter6Menu + "Reset (plays after the showroom race)")]
+        private static void ResetChapter6()
+        {
+            StoryProgress.ResetMission(BetrayalMission.MissionId);
+            BetrayalMission mission = Chapter6(false);
+            if (mission != null) mission.Abort();
+            Debug.Log("[Story] Chapter 6 reset: the Don calls again after the showroom race.");
+        }
+
+        [MenuItem(Chapter6Menu + "Start The Don's Call (Play mode)")]
+        private static void StartChapter6Call() => Begin6(BetrayalMission.Checkpoint.Call);
+
+        [MenuItem(Chapter6Menu + "Skip To The Airport (Play mode, by the jeep)")]
+        private static void SkipToChapter6Airport()
+        {
+            BetrayalMission mission = Chapter6(true);
+            if (mission == null) return;
+            mission.DebugTeleportToAirport();
+            Begin6(BetrayalMission.Checkpoint.Airport);
+        }
+
+        [MenuItem(Chapter6Menu + "Skip To The Reveal (Play mode)")]
+        private static void SkipToChapter6Reveal() => Begin6(BetrayalMission.Checkpoint.Reveal);
+
+        [MenuItem(Chapter6Menu + "Skip To The Port (Play mode)")]
+        private static void SkipToChapter6Port()
+        {
+            BetrayalMission mission = Chapter6(true);
+            if (mission == null) return;
+            mission.DebugTeleportToPort();
+            Begin6(BetrayalMission.Checkpoint.Port);
+        }
+
+        [MenuItem(Chapter6Menu + "Skip To The Flight (Play mode, in the helicopter)")]
+        private static void SkipToChapter6Flight() => Begin6(BetrayalMission.Checkpoint.Flight);
+
+        [MenuItem(Chapter6Menu + "Skip To The Rooftop Escape (Play mode)")]
+        private static void SkipToChapter6Rooftop() => Begin6(BetrayalMission.Checkpoint.Rooftop);
+
+        [MenuItem(Chapter6Menu + "Start The Don's Call (Play mode)", true)]
+        [MenuItem(Chapter6Menu + "Skip To The Airport (Play mode, by the jeep)", true)]
+        [MenuItem(Chapter6Menu + "Skip To The Reveal (Play mode)", true)]
+        [MenuItem(Chapter6Menu + "Skip To The Port (Play mode)", true)]
+        [MenuItem(Chapter6Menu + "Skip To The Flight (Play mode, in the helicopter)", true)]
+        [MenuItem(Chapter6Menu + "Skip To The Rooftop Escape (Play mode)", true)]
+        private static bool InPlayMode6() => Application.isPlaying;
+
+        private static void Begin6(BetrayalMission.Checkpoint checkpoint)
+        {
+            BetrayalMission mission = Chapter6(true);
+            if (mission == null) return;
+            MarkEarlierChaptersDone(5);
+            mission.Begin(checkpoint);
+        }
+
+        private static BetrayalMission Chapter6(bool required)
+        {
+            if (!Application.isPlaying) return null;
+            var mission = Object.FindFirstObjectByType<BetrayalMission>();
+            if (mission == null && required) Debug.LogWarning("[Story] No Chapter 6 mission in the running scene (StoryFinaleAddons installs it in the gameplay scene).");
+            return mission;
+        }
+
         // ---------------------------------------------------------------- new game
 
         [MenuItem("Tools/OpenworldCrime/Story/New Game (reset story, money and weapons)")]
@@ -218,9 +396,13 @@ namespace OpenworldCrime.EditorTools.Story
                 return;
             }
             StoryProgress.ResetAll();
+            // Chapters 5 and 6 are not in StoryProgress's own list yet: reset here, and the showroom locked again.
+            StoryProgress.ResetMission(ShowroomRaceMission.MissionId);
+            StoryProgress.ResetMission(BetrayalMission.MissionId);
+            LockShowroom();
             PlayerPrefs.DeleteKey(OpenworldCrime.Economy.SaveManager.PrefsKey);   // the save (money, weapons): $0 and no guns on the next start
             PlayerPrefs.Save();
-            Debug.Log("[Story] New game: prologue, opening mission, Chapters 2, 3 and 4 play again; $0 and no guns on the next ENTER GAME.");
+            Debug.Log("[Story] New game: prologue, opening mission, Chapters 2 to 6 play again; $0 and no guns on the next ENTER GAME.");
         }
     }
 }
