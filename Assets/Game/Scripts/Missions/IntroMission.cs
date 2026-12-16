@@ -14,7 +14,8 @@ using UnityEngine.UI;
 // 1. the drive tutorial (accelerator, then steering, then brake, then everything; DriveTutorial), Mia's car level with his;
 // 2. Mia peels off at a junction and pulls part of the police after her; Jason loses the rest (wanted level back to zero):
 //    MISSION COMPLETE and a cash reward;
-// 3. Mia phones him (PhoneUI): answered with Enter (or a tap), the two of them talk in subtitles, the call ends.
+// 3. Mia phones him (PhoneUI): answered with Enter (or a tap), the two of them talk in subtitles, he hangs up (CallTutorial
+//    shows how to answer and how to end the call, this first time).
 // Dying or being arrested restarts it at the chase (no hospital, no cutscene again).
 // Plays once per install (PlayerPrefs; Game/Reset Intro Mission plays it again) and only when Jason is the one playing.
 public class IntroMission : MonoBehaviour
@@ -286,6 +287,8 @@ public class IntroMission : MonoBehaviour
     /// <summary>The mission is on with the player in charge: dying or being arrested restarts it at the chase. No hospital, no
     /// bill, no fine (HospitalRespawn and BustedSequence ask).</summary>
     public static bool HandlesDeath => active != null && (active.restarting || active.phase == Phase.LoseCops);
+    /// <summary>The opening mission is being played (its cutscene, the chase or a restart of it).</summary>
+    public static bool Active => active != null && (active.restarting || active.phase == Phase.Cutscene || active.phase == Phase.LoseCops);
     public static bool Restarting => active != null && active.restarting;
     /// <summary>The opening cutscene is playing (HUD extras such as the district banner stay hidden).</summary>
     public static bool InCutscene => active != null && active.phase == Phase.Cutscene;
@@ -339,7 +342,8 @@ public class IntroMission : MonoBehaviour
         CollectWheels();
         if (cutscene)
         {
-            driver.SetRealDriverVisible(true);       // the close-ups show Jason himself, not the car's driver dummy
+            // The close-ups keep the car's seated figure: it wears Jason's own look and is fitted to this car's wheel. Jason's
+            // real model in its generic seated pose sat too far forward, the steering wheel across his chin.
             for (float t = 0f; t < 0.5f; t += Time.unscaledDeltaTime) { SeatMia(); yield return null; }
             var cam = MakeCamera();
             AddCabinLights();
@@ -349,7 +353,6 @@ public class IntroMission : MonoBehaviour
             yield return Shots(cam);
             if (blink != null) yield return blink.Close(0.25f);
             RemoveCabinLights();
-            driver.SetRealDriverVisible(false);
             Destroy(cam.gameObject);
             StartCoroutine(Letterbox(false));
         }
@@ -416,8 +419,10 @@ public class IntroMission : MonoBehaviour
         // Mia calls.
         bool callOver = false;
         var phone = PhoneUI.Ensure();
-        phone.IncomingCall(phone.Mia, CallLines, () => callOver = true, callVoices);
+        var callTutorial = CallTutorial.Begin(gameObject);   // the first call: how to answer it and how to hang up
+        phone.IncomingCall(phone.Mia, CallLines, () => callOver = true, callVoices, 0f, null, true);
         while (!callOver) yield return null;
+        if (callTutorial != null) Destroy(callTutorial);
         Cleanup();
     }
 
@@ -1668,10 +1673,14 @@ public class IntroMission : MonoBehaviour
 
     // ---------- HUD ----------
 
+    // Shown in the objective panel under the health bars (ObjectivePanel, through the story missions' HUD channel); this
+    // mission's own box in the middle only when there is no panel.
     void SetObjective(string text)
     {
         if (objective == null || objective.text == text) return;
         objective.text = text;
+        OpenworldCrime.Story.Missions.MissionHud.SetObjective(text);
+        if (ObjectivePanel.Instance != null) text = "";
         objectivePanel.gameObject.SetActive(!string.IsNullOrEmpty(text));
     }
 

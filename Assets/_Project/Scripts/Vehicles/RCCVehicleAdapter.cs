@@ -449,6 +449,7 @@ namespace OpenworldCrime.Vehicles
             }
 
             RCC.RegisterPlayerVehicle(carController, true, startEngineOnEnter || carController.engineRunning);
+            FrameForVehicle();
 
             if (rccCamera != null && RCC_SceneManager.Instance.activePlayerCamera != rccCamera)
             {
@@ -463,6 +464,37 @@ namespace OpenworldCrime.Vehicles
             typeof(RCC_Camera).GetField("currentRotation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
         private static readonly System.Reflection.FieldInfo CameraWantedRotation =
             typeof(RCC_Camera).GetField("wantedRotation", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        // RCC's auto focus sizes the chase view from the vehicle's size, which on a bike (small) put the camera 3 m back and
+        // 1.3 m up: the rider's back filled the screen and hid the road. A bike gets its own distance and height (the rider
+        // whole, the road ahead over his shoulders); a car gets RCC's sizing back.
+        private const float BikeCameraDistance = 4.6f;
+        private const float BikeCameraHeight = 1.7f;
+        private static bool cameraDefaultsRead;
+        private static float carFocusDistance, carFocusHeight;
+
+        private void FrameForVehicle()
+        {
+            if (rccCamera == null) return;
+            if (!cameraDefaultsRead)
+            {
+                cameraDefaultsRead = true;
+                carFocusDistance = rccCamera.TPSFocusDistance;
+                carFocusHeight = rccCamera.TPSFocusHeight;
+            }
+            bool bike = GetComponent<BikeMountAnimations>() != null;
+            if (!bike)
+            {
+                rccCamera.TPSFocusDistance = carFocusDistance;
+                rccCamera.TPSFocusHeight = carFocusHeight;
+                return;
+            }
+            float size = Mathf.Max(0.3f, RCC_GetBounds.MaxBoundsExtent(carController.transform));
+            rccCamera.TPSFocusDistance = BikeCameraDistance / size;   // the auto focus eases to these
+            rccCamera.TPSFocusHeight = BikeCameraHeight / size;
+            rccCamera.TPSDistance = BikeCameraDistance;                // and starts there (no zoom in from the last car)
+            rccCamera.TPSHeight = BikeCameraHeight;
+        }
 
         private void SnapCameraBehindCar()
         {

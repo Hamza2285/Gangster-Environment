@@ -144,6 +144,13 @@ namespace OpenworldCrime.Audio
 
         // ------------------------------------------------------------------ vehicle
 
+        /// <summary>Riding as a passenger (the taxi): the radio plays and its bar shows as if the player drove.</summary>
+        public void SetPassenger(bool riding)
+        {
+            if (riding) HandleEntered(null);
+            else HandleExited(null);
+        }
+
         private void HandleEntered(OpenworldCrime.Vehicles.IVehicleController vehicle)
         {
             if (inVehicle || usable.Count == 0) return;

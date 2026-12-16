@@ -8,7 +8,7 @@ using UnityEngine.UI;
 
 // Paramedic missions. Get into an ambulance and press E: a patient somewhere in the city needs picking up before time runs
 // out, then taking to the hospital while they still have health. Waiting costs the patient health slowly; crashing on the
-// way costs a lot of it. Delivered alive, the patient pays (more for a quick, careful run). One mission at a time.
+// way costs a lot of it. At the hospital the whole ambulance has to be parked inside the circle. Delivered alive, the patient pays (more for a quick, careful run). One mission at a time.
 public class AmbulanceMission : MonoBehaviour
 {
     public static AmbulanceMission Instance { get; private set; }
@@ -42,6 +42,21 @@ public class AmbulanceMission : MonoBehaviour
     public int baseReward = 600, maxTimeBonus = 500, maxCareBonus = 500;
     [Tooltip("Seconds the player may spend out of the ambulance before the mission is lost.")]
     public float outOfVehicleSeconds = 25f;
+
+    [Header("Parking at the hospital")]
+    [Tooltip("The whole ambulance must stand still inside this circle (metres) around the drop-off.")]
+    [Min(4f)] public float parkRadius = 6f;
+    [Tooltip("Seconds it must stand still there.")]
+    public float parkSeconds = 0.8f;
+    public Color parkColor = new Color(1f, 0.78f, 0.24f, 0.9f), parkedColor = new Color(0.3f, 1f, 0.45f, 0.95f);
+
+    [Header("Ambulance at the hospital")]
+    [Tooltip("Taken away: another one is parked in the same place once the player is far enough.")]
+    public GameObject ambulancePrefab;
+    [Tooltip("How far the player must be from that place before the next ambulance appears.")]
+    public float respawnPlayerDistance = 70f;
+    [Tooltip("Ambulances kept in the city at most; the oldest one left behind goes first.")]
+    [Min(2)] public int maxAmbulances = 3;
 
     [Header("Siren")]
     [Tooltip("Siren loop while racing to the patient and to the hospital. Empty = a generated two-tone (hi-lo) siren.")]
@@ -92,10 +107,12 @@ public class AmbulanceMission : MonoBehaviour
     {
         if (hospitalDropOff != null) { dropOff = hospitalDropOff.position; hasDropOff = true; }
         else hasDropOff = FindHospital(out dropOff);
+        FindHomeAmbulance();
     }
 
     void OnDestroy()
     {
+        SilenceRadio(false);
         if (Instance == this) Instance = null;
     }
 
@@ -106,10 +123,13 @@ public class AmbulanceMission : MonoBehaviour
         var vehicle = PlayerVehicle(out var interaction);
         bool inAmbulance = vehicle != null && vehicle.transform.name.IndexOf(ambulanceName, System.StringComparison.OrdinalIgnoreCase) >= 0;
         bool hidden = GamePlayer.MenuOpen;
+        UpdateRadio(inAmbulance);
+        UpdateHomeAmbulance();
+        UpdateParkingRing();
 
         if (stage == Stage.Idle)
         {
-            bool offer = inAmbulance && !hidden && hasDropOff;
+            bool offer = inAmbulance && !hidden && hasDropOff && !SideActivityLock.Locked;   // not during another mission
             if (offer && !promptBox.activeSelf) PlacePrompt(MobileControls());
             if (offer && !promptBox.activeSelf) promptText.text = MobileControls()
                 ? "Tap <color=#FFC83D><b>START MISSION</b></color> for a paramedic mission"
@@ -149,8 +169,12 @@ public class AmbulanceMission : MonoBehaviour
                 break;
             case Stage.ToHospital:
                 health -= onBoardBleed * dt;
-                if (outTimer == 0f) objective.text = "Take the patient to the hospital - drive carefully";
-                if (ambulance != null && Flat(ambulance.position - dropOff) < 16f && speed < 2f && outTimer == 0f) StartUnloading();
+                bool inside = outTimer == 0f && InsideParkingRing();
+                if (outTimer == 0f) objective.text = inside ? "Stop here"
+                    : ambulance != null && Flat(ambulance.position - dropOff) < 45f ? "Park the ambulance inside the circle"
+                    : "Take the patient to the hospital - drive carefully";
+                parkedFor = inside && speed < 0.6f ? parkedFor + dt : 0f;
+                if (parkedFor >= parkSeconds) StartUnloading();
                 break;
             case Stage.Unloading:
                 objective.text = "The patient is getting out";
@@ -167,7 +191,6 @@ public class AmbulanceMission : MonoBehaviour
         UpdateSiren(!hidden && outTimer == 0f && (stage == Stage.ToPatient || stage == Stage.ToHospital));
         UpdateHud();
         PlacePanel(inAmbulance && vehicle.transform == ambulance);
-        SilenceRadio(inAmbulance && vehicle.transform == ambulance);
         UpdateMessage();
     }
 
@@ -345,6 +368,7 @@ public class AmbulanceMission : MonoBehaviour
         timeGiven += extra;
         fadingShown = false;
         stage = Stage.ToHospital;
+        parkedFor = 0f;
         SetMarker(dropOff);
         Show("Patient on board - get to the hospital", new Color(0.5f, 1f, 0.6f));
     }
@@ -411,7 +435,6 @@ public class AmbulanceMission : MonoBehaviour
         sensor = null;
         if (siren != null) Destroy(siren);
         siren = null;
-        SilenceRadio(false);
         ambulance = null;
         panelBeside = false;
         hudPanel.SetActive(false);
@@ -537,12 +560,147 @@ public class AmbulanceMission : MonoBehaviour
 
     static void SetMarker(Vector3 at)
     {
-        if (WaypointSystem.Instance != null) WaypointSystem.Instance.SetMarker(at);
+        if (WaypointSystem.Instance != null) WaypointSystem.Instance.Pin(at);
     }
 
     static void ClearMarker()
     {
-        if (WaypointSystem.Instance != null) WaypointSystem.Instance.ClearMarker();
+        if (WaypointSystem.Instance != null) WaypointSystem.Instance.Unpin();
+    }
+
+    // ------------------------------------------------------------------ parking at the hospital
+
+    float parkedFor;
+    LineRenderer parkingRing;
+    Material parkingRingMaterial;
+
+    // All four corners of the ambulance inside the circle.
+    bool InsideParkingRing()
+    {
+        if (ambulance == null) return false;
+        Bounds box = CarSideHud.BodyBox(ambulance);
+        for (int i = 0; i < 4; i++)
+        {
+            var corner = new Vector3((i & 1) == 0 ? box.min.x : box.max.x, 0f, (i & 2) == 0 ? box.min.z : box.max.z);
+            if (Flat(ambulance.TransformPoint(corner) - dropOff) > parkRadius) return false;
+        }
+        return true;
+    }
+
+    // A circle on the ground while the patient is on board: yellow, green with the ambulance inside.
+    void UpdateParkingRing()
+    {
+        bool show = stage == Stage.ToHospital && hasDropOff;
+        if (!show)
+        {
+            if (parkingRing != null && parkingRing.gameObject.activeSelf) parkingRing.gameObject.SetActive(false);
+            return;
+        }
+        if (parkingRing == null) BuildParkingRing();
+        if (parkingRing == null) return;
+        if (!parkingRing.gameObject.activeSelf) parkingRing.gameObject.SetActive(true);
+        Color color = InsideParkingRing() ? parkedColor : parkColor;
+        color.a *= 0.75f + 0.25f * Mathf.Sin(Time.time * 4f);
+        parkingRingMaterial.SetColor("_BaseColor", color);
+    }
+
+    void BuildParkingRing()
+    {
+        var waypoints = WaypointSystem.Instance;
+        if (waypoints == null || waypoints.beamMaterial == null) return;
+        var go = new GameObject("Hospital Parking Circle");
+        go.transform.SetParent(transform, false);
+        go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);   // lies on the ground
+        parkingRing = go.AddComponent<LineRenderer>();
+        parkingRing.alignment = LineAlignment.TransformZ;
+        parkingRing.useWorldSpace = true;
+        parkingRing.loop = true;
+        parkingRing.widthMultiplier = 0.55f;
+        parkingRing.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        parkingRing.receiveShadows = false;
+        parkingRingMaterial = new Material(waypoints.beamMaterial);
+        parkingRing.sharedMaterial = parkingRingMaterial;
+        const int points = 64;
+        parkingRing.positionCount = points;
+        for (int i = 0; i < points; i++)
+        {
+            float a = i * Mathf.PI * 2f / points;
+            parkingRing.SetPosition(i, new Vector3(dropOff.x + Mathf.Cos(a) * parkRadius, dropOff.y + 0.12f, dropOff.z + Mathf.Sin(a) * parkRadius));
+        }
+    }
+
+    // ------------------------------------------------------------------ the ambulance parked at the hospital
+
+    const float HomeRadius = 30f;
+    readonly List<RCCVehicleAdapter> ambulances = new List<RCCVehicleAdapter>();   // oldest first
+    Vector3 homePosition;
+    Quaternion homeRotation;
+    bool hasHome;
+    float nextHomeCheck;
+
+    void FindHomeAmbulance()
+    {
+        RCCVehicleAdapter home = null;
+        float best = 120f;
+        foreach (var a in FindObjectsByType<RCCVehicleAdapter>(FindObjectsSortMode.None))
+        {
+            if (a.name.IndexOf(ambulanceName, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+            float d = hasDropOff ? Flat(a.transform.position - dropOff) : 0f;
+            if (d < best) { best = d; home = a; }
+        }
+        if (home == null) return;
+        homePosition = home.transform.position;
+        homeRotation = home.transform.rotation;
+        hasHome = true;
+        ambulances.Add(home);
+    }
+
+    // No usable ambulance left at the hospital and the player well away: park another one in the same place.
+    void UpdateHomeAmbulance()
+    {
+        if (!hasHome || ambulancePrefab == null || Time.time < nextHomeCheck) return;
+        nextHomeCheck = Time.time + 1f;
+        var player = GamePlayer.Current;
+        if (player == null) return;
+        RemoveLeftAmbulances(player.transform.position);
+        if (Flat(player.transform.position - homePosition) < respawnPlayerDistance) return;
+
+        for (int i = ambulances.Count - 1; i >= 0; i--)
+        {
+            var a = ambulances[i];
+            if (a == null) { ambulances.RemoveAt(i); continue; }
+            if (Flat(a.transform.position - homePosition) > HomeRadius) continue;
+            if (!a.IsWrecked) return;                       // one is still there
+            if (a.IsOccupied) return;
+            ambulances.RemoveAt(i);                         // a wreck on the forecourt: cleared away
+            Destroy(a.gameObject);
+        }
+        // Something else (a car, a person) is standing there: try again later.
+        if (Physics.CheckBox(homePosition + Vector3.up * 1.4f, new Vector3(1.3f, 0.9f, 3f), homeRotation, ~0, QueryTriggerInteraction.Ignore)) return;
+
+        var go = Instantiate(ambulancePrefab, homePosition, homeRotation);
+        go.name = "Drivable_Ambulance (Hospital)";
+        var adapter = go.GetComponent<RCCVehicleAdapter>();
+        if (adapter == null) { Destroy(go); ambulancePrefab = null; return; }
+        var camera = FindFirstObjectByType<RCC_Camera>(FindObjectsInactive.Include);
+        if (camera != null) adapter.SetVehicleCamera(camera);
+        if (go.GetComponent<AmbulanceRearDoors>() == null) go.AddComponent<AmbulanceRearDoors>();
+        adapter.SettleAfterSpawn();
+        ambulances.Add(adapter);
+    }
+
+    // Too many left around the city: the oldest ones nobody is using or near go (never the one parked at the hospital).
+    void RemoveLeftAmbulances(Vector3 playerAt)
+    {
+        for (int i = 0; i < ambulances.Count && ambulances.Count > maxAmbulances; i++)
+        {
+            var old = ambulances[i];
+            if (old == null) { ambulances.RemoveAt(i--); continue; }
+            if (old.IsOccupied || old.transform == ambulance) continue;
+            if (Flat(old.transform.position - playerAt) < respawnPlayerDistance || Flat(old.transform.position - homePosition) < HomeRadius) continue;
+            ambulances.RemoveAt(i--);
+            Destroy(old.gameObject);
+        }
     }
 
     // ------------------------------------------------------------------ siren
@@ -572,8 +730,16 @@ public class AmbulanceMission : MonoBehaviour
         else if (!on && siren.isPlaying) siren.Stop();
     }
 
-    // On a mission the siren is the ambulance's only sound: the car radio is muted and its station bar hidden while the player
-    // drives it, and back as it was once the mission ends (the radio keeps running underneath, like a live station).
+    // An ambulance has no radio, on a mission or not: muted and its station bar hidden while the player drives one (the radio
+    // keeps running underneath, like a live station). Back a moment after getting out, so its fade-out is not heard.
+    float radioWantedOffAt = -10f;
+
+    void UpdateRadio(bool inAmbulance)
+    {
+        if (inAmbulance) radioWantedOffAt = Time.unscaledTime;
+        SilenceRadio(inAmbulance || (radioSilenced && Time.unscaledTime < radioWantedOffAt + 1f));
+    }
+
     readonly List<AudioSource> mutedRadio = new List<AudioSource>();
     OpenworldCrime.Audio.RadioManager radio;
     GameObject radioBar;

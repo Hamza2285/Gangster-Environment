@@ -25,6 +25,9 @@ public class WaypointSystem : MonoBehaviour
     public float updateInterval = 0.25f;
 
     public bool HasMarker { get; private set; }
+    /// <summary>A mission holds the marker: it stays exactly where the mission put it, is not cleared on arrival and cannot be
+    /// moved or removed from the map until the mission lets go (Unpin).</summary>
+    public bool Pinned { get; private set; }
     public Vector3 MarkerPosition { get; private set; }
     public IReadOnlyList<Vector3> Route => route;
     public int RouteIndex { get; private set; }
@@ -34,6 +37,7 @@ public class WaypointSystem : MonoBehaviour
     LineRenderer line;
     Material arrowMaterial;
     GameObject beam;
+    MeshRenderer beamView;
     float nextUpdate;
     Vector3[] linePoints = new Vector3[0];
 
@@ -65,7 +69,7 @@ public class WaypointSystem : MonoBehaviour
         Destroy(beam.GetComponent<Collider>());
         beam.transform.SetParent(transform, false);
         beam.transform.localScale = new Vector3(2.2f, beamHeight * 0.5f, 2.2f);
-        var beamRenderer = beam.GetComponent<MeshRenderer>();
+        var beamRenderer = beamView = beam.GetComponent<MeshRenderer>();
         beamRenderer.sharedMaterial = beamMaterial;
         beamRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         beam.SetActive(false);
@@ -76,21 +80,64 @@ public class WaypointSystem : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
+    /// <summary>A mission's destination: exactly this spot (not snapped to the road), kept until Unpin.</summary>
+    public void Pin(Vector3 world)
+    {
+        Pinned = true;
+        Place(world);
+    }
+
+    public void Unpin()
+    {
+        if (!Pinned) return;
+        Pinned = false;
+        ClearMarker();
+    }
+
     // Snaps to the nearest road, like a GPS destination.
+    // Farther than this (m) from any road (the airport, the beach), the marker stays where it was put instead of jumping to the
+    // nearest street; the route then runs as far as the roads go and straight on to it.
+    const float OffRoadDistance = 40f;
+
     public bool SetMarker(Vector3 world)
     {
+        if (Pinned) { MissionHoldsMarker(); return false; }
         var network = RoadNetwork.Instance;
-        if (network == null || !network.TryFindNearest(new Vector3(world.x, 28f, world.z), out RoadNetwork.RoadPoint point, true)) return false;
-        MarkerPosition = point.position;
+        if (network == null) return false;
+        var tap = new Vector3(world.x, 28f, world.z);
+        bool onRoad = network.TryFindNearest(tap, out RoadNetwork.RoadPoint point, true);
+        Vector3 flat = onRoad ? point.position - tap : Vector3.zero;
+        flat.y = 0f;
+        Place(onRoad && flat.magnitude <= OffRoadDistance ? point.position : GroundAt(world));
+        return true;
+    }
+
+    void Place(Vector3 at)
+    {
+        MarkerPosition = at;
         HasMarker = true;
-        beam.transform.position = point.position + Vector3.up * beamHeight * 0.5f;
+        beam.transform.position = at + Vector3.up * beamHeight * 0.5f;
         beam.SetActive(true);
         Recalculate();
-        return true;
+    }
+
+    static void MissionHoldsMarker()
+    {
+        if (GameMapUI.Instance != null) GameMapUI.Instance.ShowMessage("Finish the mission first", 3f, "GPS");
+    }
+
+    // The ground under a map point: the highest still surface below 200 m (cars and people are left out), or road height.
+    static Vector3 GroundAt(Vector3 world)
+    {
+        float ground = float.NegativeInfinity;
+        foreach (var hit in Physics.RaycastAll(new Vector3(world.x, 200f, world.z), Vector3.down, 400f, ~0, QueryTriggerInteraction.Ignore))
+            if (hit.rigidbody == null) ground = Mathf.Max(ground, hit.point.y);
+        return new Vector3(world.x, float.IsNegativeInfinity(ground) ? 28f : ground, world.z);
     }
 
     public void ClearMarker()
     {
+        if (Pinned) { MissionHoldsMarker(); return; }
         HasMarker = false;
         route.Clear();
         RouteIndex = 0;
@@ -118,9 +165,27 @@ public class WaypointSystem : MonoBehaviour
         {
             route.Clear();
         }
+        // Off-road marker: the roads end near it, the last stretch goes straight to it.
+        if (route.Count > 0)
+        {
+            Vector3 end = route[route.Count - 1] - MarkerPosition;
+            end.y = 0f;
+            if (end.magnitude > 3f) route.Add(MarkerPosition);
+        }
         RouteIndex = 0;
         RefreshLine();
         RouteChanged?.Invoke();
+    }
+
+    // Seen from inside, the beam would tint the whole screen: not drawn while the camera is in (or right at) it.
+    void LateUpdate()
+    {
+        if (!HasMarker || beamView == null) return;
+        var view = Camera.main;
+        if (view == null)
+            foreach (var c in Camera.allCameras) if (c.targetTexture == null) { view = c; break; }
+        bool show = view == null || Horizontal(view.transform.position - MarkerPosition) > 3.5f;
+        if (beamView.enabled != show) beamView.enabled = show;
     }
 
     void Update()
@@ -134,10 +199,10 @@ public class WaypointSystem : MonoBehaviour
         // In the taxi the trip owns the route: only follow along it.
         bool riding = !player.ControlEnabled;
 
-        if (!riding && Horizontal(position - MarkerPosition) < arriveDistance)
+        if (!Pinned && !riding && Horizontal(position - MarkerPosition) < arriveDistance)
         {
             ClearMarker();
-            GameMapUI.Instance?.ShowMessage("You have reached your destination");
+            GameMapUI.Instance?.ShowMessage("You have reached your destination", 3.5f, "GPS");
             return;
         }
         if (route.Count < 2)

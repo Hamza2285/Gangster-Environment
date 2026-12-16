@@ -13,7 +13,7 @@ public class ShowroomEntrance : MonoBehaviour, IPlayerInteractable
     public bool CanInteract(OpenworldCrime.Player.PlayerManager player)
     {
         var travel = ShowroomTravel.Instance;
-        return isActiveAndEnabled && travel != null && !travel.Busy && !travel.Inside && !GamePlayer.InVehicle;
+        return isActiveAndEnabled && ShopStoryLock.IsOpen(ShopStoryLock.Kind.Showroom) && travel != null && !travel.Busy && !travel.Inside && !GamePlayer.InVehicle;
     }
 
     public void Interact(OpenworldCrime.Player.PlayerManager player)

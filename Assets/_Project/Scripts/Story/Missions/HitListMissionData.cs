@@ -86,6 +86,8 @@ namespace OpenworldCrime.Story.Missions
         public HitListTarget[] targets = new HitListTarget[0];
         [Tooltip("Guards notice the player within this distance (on foot or in a slow car).")]
         [Min(1f)] public float guardNoticeRadius = 9f;
+        [Tooltip("A target notices the player within this distance (on foot or in a slow car): unarmed he runs, armed he fights.")]
+        [Min(1f)] public float targetNoticeRadius = 12f;
         [Tooltip("A shot by the player within this distance of a group alerts it.")]
         [Min(5f)] public float hearShotRadius = 45f;
         [Tooltip("Shown on the phone when the targets are given.")]
@@ -99,6 +101,9 @@ namespace OpenworldCrime.Story.Missions
         public string objectiveTalk = "Get out and talk to him.";
         public string objectiveGunShop = "Go to the gun shop and buy a gun.";
         public string objectiveBuy = "Buy a gun.";
+        public string objectiveLeaveShop = "Leave the gun shop.";
+        [Tooltip("Seconds the camera shows the gun shop when it opens.")]
+        [Min(0f)] public float shopShotSeconds = 3.5f;
         public string objectiveTargets = "Kill the three targets.";
     }
 }

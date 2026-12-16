@@ -45,6 +45,14 @@ namespace OpenworldCrime.Player
                 SetSelected(null);
             }
 
+            // A weapon circle spot (WeaponLoadout): the picked weapon, or empty (no name, never available).
+            internal void SetPick(WeaponDefinition weapon)
+            {
+                Category = weapon != null ? weapon.category : WeaponCategory.Pistol;
+                SetSelected(weapon);
+                if (weapon == null) displayName = "";
+            }
+
             internal void SetSelected(WeaponDefinition weapon)
             {
                 Selected = weapon;
@@ -166,6 +174,8 @@ namespace OpenworldCrime.Player
             {
                 arsenal.OnArsenalReady += HandleArsenalReady;
                 arsenal.OnArsenalChanged += RefreshCategorySlots;
+                arsenal.OnWeaponGranted += HandleWeaponGranted;
+                WeaponLoadout.Changed += RefreshCategorySlots;
             }
         }
 
@@ -183,6 +193,8 @@ namespace OpenworldCrime.Player
             {
                 arsenal.OnArsenalReady -= HandleArsenalReady;
                 arsenal.OnArsenalChanged -= RefreshCategorySlots;
+                arsenal.OnWeaponGranted -= HandleWeaponGranted;
+                WeaponLoadout.Changed -= RefreshCategorySlots;
             }
         }
 
@@ -236,7 +248,9 @@ namespace OpenworldCrime.Player
         /// </summary>
         public bool CycleWithinSlot(int slotIndex, int direction)
         {
-            if (!UsesCategories || !IsValidSlotIndex(slotIndex)) return false;
+            // The circle's spots hold one picked weapon each: nothing to cycle (picks change in the phone's Inventory).
+            if (UsesCategories) return false;
+            if (!IsValidSlotIndex(slotIndex)) return false;
             WeaponSlot slot = weaponSlots[slotIndex];
             if (!slot.Category.HasValue) return false;
             arsenal.Catalog.GetCategory(slot.Category.Value, categoryBuffer);
@@ -254,17 +268,24 @@ namespace OpenworldCrime.Player
             return false;
         }
 
-        /// <summary>Catalog mode: makes <paramref name="weapon"/> its group's wheel choice and equips it.</summary>
+        /// <summary>Catalog mode: puts <paramref name="weapon"/> on the weapon circle (an empty spot, else the spot of a weapon
+        /// of its kind, else the last one) and equips it.</summary>
         public bool EquipWeapon(WeaponDefinition weapon)
         {
             if (!UsesCategories || weapon == null) return false;
-            for (int i = 0; i < weaponSlots.Count; i++)
+            if (!WeaponLoadout.Contains(weapon.id) && !WeaponLoadout.Add(weapon.id))
             {
-                if (weaponSlots[i].Category != weapon.category) continue;
-                weaponSlots[i].SetSelected(weapon);
-                OnSlotsChanged?.Invoke();
-                return EquipSlot(i);
+                int spot = WeaponLoadout.Size - 1;
+                for (int i = 0; i < WeaponLoadout.Size; i++)
+                {
+                    WeaponDefinition there = arsenal.Catalog.FindById(WeaponLoadout.Get(i));
+                    if (there != null && there.category == weapon.category) { spot = i; break; }
+                }
+                WeaponLoadout.Set(spot, weapon.id);
             }
+            RefreshCategorySlots();
+            for (int i = 1; i < weaponSlots.Count; i++)
+                if (weaponSlots[i].Selected == weapon) return EquipSlot(i);
             return false;
         }
 
@@ -277,14 +298,15 @@ namespace OpenworldCrime.Player
             return equippedItem != null ? arsenal.Catalog.FindByItemId(equippedItem.id) : null;
         }
 
+        // The weapon circle: the fist, then the three weapons the player picked in the phone's Inventory (WeaponLoadout).
         private void BuildCategorySlots()
         {
-            weaponSlots = new List<WeaponSlot>();
-            // One wheel group per category the catalog sells (Unarmed / fists always); e.g. no Melee group without melee weapons.
-            foreach (WeaponCategory category in Enum.GetValues(typeof(WeaponCategory)))
+            weaponSlots = new List<WeaponSlot> { new WeaponSlot(WeaponCategory.Unarmed) };
+            for (int i = 0; i < WeaponLoadout.Size; i++)
             {
-                if (category != WeaponCategory.Unarmed && !HasCatalogWeapon(category)) continue;
-                weaponSlots.Add(new WeaponSlot(category));
+                var pick = new WeaponSlot(WeaponCategory.Pistol);
+                pick.SetPick(null);
+                weaponSlots.Add(pick);
             }
             if (slotKeys.Length < weaponSlots.Count)
             {
@@ -304,28 +326,38 @@ namespace OpenworldCrime.Player
         // attack input draw and fire the pistol instead of punching.
         private void HandleArsenalReady()
         {
+            // The first run: the weapons the player starts with go on the circle.
+            var owned = new List<string>();
+            foreach (WeaponDefinition weapon in arsenal.Catalog.Weapons)
+                if (weapon != null && weapon.category != WeaponCategory.Unarmed && arsenal.OwnsWeapon(weapon)) owned.Add(weapon.id);
+            WeaponLoadout.FillIfNew(owned);
             RefreshCategorySlots();
             if (startUnarmed) Unarm(true);
         }
 
-        // Keeps each group's selection on an owned weapon (first owned one when the current choice is not owned).
+        // Fills the circle's spots from the player's picks (a weapon the player no longer owns leaves its spot empty), and
+        // holsters the weapon in hand when it was taken off the circle.
         private void RefreshCategorySlots()
         {
-            if (!UsesCategories) return;
+            if (!UsesCategories || !arsenal.IsReady) return;
             bool changed = false;
-            for (int i = 0; i < weaponSlots.Count; i++)
+            for (int i = 0; i < WeaponLoadout.Size; i++)
             {
-                WeaponSlot slot = weaponSlots[i];
-                if (!slot.Category.HasValue || slot.Category.Value == WeaponCategory.Unarmed) continue;
-                if (slot.Selected != null && arsenal.OwnsWeapon(slot.Selected)) continue;
-                arsenal.Catalog.GetCategory(slot.Category.Value, categoryBuffer);
-                WeaponDefinition owned = null;
-                for (int w = 0; w < categoryBuffer.Count && owned == null; w++) if (arsenal.OwnsWeapon(categoryBuffer[w])) owned = categoryBuffer[w];
-                if (owned == slot.Selected) continue;
-                slot.SetSelected(owned);
+                WeaponSlot slot = weaponSlots[i + 1];
+                WeaponDefinition weapon = arsenal.Catalog.FindById(WeaponLoadout.Get(i));
+                if (weapon != null && !arsenal.OwnsWeapon(weapon)) weapon = null;
+                if (weapon == slot.Selected) continue;
+                slot.SetPick(weapon);
                 changed = true;
             }
+            WeaponDefinition held = GetCurrentWeaponDefinition();
+            if (held != null && !WeaponLoadout.Contains(held.id)) Unarm();
             if (changed) OnSlotsChanged?.Invoke();
+        }
+
+        private void HandleWeaponGranted(WeaponDefinition weapon)
+        {
+            if (weapon != null && weapon.category != WeaponCategory.Unarmed) WeaponLoadout.Add(weapon.id);   // into an empty spot
         }
 
         /// <summary>Index of the wheel slot matching the weapon currently in the equip area (Unarmed slot if none).</summary>

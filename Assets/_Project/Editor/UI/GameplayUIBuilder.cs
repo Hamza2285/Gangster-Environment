@@ -141,12 +141,13 @@ namespace OpenworldCrime.EditorTools
             var controller = player.GetComponent<vThirdPersonController>();
             var controllerSo = new SerializedObject(controller);
             controllerSo.FindProperty("_locomotionType").enumValueIndex = (int)vThirdPersonMotor.LocomotionType.FreeWithStrafe;
-            // GTA-style movement: walk by default, run only while the sprint input is held, with no stamina limit.
+            // GTA-style movement: walk by default, run only while the sprint input is held; sprinting uses stamina (20 a second,
+            // about 10 s from a full bar of 200).
             controllerSo.FindProperty("freeSpeed").FindPropertyRelative("walkByDefault").boolValue = true;
             // Matches the run animation: the Sprint clip at time scale 1 in OWC_Shooter_Josh covers about 6.5 m/s on this avatar.
             controllerSo.FindProperty("freeSpeed").FindPropertyRelative("runningSpeed").floatValue = 6.5f;
             controllerSo.FindProperty("useContinuousSprint").boolValue = false;
-            controllerSo.FindProperty("_sprintStamina").floatValue = 0f;
+            controllerSo.FindProperty("_sprintStamina").floatValue = 20f;
             controllerSo.ApplyModifiedProperties();
 
             var combatSo = new SerializedObject(player.GetComponent<PlayerCombatController>());

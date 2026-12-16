@@ -166,7 +166,7 @@ namespace OpenworldCrime.Vehicles
         public bool AllowsBailOut => false;
         /// <summary>Only in the air: on the runway at speed the exit waits (no bail-out).</summary>
         public bool AllowsAirJump => !IsGrounded;
-        public bool CanEnter => isValid && isActiveAndEnabled && !IsOccupied && !IsWrecked && IsGrounded && CurrentSpeed <= maxEnterSpeed;
+        public bool CanEnter => !SideActivityLock.Locked && isValid && isActiveAndEnabled && !IsOccupied && !IsWrecked && IsGrounded && CurrentSpeed <= maxEnterSpeed;
         public bool IsWrecked => health != null && health.IsDestroyed;
         public bool IsReadyForEntry => CurrentSpeed <= maxEnterSpeed;
         public VehicleEntryPrompt EntryPrompt => VehicleEntryPrompt.Enter;

@@ -221,6 +221,8 @@ namespace OpenworldCrime.Pedestrians
                 if (now < spotFreeAt[index]) continue;
                 if ((spot.position - player.position).sqrMagnitude < minSqr) continue;
                 if (IsSpotTaken(spot.position) || IsNearBrokenBench(spot)) continue;
+                // Kept clear around a mission meeting (CrowdKeepClear).
+                if (PedestrianSpawner.InKeepClear(spot.position, 2f)) continue;
                 if ((spot.position - cam.transform.position).sqrMagnitude < inViewSqr && !IsHidden(cam, spot.position)) continue;
 
                 bool placed = seat ? PlaceSitter(index, spot) : PlaceGroup(index, spot);

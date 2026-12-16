@@ -330,6 +330,15 @@ public class PedestrianWalker : MonoBehaviour
         if (_animator != null) _animator.speed = 1f;
     }
 
+    // Out of sight is the soonest they can go (PedestrianSpawner removes them only where the camera can't see it).
+    public void RequestRecycle()
+    {
+        WantsRecycle = true;
+    }
+
+    // Lets go of a hold from another system (AmbientPopulationManager hears it through LeftHold); FinishStanding then walks on.
+    public void LeaveHold() { ReleaseHold(true); }
+
     public void FinishStanding(int lane, float distance)
     {
         State = Mode.Lane;

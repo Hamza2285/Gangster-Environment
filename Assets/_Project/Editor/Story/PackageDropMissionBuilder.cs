@@ -104,16 +104,24 @@ namespace OpenworldCrime.EditorTools.Story
             data.planePrefab = plane;
             data.hudPrefab = hud;
 
-            // Places (measured in the city): the contact on the pavement by the old market, the boat alongside the Yatch_Port
-            // pier's east edge (bow south), the drop zone south-east of the pier along the plane's line.
+            // Places (measured in the city): the contact waits on a pavement in one of five districts (the mission takes the one
+            // a drive away from the player); the boat moored at the end of the middle wooden pier east of the Yatch_Port
+            // platform (bow out to sea), the dock marker on the pier's tip; the drop zone south-east of the pier.
             data.contactPosition = new Vector3(-118f, 27.77f, -540.5f);
             data.contactYaw = 180f;
-            const float pierEdgeYaw = 201.8f;                       // along the pier's east edge, heading south
-            Vector3 outward = Quaternion.Euler(0f, pierEdgeYaw - 90f, 0f) * Vector3.forward;   // from the pier onto the water
-            Vector3 edge = new Vector3(-257f, 25.9f, -840f);
-            data.dockedBoatPosition = edge + outward * 1.75f;
-            data.dockedBoatYaw = pierEdgeYaw;
-            data.dockMarkerPosition = GroundAt(edge - outward * 1.6f + new Vector3(0f, 2f, 0f));
+            data.contactSpots = new[]
+            {
+                Spot("by the old market", new Vector3(-118f, 27.77f, -540.5f), 180f),
+                Spot("in Old Town", new Vector3(-119f, 27.74f, -251.5f), 180f),
+                Spot("in Midtown", new Vector3(-99.8f, 27.74f, 93f), 90f),
+                Spot("on Motor Mile", new Vector3(807.8f, 27.92f, -111f), 90f),
+                Spot("in the Neon District", new Vector3(811.8f, 27.74f, 275f), 90f),
+            };
+            data.contactDistance = 350f;
+            data.contactMinDistance = 220f;
+            data.dockedBoatPosition = new Vector3(-248.23f, 25.9f, -850.31f);
+            data.dockedBoatYaw = 111.8f;                              // along the pier, bow out to sea
+            data.dockMarkerPosition = new Vector3(-246.98f, 28f, -847.85f);
             data.shoreBoatPosition = data.dockedBoatPosition;
             data.shoreRadius = 14f;
             data.cutsceneBoatStart = new Vector3(-236f, 25.9f, -872f);
@@ -137,7 +145,7 @@ namespace OpenworldCrime.EditorTools.Story
             }
 
             data.notificationCaller = "UNKNOWN NUMBER";
-            data.notificationText = "Don Emelio has work for you. A friend waits by the old market. Come alone.";
+            data.notificationText = "Don Emelio has work for you. A friend waits {0}. Come alone.";
             data.briefingLines = new[]
             {
                 L("RUIZ", "You're Jason. The driver who made the cops look stupid."),
@@ -183,6 +191,8 @@ namespace OpenworldCrime.EditorTools.Story
         }
 
         private static MissionLine L(string speaker, string line) => new MissionLine { speaker = speaker, line = line };
+
+        private static ContactSpot Spot(string place, Vector3 position, float yaw) => new ContactSpot { place = place, position = position, yaw = yaw };
 
         private static Vector3 GroundAt(Vector3 point)
         {

@@ -49,6 +49,7 @@ public static class AmbulanceMissionSetup
             people.Add(AssetDatabase.LoadAssetAtPath<GameObject>(path));
         }
         mission.patientPrefabs = people.ToArray();
+        mission.ambulancePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Prefabs/Vehicles/Drivable/Drivable_Ambulance.prefab");
         EditorUtility.SetDirty(mission);
         return "missions: " + people.Count + " possible patients, spots " + (mission.spots != null) + ", animators " + (mission.manAnimator != null && mission.womanAnimator != null);
     }

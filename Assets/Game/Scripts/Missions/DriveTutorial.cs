@@ -189,6 +189,7 @@ public class DriveTutorial : MonoBehaviour
 
     void OnDestroy()
     {
+        ObjectivePanel.ClearInstruction(this);
         RestoreAll();
         if (Time.timeScale > 0f) Time.timeScale = 1f;
         if (car != null && !PlayerSteers) car.externalController = false;
@@ -214,6 +215,7 @@ public class DriveTutorial : MonoBehaviour
             if (!c.isRootCanvas || !c.enabled || c == canvas || c == keep || c.renderMode != RenderMode.ScreenSpaceOverlay) continue;
             if (rccRoot != null && c.transform == rccRoot) continue;
             if (c.name == "Blink Canvas" || c.GetComponentInParent<OpenworldCrime.UI.Menu.LoadingScreen>() != null) continue;
+            if (c.GetComponent<ObjectivePanel>() != null) continue;   // the instructions are shown there
             c.enabled = false;
             hiddenCanvases.Add(c);
         }
@@ -326,8 +328,11 @@ public class DriveTutorial : MonoBehaviour
         return text;
     }
 
+    // The instruction goes to the objective panel under the health bars (the banner in the middle only without one).
     void Prompt(string title, string sub)
     {
+        ObjectivePanel.SetInstruction(this, title, sub);
+        if (ObjectivePanel.Instance != null) title = sub = "";
         if (prompt == null) return;
         prompt.text = title;
         promptSub.text = sub;

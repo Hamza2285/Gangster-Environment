@@ -45,6 +45,8 @@ namespace OpenworldCrime.Story.Missions
         public Checkpoint CurrentCheckpoint { get; private set; }
         /// <summary>True from the gun shop step to the end (the part that can fail).</summary>
         public bool IsRunning { get; private set; }
+        /// <summary>The player has something of this chapter to do: the meeting too (it cannot fail, so IsRunning is still false).</summary>
+        public bool InProgress => IsRunning || (runRoutine != null && CurrentCheckpoint == Checkpoint.Meeting);
         public int Killed { get; private set; }
 
         private const string SwitchBlockedReason = "Finish Don Emelio's job first";
@@ -228,9 +230,13 @@ namespace OpenworldCrime.Story.Missions
             yield return new WaitForSeconds(0.5f);
             MissionHud.ShowNotification(data.notificationCaller, data.notificationText);
             if (contact == null) contact = SpawnNpc(data.contactPrefab, Ground(data.meetingPosition), Quaternion.Euler(0f, data.meetingYaw, 0f), "Mission Contact (Ruiz)");
+            // The street crowd keeps clear of him (and of the briefing once the player is with him).
+            if (contact != null && contact.GetComponent<CrowdKeepClear>() == null) contact.gameObject.AddComponent<CrowdKeepClear>();
             if (contact != null) contact.Play(MissionNpc.IdleState);
             Vector3 stand = (contact != null ? contact.transform.position + contact.transform.forward * 1.6f : data.meetingPosition);
             meetingMarker = ShowMarker(meetingMarker, data.meetingMarkerPrefab, stand);
+            // GPS route on the roads to where Ruiz waits.
+            if (WaypointSystem.Instance != null) waypointSet = WaypointSystem.Instance.SetMarker(stand) || waypointSet;
             MissionHud.SetObjective(data.objectiveMeeting);
 
             while (true)
@@ -245,6 +251,7 @@ namespace OpenworldCrime.Story.Missions
                 yield return null;
             }
             HideMarker(meetingMarker);
+            ClearWaypoint();
             MissionHud.SetObjective("");
 
             MissionLine[] lines = data.briefingLines;
@@ -272,6 +279,7 @@ namespace OpenworldCrime.Story.Missions
             gunBought = OwnsAnyGun();
             if (arsenal != null) arsenal.OnWeaponGranted += HandleWeaponGranted;
             ShopEntrance shop = NearestGunShop();
+            if (!gunBought && shop != null) yield return ShowShop(shop);
             if (!gunBought && shop != null && WaypointSystem.Instance != null) waypointSet = WaypointSystem.Instance.SetMarker(shop.transform.position);
             var interiors = InteriorTravelManager.Instance;
             while (failure == null && !gunBought)
@@ -282,7 +290,60 @@ namespace OpenworldCrime.Story.Missions
             }
             if (arsenal != null) arsenal.OnWeaponGranted -= HandleWeaponGranted;
             ClearWaypoint();
+            // The targets come once he is back on the street.
+            while (failure == null && interiors != null && (interiors.IsInside || !PlayerReady()))
+            {
+                MissionHud.SetObjective(interiors.IsInside ? data.objectiveLeaveShop : "");
+                yield return null;
+            }
             MissionHud.SetObjective("");
+        }
+
+        // The gun shop has just opened: a few seconds on its door from the street, with its blip now on the map.
+        private IEnumerator ShowShop(ShopEntrance shop)
+        {
+            if (data.shopShotSeconds <= 0f || !PlayerReady() || driver.State != VehicleInteractionState.OnFoot) yield break;
+            Vector3 door = shop.transform.position;
+            Vector3 street = shop.ExitPoint.position - door;
+            street.y = 0f;
+            if (street.sqrMagnitude < 0.25f) { street = shop.ExitPoint.forward; street.y = 0f; }
+            if (street.sqrMagnitude < 0.01f) street = Vector3.forward;
+            street.Normalize();
+            Vector3 side = Vector3.Cross(Vector3.up, street);
+            Vector3 look = door + Vector3.up * 2.2f;
+            Vector3 from = ShopShotPosition(door, street, side, look);
+            playerManager.SetInputLocked(true);
+            if (playerManager.Combat != null) playerManager.Combat.SetCombatInputLocked(true);
+            MissionHud.SetObjective("");
+            MissionHud.SetCutscene(true);
+            Camera cam = shots.Begin(45f);
+            MissionHud.ShowBanner("GUN SHOP UNLOCKED", "It's on your map now", data.shopShotSeconds);
+            skipRequested = false;
+            Vector3 end = Vector3.Lerp(from, look, 0.2f);
+            for (float t = 0f; t < data.shopShotSeconds && !skipRequested; t += Time.deltaTime)
+            {
+                // A slow push in towards the door.
+                cam.transform.position = Vector3.Lerp(from, end, Mathf.SmoothStep(0f, 1f, t / data.shopShotSeconds));
+                cam.transform.rotation = Quaternion.LookRotation(look - cam.transform.position, Vector3.up);
+                yield return null;
+            }
+            shots.End();
+            MissionHud.SetCutscene(false);
+            playerManager.SetInputLocked(false);
+            if (playerManager.Combat != null) playerManager.Combat.SetCombatInputLocked(false);
+        }
+
+        // From across the street, a little to one side: the first spot with a clear view of the door (nothing solid between).
+        private static Vector3 ShopShotPosition(Vector3 door, Vector3 street, Vector3 side, Vector3 look)
+        {
+            const int solid = ~((1 << 2) | (1 << 8) | (1 << 9) | (1 << 15) | (1 << 19));   // not triggers-only, traffic, player, body parts, cars
+            foreach (float d in new[] { 13f, 10f, 7f })
+                foreach (float s in new[] { 4f, -4f, 0f, 8f, -8f })
+                {
+                    Vector3 p = door + street * d + side * s + Vector3.up * 4.5f;
+                    if (!Physics.Linecast(p, look + street * 1.2f, solid, QueryTriggerInteraction.Ignore)) return p;
+                }
+            return door + street * 7f + Vector3.up * 4.5f;
         }
 
         private void HandleWeaponGranted(WeaponDefinition weapon) => gunBought = true;
@@ -304,16 +365,33 @@ namespace OpenworldCrime.Story.Missions
             MissionHud.SetObjective(data.objectiveTargets);
             MissionHud.SetCounter(Killed, data.targets.Length, data.counterLabel);
 
+            MissionHostile guided = null;
+            Vector3 guidedTo = Vector3.zero;
+            float nextGuide = 0f;
             while (failure == null && Killed < data.targets.Length)
             {
+                // GPS to one target at a time, in list order (Big Sal, the main one, last); again when he has run far.
+                if (Time.time >= nextGuide)
+                {
+                    nextGuide = Time.time + 1f;
+                    MissionHostile next = NextTarget();
+                    if (next != null && (next != guided || Flat(next.transform.position - guidedTo) > 25f) && WaypointSystem.Instance != null)
+                    {
+                        guided = next;
+                        guidedTo = next.transform.position;
+                        waypointSet = WaypointSystem.Instance.SetMarker(guidedTo) || waypointSet;
+                    }
+                }
                 if (driver != null)
                 {
                     Vector3 p = driver.transform.position;
                     bool slow = driver.State == VehicleInteractionState.OnFoot || PlayerSpeed() < 6f;
                     foreach (Group g in groups)
                     {
-                        if (g.alerted || g.guards.Count == 0 || g.target == null || !slow) continue;
-                        // Guards spot him when he walks (or rolls) right up to them.
+                        if (g.alerted || g.target == null || g.target.IsDead || !slow) continue;
+                        // The target sees him coming (he runs, or fights when armed) ...
+                        if (Flat(p - g.target.transform.position) < data.targetNoticeRadius) { AlertGroup(g, p); continue; }
+                        // ... and guards spot him when he walks (or rolls) right up to them.
                         foreach (MissionHostile guard in g.guards)
                             if (guard != null && !guard.IsDead && Flat(p - guard.transform.position) < data.guardNoticeRadius) { AlertGroup(g, p); break; }
                     }
@@ -321,6 +399,15 @@ namespace OpenworldCrime.Story.Missions
                 yield return null;
             }
             if (combat != null) combat.OnShot -= HandlePlayerShot;
+            ClearWaypoint();
+        }
+
+        // The first target on the list still alive.
+        private MissionHostile NextTarget()
+        {
+            foreach (Group g in groups)
+                if (g.target != null && !g.target.IsDead) return g.target;
+            return null;
         }
 
         private void SpawnGroup(int index)
@@ -344,7 +431,7 @@ namespace OpenworldCrime.Story.Missions
             foreach (HitListGuard gs in spec.guards)
             {
                 if (gs.prefab == null) continue;
-                MissionHostile guard = Instantiate(gs.prefab, Ground(spec.position + gs.offset), Quaternion.Euler(0f, gs.yaw, 0f));
+                MissionHostile guard = Instantiate(gs.prefab, Ground(OutsideWalls(spec.position, spec.position + gs.offset)), Quaternion.Euler(0f, gs.yaw, 0f));
                 guard.name = "Guard " + (g.guards.Count + 1) + " of " + spec.name;
                 guard.Setup(MissionHostile.Role.Guard, gs.activity, 0);
                 guard.SetPlayer(driver != null ? driver.transform : null);
@@ -713,6 +800,20 @@ namespace OpenworldCrime.Story.Missions
         }
 
         private static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
+
+        // A guard's spot seen from his boss at chest height: a wall in between (a building he would stand inside) brings him
+        // back to this side of it, half a metre off the wall.
+        private static Vector3 OutsideWalls(Vector3 from, Vector3 spot)
+        {
+            const int wallMask = ~((1 << 2) | (1 << 19));   // not Ignore Raycast, not vehicles
+            Vector3 a = from + Vector3.up * 1.2f, b = spot + Vector3.up * 1.2f;
+            Vector3 along = b - a;
+            float length = along.magnitude;
+            if (length < 0.01f || !Physics.Raycast(a, along / length, out RaycastHit hit, length + 0.4f, wallMask, QueryTriggerInteraction.Ignore))
+                return spot;
+            Vector3 safe = a + along / length * Mathf.Max(0f, hit.distance - 0.5f);
+            return new Vector3(safe.x, spot.y, safe.z);
+        }
 
 #if UNITY_EDITOR
         public void EditorSetup(HitListMissionData missionData) => data = missionData;

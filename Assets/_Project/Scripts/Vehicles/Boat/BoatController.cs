@@ -286,6 +286,29 @@ namespace OpenworldCrime.Vehicles
             externalSteer = Mathf.Clamp(steering, -1f, 1f);
         }
 
+        /// <summary>
+        /// Drives with nobody at the wheel (a mission's NPC takes the boat away): the engine and the given inputs run, but
+        /// without the chase camera or the boat HUD, which belong to a player driver. Off stops it.
+        /// </summary>
+        public void Autopilot(bool on, float throttle = 0f, float steering = 0f)
+        {
+            if (!isValid) return;
+            IsControlled = on;
+            SetExternalInput(on, throttle, steering);
+            if (on)
+            {
+                body.isKinematic = false;
+                body.WakeUp();
+                if (engineAudio != null && !wrecked && !engineAudio.isPlaying) engineAudio.Play();
+            }
+            else
+            {
+                Throttle = 0f;
+                if (engineAudio != null) engineAudio.Stop();
+                SetWakeRate(0f);
+            }
+        }
+
         /// <summary>The chase camera (cutscenes use its fixed views).</summary>
         public HelicopterCamera ChaseCamera => chaseCamera;
 

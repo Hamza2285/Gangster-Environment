@@ -23,6 +23,13 @@ public class PhoneUI : MonoBehaviour
     public static PhoneUI Instance { get; private set; }
     public static bool IsOpen => Instance != null && Instance.open;
     public static bool InCall => Instance != null && (Instance.ringing || Instance.calling);
+    /// <summary>A call has been answered and is going on (not just ringing).</summary>
+    public static bool OnCall => Instance != null && Instance.calling;
+    /// <summary>The talk is over and the call waits for the player to hang up (a call made with playerHangsUp).</summary>
+    public static bool AwaitingHangUp => Instance != null && Instance.waitingForHangUp;
+    /// <summary>The ringing badge and the red END button (tutorials put their glow on them).</summary>
+    public RectTransform IncomingBadge => incoming;
+    public RectTransform EndCallRect => endCallButton != null ? (RectTransform)endCallButton.transform : null;
 
     public const string VolumeKey = "Settings.Volume";
 
@@ -71,7 +78,7 @@ public class PhoneUI : MonoBehaviour
 
     // ---------- State ----------
 
-    enum Screen { Home, Contacts, Messages, Settings, Call }
+    enum Screen { Home, Contacts, Messages, Settings, Call, Inventory }
     Screen screen = Screen.Home;
     bool open, ringing, calling;
     float slide;                       // 0 closed .. 1 open
@@ -80,6 +87,7 @@ public class PhoneUI : MonoBehaviour
     string[] callLines;
     Action callDone;
     bool answer, hangUp;
+    bool waitingForHangUp;
     Coroutine callRoutine;
     bool cursorWasVisible;
     CursorLockMode cursorWasLock;
@@ -189,6 +197,95 @@ public class PhoneUI : MonoBehaviour
     readonly List<CanvasGroup> coveredHud = new List<CanvasGroup>();
     bool hudCovered;
 
+    // On foot, with the phone out, the HUD on the right of the screen (where the phone is: the weapon button, the money,
+    // the action buttons...) is put away until the phone goes. The left side stays: the joystick, the health bars, the
+    // minimap (which cannot open the map meanwhile) and the objective. Not in a vehicle (the small phone in the corner
+    // leaves the driving controls). Whatever draws over the phone (the mission HUD, a tutorial's tips and glow) stays.
+    // Each canvas is gone through from the top: a part wholly on the right goes, one wholly on the left stays, and one
+    // across the middle is looked into.
+    struct HiddenPart { public CanvasGroup group; public float alpha; public bool blocks, interactable, added; }
+    readonly List<HiddenPart> hiddenParts = new List<HiddenPart>();
+    readonly HashSet<CanvasGroup> hiddenGroups = new HashSet<CanvasGroup>();
+    readonly List<Graphic> graphicsScratch = new List<Graphic>();
+    readonly Vector3[] cornersScratch = new Vector3[4];
+    bool hudHidden;
+    float nextHudScan;
+    const float RightSide = 0.55f;   // a part from here (fraction of the screen width) rightwards is put away
+    /// <summary>True while the phone has the right-side HUD put away.</summary>
+    public static bool HudHidden => Instance != null && Instance.hudHidden;
+
+    void HideAllHud(bool hide)
+    {
+        if (!hide)
+        {
+            if (!hudHidden) return;
+            hudHidden = false;
+            foreach (var part in hiddenParts)
+            {
+                if (part.group == null) continue;
+                if (part.added) { Destroy(part.group); continue; }
+                part.group.alpha = part.alpha;
+                part.group.blocksRaycasts = part.blocks;
+                part.group.interactable = part.interactable;
+            }
+            hiddenParts.Clear();
+            hiddenGroups.Clear();
+            return;
+        }
+        if (hudHidden && Time.unscaledTime < nextHudScan) return;
+        hudHidden = true;
+        nextHudScan = Time.unscaledTime + 0.5f;   // and now and then for anything that comes up meanwhile
+        float line = UnityEngine.Screen.width * RightSide;
+        foreach (var c in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+        {
+            if (c == null || !c.isRootCanvas || !c.enabled || c.renderMode == RenderMode.WorldSpace) continue;
+            if (c == canvas || c.transform.IsChildOf(transform)) continue;
+            if (c.renderMode == RenderMode.ScreenSpaceOverlay && c.sortingOrder >= canvas.sortingOrder) continue;   // over the phone
+            if (c.GetComponentInChildren<OpenworldCrime.UI.Menu.LoadingScreen>(true) != null) continue;
+            Camera cam = c.renderMode == RenderMode.ScreenSpaceOverlay ? null : c.worldCamera;
+            foreach (Transform child in c.transform) HideRightParts(child, cam, line, 0);
+        }
+    }
+
+    void HideRightParts(Transform part, Camera cam, float line, int depth)
+    {
+        if (!part.gameObject.activeInHierarchy || !(part is RectTransform)) return;
+        if (!ScreenSpan(part, cam, out float xMin, out float xMax)) return;
+        if (xMax <= line) return;                          // on the left: stays
+        if (xMin >= line || depth > 8)                     // on the right: goes
+        {
+            var group = part.GetComponent<CanvasGroup>();
+            if (group != null && hiddenGroups.Contains(group)) return;
+            bool added = group == null;
+            if (added) group = part.gameObject.AddComponent<CanvasGroup>();
+            hiddenParts.Add(new HiddenPart { group = group, alpha = group.alpha, blocks = group.blocksRaycasts, interactable = group.interactable, added = added });
+            hiddenGroups.Add(group);
+            group.alpha = 0f;
+            group.blocksRaycasts = false;
+            group.interactable = false;
+            return;
+        }
+        foreach (Transform child in part) HideRightParts(child, cam, line, depth + 1);   // across the middle
+    }
+
+    // Where on the screen (left and right, in pixels) the visible things of this part are. Full-screen backdrops and
+    // invisible touch areas left out, so a parent's span is that of what it shows.
+    bool ScreenSpan(Transform part, Camera cam, out float xMin, out float xMax)
+    {
+        xMin = float.MaxValue; xMax = float.MinValue;
+        part.GetComponentsInChildren(false, graphicsScratch);
+        foreach (var g in graphicsScratch)
+        {
+            if (!g.enabled || g.color.a <= 0.01f && !(g is Text)) continue;
+            g.rectTransform.GetWorldCorners(cornersScratch);
+            float a = RectTransformUtility.WorldToScreenPoint(cam, cornersScratch[0]).x;
+            float b = RectTransformUtility.WorldToScreenPoint(cam, cornersScratch[2]).x;
+            if (b - a >= UnityEngine.Screen.width * 0.9f) continue;   // a full-width backdrop
+            xMin = Mathf.Min(xMin, a); xMax = Mathf.Max(xMax, b);
+        }
+        return xMin <= xMax;
+    }
+
     void CoverHud(bool cover)
     {
         if (cover == hudCovered) return;
@@ -287,10 +384,18 @@ public class PhoneUI : MonoBehaviour
         }
         if (incoming.gameObject.activeSelf) LayoutIncoming();
         CoverHud(phone.gameObject.activeSelf && slide > 0.05f);
+        HideAllHud(phone.gameObject.activeSelf && slide > 0.05f && compact < 0.5f);
 
         if (open) UpdateClock();
         // Not over the full map: its EXIT MAP button sits in the same corner.
-        if (phoneButton != null) phoneButton.SetActive(GameInput.MobileControls && !open && !ringing && !GamePlayer.MenuOpen && !MapIsOpen());
+        // ...and not for a moment after it closes: EXIT MAP is in the same corner, and the finger that pressed it would
+        // otherwise lift on the phone button that comes back under it.
+        // Hidden until every finger is off the screen (any frame rate), and a short moment after.
+        bool mapOpen = MapIsOpen();
+        if (mapOpen) { mapClosedAt = Time.unscaledTime; waitForRelease = true; }
+        else if (waitForRelease && GameInput.TouchCount == 0 && !GameInput.PrimaryHeld) waitForRelease = false;
+        bool mapJustClosed = waitForRelease || Time.unscaledTime < mapClosedAt + 0.25f;
+        if (phoneButton != null) phoneButton.SetActive(GameInput.MobileControls && !open && !ringing && !GamePlayer.MenuOpen && !mapOpen && !mapJustClosed);
         if (phoneButton != null && phoneButton.activeSelf) PlacePhoneButton();
         AnimateIncoming();
         if (callPulse != null && callPulse.gameObject.activeSelf)
@@ -327,10 +432,13 @@ public class PhoneUI : MonoBehaviour
     /// <paramref name="voices"/> (optional, same order as the lines): each line's subtitle stays up exactly as long as its
     /// recording plays, clean, with every other sound in the scene ducked under it (VoiceDucker).</summary>
     /// <paramref name="ringSeconds"/> above 0: not answered by then, it stops ringing and <paramref name="missed"/> runs instead.
-    public void IncomingCall(Contact from, string[] lines, Action done, AudioClip[] voices = null, float ringSeconds = 0f, Action missed = null)
+    /// <paramref name="playerHangsUp"/>: once the lines are over the call stays open until the player presses END (the call
+    /// tutorial); otherwise it ends by itself.
+    public void IncomingCall(Contact from, string[] lines, Action done, AudioClip[] voices = null, float ringSeconds = 0f, Action missed = null, bool playerHangsUp = false)
     {
         if (callRoutine != null) StopCoroutine(callRoutine);
-        callRoutine = StartCoroutine(IncomingRoutine(from, lines, done, voices, ringSeconds, missed));
+        waitingForHangUp = false;
+        callRoutine = StartCoroutine(IncomingRoutine(from, lines, done, voices, ringSeconds, missed, playerHangsUp));
     }
 
     AudioSource callerVoice, ownVoice;
@@ -365,7 +473,7 @@ public class PhoneUI : MonoBehaviour
         if (ownVoice != null) ownVoice.Stop();
     }
 
-    IEnumerator IncomingRoutine(Contact from, string[] lines, Action done, AudioClip[] voices, float ringSeconds, Action missed)
+    IEnumerator IncomingRoutine(Contact from, string[] lines, Action done, AudioClip[] voices, float ringSeconds, Action missed, bool playerHangsUp)
     {
         caller = from;
         ringing = true;
@@ -439,6 +547,20 @@ public class PhoneUI : MonoBehaviour
                 if (voice != null && t > voice.length + 0.15f && subtitle.text.Length > 0) ShowLine("");   // spoken: off
                 yield return null;
             }
+        }
+        if (playerHangsUp && !hangUp)
+        {
+            // Talked out: the line stays open (the timer running) until the player hangs up.
+            if (callerVoice != null) while (callerVoice.isPlaying && !hangUp) { callStatus.text = CallTime(Time.unscaledTime - started); yield return null; }
+            ShowLine("");
+            waitingForHangUp = true;
+            endCallButton.interactable = true;
+            while (!hangUp)
+            {
+                callStatus.text = CallTime(Time.unscaledTime - started);
+                yield return null;
+            }
+            waitingForHangUp = false;
         }
         StopVoices();
         ShowLine("");
@@ -595,6 +717,7 @@ public class PhoneUI : MonoBehaviour
         screens[Screen.Contacts] = BuildContacts();
         screens[Screen.Messages] = BuildMessages();
         screens[Screen.Settings] = BuildSettings();
+        screens[Screen.Inventory] = BuildInventory();
         screens[Screen.Call] = BuildCall();
 
         // A close button on the side of the phone (touch: there is no P key).
@@ -625,6 +748,8 @@ public class PhoneUI : MonoBehaviour
         AppIcon(page, "Contacts", PhoneArt.Person, Green, new Vector2(-118f, -280f), () => SetScreen(Screen.Contacts));
         AppIcon(page, "Messages", PhoneArt.Bubble, new Color(0.2f, 0.55f, 1f), new Vector2(0f, -280f), () => SetScreen(Screen.Messages));
         AppIcon(page, "Settings", PhoneArt.Gear, new Color(0.45f, 0.47f, 0.53f), new Vector2(118f, -280f), () => SetScreen(Screen.Settings));
+        AppIcon(page, "Inventory", InventoryGlyph(), new Color(1f, 0.24f, 0.62f), new Vector2(-118f, -430f), () => SetScreen(Screen.Inventory));
+        if (page.Find("Inventory/Glyph") is RectTransform gun) { Fill(gun, 4f); gun.localScale = Vector3.one * 1.25f; }   // the picture has wide margins
 
         var hint = Label(page, "Hint", "", 18, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.55f));
         Place(hint.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(360f, 30f));
@@ -644,6 +769,22 @@ public class PhoneUI : MonoBehaviour
         var button = tile.gameObject.AddComponent<Button>();
         button.onClick.AddListener(onClick);
         Pressable(button);
+    }
+
+    // The Inventory app's icon: the pistol's picture (the fist without a catalog).
+    static Sprite InventoryGlyph()
+    {
+        var arsenal = FindFirstObjectByType<OpenworldCrime.Weapons.PlayerArsenal>();
+        var pistol = arsenal != null && arsenal.Catalog != null ? arsenal.Catalog.FindById("pistol") : null;
+        return pistol != null && pistol.icon != null ? pistol.icon : InventoryArt.Fist;
+    }
+
+    // Every weapon the player owns; three are picked for the weapon circle (PhoneInventoryPage).
+    RectTransform BuildInventory()
+    {
+        var page = Header(Page("Inventory"), "Inventory");
+        page.gameObject.AddComponent<PhoneInventoryPage>().Build(page, font);
+        return page;
     }
 
     RectTransform Header(RectTransform page, string title)
@@ -925,7 +1066,7 @@ public class PhoneUI : MonoBehaviour
         var icon = Img(b.rectTransform, "Handset", PhoneArt.Handset, Green);
         Fill(icon.rectTransform, 22f);
         var button = b.gameObject.AddComponent<Button>();
-        button.onClick.AddListener(() => Open(true));
+        button.onClick.AddListener(() => { if (!waitForRelease && Time.unscaledTime >= mapClosedAt + 0.25f && !MapIsOpen()) Open(true); });
         Pressable(button);
         phoneButton = b.gameObject;
         phoneButton.SetActive(false);
@@ -963,6 +1104,8 @@ public class PhoneUI : MonoBehaviour
     }
 
     GameMapUI map;
+    float mapClosedAt = -10f;
+    bool waitForRelease;
     bool MapIsOpen()
     {
         if (map == null) map = FindFirstObjectByType<GameMapUI>();

@@ -72,6 +72,9 @@ namespace OpenworldCrime.Story.Missions
         private string speakerHex;
         private Coroutine bannerRoutine, notificationRoutine, fadeRoutine, barsRoutine;
         private Vector2 notificationShown;
+        private bool showingStory;
+        private string[] pendingNotice;
+        private float pendingSeconds;
         private bool valid;
         private float meterValue = -1f;
         private bool cutsceneOn;
@@ -112,6 +115,7 @@ namespace OpenworldCrime.Story.Missions
             MissionHud.OnCounter += HandleCounter;
             MissionHud.OnBanner += HandleBanner;
             MissionHud.OnNotification += HandleNotification;
+            MissionHud.OnNotice += HandleNotice;
             MissionHud.OnLine += HandleLine;
             MissionHud.OnCutscene += HandleCutscene;
             MissionHud.OnFade += HandleFade;
@@ -127,6 +131,8 @@ namespace OpenworldCrime.Story.Missions
             MissionHud.OnCounter -= HandleCounter;
             MissionHud.OnBanner -= HandleBanner;
             MissionHud.OnNotification -= HandleNotification;
+            MissionHud.OnNotice -= HandleNotice;
+            pendingNotice = null;
             MissionHud.OnLine -= HandleLine;
             MissionHud.OnCutscene -= HandleCutscene;
             MissionHud.OnFade -= HandleFade;
@@ -153,7 +159,8 @@ namespace OpenworldCrime.Story.Missions
             }
         }
 
-        private void HandleObjective(string text) => objective.text = text ?? "";
+        // The objective is shown in the panel under the health bars (ObjectivePanel) when there is one; this line stays empty.
+        private void HandleObjective(string text) => objective.text = ObjectivePanel.Instance != null ? "" : text ?? "";
 
         private void HandleCounter(int current, int total, string label)
         {
@@ -162,9 +169,11 @@ namespace OpenworldCrime.Story.Missions
             counter.text = (string.IsNullOrEmpty(label) ? counterLabel : label) + "  " + current + " / " + total;
         }
 
+        // The warning is shown in the panel under the health bars (ObjectivePanel) when there is one; this line stays empty.
         private void HandleWarning(string text)
         {
             if (warning == null) return;
+            if (ObjectivePanel.Instance != null) text = null;
             warning.text = text ?? "";
             warning.gameObject.SetActive(!string.IsNullOrEmpty(text));
         }
@@ -210,11 +219,22 @@ namespace OpenworldCrime.Story.Missions
         private void HandleNotification(string caller, string text)
         {
             if (notificationRoutine != null) StopCoroutine(notificationRoutine);
-            notificationRoutine = StartCoroutine(Notification(caller, text));
+            showingStory = true;
+            notificationRoutine = StartCoroutine(Notification(caller, text, notificationSeconds));
+        }
+
+        // A game notice: replaces another notice at once, but waits for a story notification to finish (the latest one waits).
+        private void HandleNotice(string sender, string text, float seconds)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (notificationRoutine != null && showingStory) { pendingNotice = new[] { sender ?? "", text }; pendingSeconds = seconds; return; }
+            if (notificationRoutine != null) StopCoroutine(notificationRoutine);
+            showingStory = false;
+            notificationRoutine = StartCoroutine(Notification(sender ?? "", text, seconds));
         }
 
         // Slides down from above the screen edge, holds, slides back up.
-        private IEnumerator Notification(string caller, string text)
+        private IEnumerator Notification(string caller, string text, float seconds)
         {
             notificationCaller.text = caller;
             notificationText.text = text;
@@ -222,10 +242,17 @@ namespace OpenworldCrime.Story.Missions
             if (notificationAudio != null) notificationAudio.Play();
             Vector2 hidden = notificationShown + new Vector2(0f, notification.rect.height + 60f);
             yield return Slide(hidden, notificationShown, 0.35f);
-            yield return new WaitForSecondsRealtime(notificationSeconds);
+            yield return new WaitForSecondsRealtime(Mathf.Max(1.5f, seconds));
             yield return Slide(notificationShown, hidden, 0.3f);
             notification.gameObject.SetActive(false);
             notificationRoutine = null;
+            if (pendingNotice != null)
+            {
+                string[] next = pendingNotice;
+                pendingNotice = null;
+                showingStory = false;
+                notificationRoutine = StartCoroutine(Notification(next[0], next[1], pendingSeconds));
+            }
         }
 
         private IEnumerator Slide(Vector2 from, Vector2 to, float seconds)

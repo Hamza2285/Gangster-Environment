@@ -197,6 +197,14 @@ namespace OpenworldCrime.Vehicles
             UpdateStage();
         }
 
+        /// <summary>Garage repair: full health again, smoke and fire gone. A wreck stays a wreck.</summary>
+        public void Repair()
+        {
+            if (!valid || IsDestroyed) return;
+            ResetState();
+            OnStageChanged?.Invoke(Stage);
+        }
+
         /// <summary>Carries a taken-over car's damage to the drivable car that replaces it.</summary>
         public void CopyDamageFrom(VehicleHealth other)
         {

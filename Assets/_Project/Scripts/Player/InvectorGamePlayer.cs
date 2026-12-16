@@ -76,6 +76,13 @@ namespace OpenworldCrime.Player
 
         private void LateUpdate()
         {
+            // The enter / exit events miss a get-in called off half way (carjack abandoned, player killed, car destroyed): left
+            // set, the flag hid the on-foot touch buttons (get in, taxi) for good. It follows the interaction state instead.
+            if (vehicleInteraction != null && ReferenceEquals(GamePlayer.Current, this))
+            {
+                VehicleInteractionState state = vehicleInteraction.State;
+                GamePlayer.InVehicle = state != VehicleInteractionState.OnFoot && state != VehicleInteractionState.Approaching;
+            }
             if (riding) playerCamera.transform.SetPositionAndRotation(rideCameraPivot.position, rideCameraPivot.rotation);
         }
 
@@ -83,8 +90,9 @@ namespace OpenworldCrime.Player
         {
             if (controlEnabled == enabledNow) return;
             controlEnabled = enabledNow;
-            // The full map can open while driving; the vehicle system owns the player then.
-            if (!playerManager.IsInVehicle) playerManager.SetInputLocked(!enabledNow);
+            // The full map can open while driving; the vehicle system owns the player then - and also while it walks him to a
+            // car or gets him in / out of one: unlocking his input half way through left the controls half working.
+            if (!playerManager.IsInVehicle && vehicleInteraction.State == VehicleInteractionState.OnFoot) playerManager.SetInputLocked(!enabledNow);
             if (enabledNow) EndRide();
         }
 

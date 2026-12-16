@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // Makes traffic brake for what is in front of it that the traffic system itself does not see: the player's car, the player
 // on foot, parked or abandoned cars and wrecks. iTS traffic only queues behind other traffic, and its own player sensor only
@@ -51,8 +52,20 @@ public class TrafficObstacleSensor : MonoBehaviour
     readonly RaycastHit[] hits = new RaycastHit[12];
     float nextRefresh;
 
+    // A build starts in the Splash scene (no traffic there): every scene load is checked, not only the first.
+    static bool hooked;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetHook() => hooked = false;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
+    {
+        if (!hooked) { hooked = true; SceneManager.sceneLoaded += (scene, mode) => TryCreate(); }
+        TryCreate();
+    }
+
+    static void TryCreate()
     {
         if (FindFirstObjectByType<TrafficObstacleSensor>() != null) return;
         if (FindFirstObjectByType<TSTrafficSpawner>(FindObjectsInactive.Include) == null) return;

@@ -53,7 +53,10 @@ namespace OpenworldCrime.Interiors
             bool open = StoryProgress.GunShopUnlocked;
             Set(entrance, open);
             Set(GetComponent<OpenworldCrime.UI.MapBlip>(), open);
-            Set(GetComponent<MapIcon>(), open);
+            MapIcon icon = GetComponent<MapIcon>();
+            Set(icon, open);
+            // Open: on the minimap and the full map even while the other places are hidden.
+            if (icon != null) icon.storyUnlocked = open;
             foreach (string child in DoorVisuals)
             {
                 Transform t = transform.Find(child);

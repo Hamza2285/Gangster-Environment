@@ -12,11 +12,9 @@ namespace OpenworldCrime.Vehicles
     [DisallowMultipleComponent]
     public class WindshieldCrashSensor : MonoBehaviour
     {
-        // Only a crash at (nearly) full speed throws him out: the car must have been doing at least this share of its own top
-        // speed (RCC max speed, which the cars really reach) just before the hit ...
-        public static float TopSpeedShare = 0.85f;
-        // ... and never less than this (km/h), whatever the car.
-        public static float MinSpeedKmh = 140f;
+        // Only a crash at high speed throws him out: the car must have been doing at least this (km/h, as the speedometer
+        // shows it) just before the hit, whatever the car.
+        public static float MinSpeedKmh = 160f;
         // The hit must kill at least this share of that speed along the car's forward direction (a hard stop, not a scrape) ...
         public static float MinSpeedLossShare = 0.6f;
         // ... and at least this much (km/h).
@@ -70,8 +68,7 @@ namespace OpenworldCrime.Vehicles
             float after = Vector3.Dot(body.linearVelocity, forward);
             float beforeKmh = before * 3.6f;
             float lostKmh = (before - after) * 3.6f;
-            float needKmh = Mathf.Max(MinSpeedKmh, rcc != null ? rcc.maxspeed * TopSpeedShare : MinSpeedKmh);
-            if (beforeKmh < needKmh || lostKmh < Mathf.Max(MinSpeedLossKmh, beforeKmh * MinSpeedLossShare)) return;
+            if (beforeKmh < MinSpeedKmh || lostKmh < Mathf.Max(MinSpeedLossKmh, beforeKmh * MinSpeedLossShare)) return;
             driver.TryWindshieldEject(velocityBefore, lostKmh);
         }
 

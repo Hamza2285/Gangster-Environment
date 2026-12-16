@@ -95,6 +95,8 @@ public class GameMapUI : MonoBehaviour
     GameObject fullPanel;
     RectTransform fullViewport, fullMap, fullPlayer, fullMarker, fullTaxi, fullPing;
     RectTransform findPlayerButton, zoomInButton, zoomOutButton, fullSliderArea, fullSliderTrack, fullSliderKnob;
+    RectTransform legendPanel;
+    string legendKey;
     Image fullPingImage;
     UIRouteLine fullRoute;
     float fullZoom = 1f;
@@ -189,8 +191,15 @@ public class GameMapUI : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
-    public void ShowMessage(string text, float seconds = 3.5f)
+    // Out of the map the message goes to the top-right notification panel (sender: GPS, TAXI, ...); on the open map it stays
+    // in the map's own message line, where the player is looking.
+    public void ShowMessage(string text, float seconds = 3.5f, string sender = "INFO")
     {
+        if (!IsMapOpen && !chooseDestinationMode && OpenworldCrime.Story.Missions.MissionHud.CanShowNotice)
+        {
+            OpenworldCrime.Story.Missions.MissionHud.ShowNotice(sender, text, seconds);
+            return;
+        }
         messageText.text = text;
         messageUntil = Time.unscaledTime + seconds;
     }
@@ -230,6 +239,34 @@ public class GameMapUI : MonoBehaviour
     // that opens the full map.
     bool? laidOutMobile;
     public RectTransform MinimapRect => miniRoot;
+
+    // ---- Turned off for now: the missions will unlock them later ----
+    /// <summary>The places on the minimap and the full map (food, garages, shops, showroom, races, club, airport,
+    /// helicopters, parachutes). Off: only you, your waypoint and route, your taxi, the mission markers and the police show.</summary>
+    public static bool ShowPlaceIcons = false;
+    /// <summary>The MAP INFO box on the full map.</summary>
+    public static bool ShowMapInfo = false;
+
+    /// <summary>Is this blip a place (hidden while ShowPlaceIcons is off)? Mission markers, race gates, police and areas are not.</summary>
+    public static bool IsPlaceBlip(OpenworldCrime.UI.MapBlip blip)
+    {
+        if (blip == null || blip.Icon == null || blip.WorldRadius > 0f) return false;
+        if (blip.name.StartsWith("MissionMarker") || blip.name == "Checkpoint Blip") return false;
+        for (var t = blip.transform; t != null; t = t.parent) if (t.name.Contains("Police")) return false;
+        return true;
+    }
+
+    /// <summary>The bottom edge of the minimap on screen, in pixels from the top (phones: the objective panel goes under it).</summary>
+    public float MinimapBottomFromTop
+    {
+        get
+        {
+            if (miniRoot == null || !miniRoot.gameObject.activeInHierarchy) return -1f;
+            var corners = new Vector3[4];
+            miniRoot.GetWorldCorners(corners);
+            return Screen.height - corners[0].y;
+        }
+    }
 
     void LayOutMinimap(bool mobile)
     {
@@ -293,6 +330,8 @@ public class GameMapUI : MonoBehaviour
 
     void ToggleMap()
     {
+        // Not while the phone is out (the minimap stays on screen beside it, but tapping it does nothing).
+        if (!IsMapOpen && !chooseDestinationMode && PhoneUI.IsOpen) return;
         IsMapOpen = !IsMapOpen;
         fullPanel.SetActive(IsMapOpen);
         draggingSlider = pressingMap = false;
@@ -300,6 +339,7 @@ public class GameMapUI : MonoBehaviour
         {
             FitMapToScreen();
             CenterOnPlayer();
+            RefreshLegend();
         }
         if (!IsMapOpen) closedFrame = Time.frameCount;
         else openedFrame = Time.frameCount;
@@ -346,6 +386,7 @@ public class GameMapUI : MonoBehaviour
             else if (Over(zoomInButton, pointer)) SetFullZoom(fullZoom * 1.5f, Vector2.zero);
             else if (Over(zoomOutButton, pointer)) SetFullZoom(fullZoom / 1.5f, Vector2.zero);
             else if (Over(fullSliderArea, pointer)) draggingSlider = true;
+            else if (legendPanel != null && Over(legendPanel, pointer)) { }   // a tap on the map info box is not a tap on the map
             else if (Over(fullViewport, pointer))
             {
                 pressingMap = true;
@@ -455,6 +496,28 @@ public class GameMapUI : MonoBehaviour
         findPingLeft = FindPingSeconds;
     }
 
+    /// <summary>Tutorials: zooms the open full map in (as "Find me" does) and centres it on a world point, as far as the
+    /// map's edges let it (a point by the coast stays a little off centre).</summary>
+    public void FocusFullMap(Vector3 world)
+    {
+        if (!IsMapOpen || fullMap == null) return;
+        fullZoom = Mathf.Clamp(Mathf.Max(fullZoom, FindPlayerZoom), fullMinZoom, MaxFullZoom);
+        ApplyFullZoom();
+        SetFullPan(-FullLocal(world) * fullZoom);
+        routeDirty = true;
+    }
+
+    /// <summary>Where a world point is drawn on the screen (pixels) while the full map is open.</summary>
+    public bool TryFullMapScreenPoint(Vector3 world, out Vector2 screen)
+    {
+        screen = Vector2.zero;
+        if (!IsMapOpen || fullMap == null || fullViewport == null) return false;
+        Canvas root = fullMap.GetComponentInParent<Canvas>().rootCanvas;
+        Camera cam = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
+        screen = RectTransformUtility.WorldToScreenPoint(cam, fullMap.TransformPoint(FullLocal(world)));
+        return RectTransformUtility.RectangleContainsScreenPoint(fullViewport, screen, cam);
+    }
+
     void CenterOnPlayer()
     {
         var player = GamePlayer.Current;
@@ -551,6 +614,11 @@ public class GameMapUI : MonoBehaviour
 
         foreach (var place in MapIcon.All)
         {
+            if (!place.Shown)
+            {
+                if (placeIcons.TryGetValue(place, out var hidden)) foreach (var rect in hidden) if (rect != null) rect.gameObject.SetActive(false);
+                continue;
+            }
             if (!placeIcons.TryGetValue(place, out var rects))
             {
                 var mini = NewGlowIcon("Place " + place.label, miniRing, place.icon, place.tint, place.size);
@@ -568,6 +636,7 @@ public class GameMapUI : MonoBehaviour
             bool onMinimap = inRange && FitsInside(offset, miniRadius - 12f);
             rects[0].gameObject.SetActive(onMinimap);
             if (onMinimap) rects[0].anchoredPosition = offset;
+            rects[1].gameObject.SetActive(true);
             rects[1].anchoredPosition = FullLocal(place.transform.position);
         }
     }
@@ -952,6 +1021,134 @@ public class GameMapUI : MonoBehaviour
         help.rectTransform.anchoredPosition = new Vector2(0f, 6f);
 
         fullPanel.SetActive(false);
+    }
+
+    // Map info, bottom left corner: each kind of icon on the map with what it stands for. Built from what the
+    // map actually shows: the shop / food icons (MapIcon, one row per name with up to three different icons, e.g. the food
+    // stalls) and the blips of the other systems (helicopters, parachutes, airport, races, club, police). Rebuilt on opening
+    // the map only when that set changed.
+    struct LegendIcon
+    {
+        public Sprite sprite, back;
+        public Color color, backColor;
+        public bool glow;
+        public Vector2 size;
+    }
+
+    void RefreshLegend()
+    {
+        if (!ShowMapInfo)
+        {
+            if (legendPanel != null) Destroy(legendPanel.gameObject);
+            legendPanel = null;
+            legendKey = null;
+            return;
+        }
+        var entries = new List<KeyValuePair<string, List<LegendIcon>>>();
+        void Add(string label, LegendIcon icon)
+        {
+            int at = entries.FindIndex(e => e.Key == label);
+            if (at < 0) { entries.Add(new KeyValuePair<string, List<LegendIcon>>(label, new List<LegendIcon>())); at = entries.Count - 1; }
+            var icons = entries[at].Value;
+            if (icons.Count < 3 && !icons.Exists(i => i.sprite == icon.sprite)) icons.Add(icon);
+        }
+
+        Add("You", new LegendIcon { sprite = arrowSprite, color = Color.white, size = Vector2.one * 26f });
+        Add("Destination", new LegendIcon { sprite = diamondSprite, color = markerColor, size = Vector2.one * 22f });
+        Add("GPS route", new LegendIcon { color = routeArrowColor, size = new Vector2(30f, 7f) });
+        Add("Your taxi", new LegendIcon { sprite = circleSprite, color = taxiColor, size = Vector2.one * 16f });
+        foreach (var place in MapIcon.All)
+            if (place != null && place.Shown && place.icon != null && !string.IsNullOrEmpty(place.label))
+                Add(place.label, new LegendIcon { sprite = place.icon, color = place.tint, glow = true, size = Vector2.one * 26f });
+        foreach (var blip in OpenworldCrime.UI.MapBlip.Active)
+            if (blip != null && blip.Icon != null && blip.WorldRadius <= 0f && (ShowPlaceIcons || !IsPlaceBlip(blip)))
+            {
+                // Blips with their own background (the soft glow of the races and the club) look like the place icons;
+                // the others sit on a coloured disc.
+                bool glow = blip.BackgroundSprite != null;
+                Add(BlipLabel(blip), new LegendIcon { sprite = blip.Icon, color = blip.IconColour, glow = glow, back = glow ? null : circleSprite, backColor = blip.BackgroundColour, size = Vector2.one * 26f });
+            }
+
+        var key = new System.Text.StringBuilder();
+        foreach (var e in entries)
+        {
+            key.Append(e.Key);
+            foreach (var i in e.Value) key.Append('|').Append(i.sprite != null ? i.sprite.GetInstanceID() : 0);
+            key.Append(';');
+        }
+        if (legendPanel != null && key.ToString() == legendKey) return;
+        legendKey = key.ToString();
+        if (legendPanel != null) Destroy(legendPanel.gameObject);
+
+        const float column = 256f, row = 38f, pad = 12f, title = 34f;
+        int columns = entries.Count > 8 ? 3 : 2;
+        int rows = (entries.Count + columns - 1) / columns;
+        legendPanel = NewRect("Map Info", fullPanel.transform);
+        legendPanel.anchorMin = legendPanel.anchorMax = legendPanel.pivot = new Vector2(0f, 0f);
+        legendPanel.sizeDelta = new Vector2(column * columns + pad * 2f, title + rows * row + pad);
+        legendPanel.anchoredPosition = new Vector2(20f, 58f);   // bottom left corner, above the help strip
+        var bg = legendPanel.gameObject.AddComponent<Image>();
+        bg.color = new Color(0.05f, 0.03f, 0.08f, 0.93f);
+        bg.raycastTarget = false;
+
+        var heading = NewText("MAP INFO", legendPanel, 20, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.7f));
+        heading.fontStyle = FontStyle.Bold;
+        var h = heading.rectTransform;
+        h.anchorMin = h.anchorMax = h.pivot = new Vector2(0f, 1f);
+        h.sizeDelta = new Vector2(200f, title);
+        h.anchoredPosition = new Vector2(pad + 4f, -2f);
+
+        for (int index = 0; index < entries.Count; index++)
+        {
+            var holder = NewRect("Info " + entries[index].Key, legendPanel);
+            holder.anchorMin = holder.anchorMax = holder.pivot = new Vector2(0f, 1f);
+            holder.sizeDelta = new Vector2(column, row);
+            holder.anchoredPosition = new Vector2(pad + (index % columns) * column, -(title + (index / columns) * row));
+            var text = NewText(entries[index].Key, holder, 21, TextAnchor.MiddleLeft, Color.white).rectTransform;
+            text.anchorMin = text.anchorMax = text.pivot = new Vector2(0f, 0.5f);
+            text.sizeDelta = new Vector2(column - 100f, row);
+            text.anchoredPosition = new Vector2(98f, 0f);
+
+            var icons = entries[index].Value;
+            for (int slot = 0; slot < icons.Count; slot++)
+            {
+                var i = icons[slot];
+                RectTransform icon;
+                if (i.glow) icon = NewGlowIcon("Icon", holder, i.sprite, i.color, i.size.x);
+                else if (i.back != null)
+                {
+                    icon = NewImage("Icon", holder, i.back, i.backColor, i.size.x);
+                    NewImage("Symbol", icon, i.sprite, i.color, i.size.x * 0.72f).GetComponent<Image>().preserveAspect = true;
+                }
+                else
+                {
+                    icon = NewImage("Icon", holder, i.sprite, i.color, 1f);
+                    icon.sizeDelta = i.size;
+                }
+                icon.anchorMin = icon.anchorMax = new Vector2(0f, 0.5f);
+                icon.anchoredPosition = new Vector2(16f + slot * 28f, 0f);
+            }
+        }
+    }
+
+    // What a blip stands for, from its icon (the blips have no name of their own), else from its object's name.
+    static string BlipLabel(OpenworldCrime.UI.MapBlip blip)
+    {
+        for (var t = blip.transform; t != null; t = t.parent)
+            if (t.name.IndexOf("Police", System.StringComparison.OrdinalIgnoreCase) >= 0) return "Police";
+        string icon = blip.Icon.name;
+        if (icon.Contains("Helipad")) return "Helicopter";
+        if (icon.Contains("Parachute")) return "Parachute";
+        if (icon.Contains("Airport")) return "Airport";
+        if (icon.Contains("RaceFlag")) return "Street race";
+        if (icon.Contains("Club")) return "Night club";
+        string name = blip.name == "Map Icon" && blip.transform.parent != null ? blip.transform.parent.name : blip.name;
+        if (name.StartsWith("MissionMarker")) return "Mission";      // the story missions' "?" and objective markers
+        int cut = name.IndexOf(" - ");
+        if (cut > 0) name = name.Substring(0, cut);
+        cut = name.IndexOf(" (");
+        if (cut > 0) name = name.Substring(0, cut);
+        return name;
     }
 
     void BuildFullMapSideBar(RectTransform panel)

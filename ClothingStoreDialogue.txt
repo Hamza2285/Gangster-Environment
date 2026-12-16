@@ -1,0 +1,87 @@
+MIAMI CLOTHING STORE - VOICE LINES
+Pattern: FILE_NAME | SPEAKER | LINE
+
+SPEAKERS
+STAFF_F | Shop assistant, woman, 20s, friendly and upbeat
+STAFF_M | Cashier, man, 30s, smooth and laid-back
+CUST_A | Customer, woman, 20s, chatty
+CUST_B | Customer, man, 20s, relaxed
+CUST_C | Customer, older woman, 50s, picky
+CUST_D | Customer, man, 30s, fashion fan
+
+[1. PLAYER WALKS IN - staff greeting, one at random]
+staff_greet_01 | STAFF_F | Hey, welcome in! New collection just dropped. Take a look around.
+staff_greet_02 | STAFF_F | Welcome to Miami Clothing! Let me know if you need a size.
+staff_greet_03 | STAFF_M | Hey there. Everything on the left wall is new this week.
+staff_greet_04 | STAFF_M | Welcome back! Good timing, we restocked this morning.
+staff_greet_05 | STAFF_F | Oh, nice look already. Let's make it even better.
+
+[2. CUSTOMERS TALKING - Conversation A, two friends]
+amb_a_01 | CUST_A | Okay, be honest. Does this jacket make me look rich?
+amb_a_02 | CUST_B | It makes you look like you owe someone money.
+amb_a_03 | CUST_A | That's the same thing in this city.
+amb_a_04 | CUST_B | Fair. Buy it.
+
+[2. CUSTOMERS TALKING - Conversation B, the shoe hunt]
+amb_b_01 | CUST_D | They only have these in white. White shoes, in this city?
+amb_b_02 | CUST_B | Just don't walk anywhere. Take a taxi everywhere.
+amb_b_03 | CUST_D | With what money? I just spent it on the shoes.
+
+[2. CUSTOMERS TALKING - Conversation C, picky customer and staff]
+amb_c_01 | CUST_C | Do you have this in a colour that isn't neon?
+amb_c_02 | STAFF_F | Honestly? Not this season. Neon is everything right now.
+amb_c_03 | CUST_C | Everything was beige when I was young, and we were happy.
+amb_c_04 | STAFF_F | I can find you a lovely black one. Very classic.
+
+[2. CUSTOMERS TALKING - Conversation D, date night]
+amb_d_01 | CUST_A | I need something for tonight. Rooftop party at the club.
+amb_d_02 | CUST_D | The red one. Trust me, the red one.
+amb_d_03 | CUST_A | You said that last time and I looked like a fire truck.
+amb_d_04 | CUST_D | A very popular fire truck.
+
+[2. CUSTOMERS TALKING - Conversation E, cashier small talk]
+amb_e_01 | CUST_B | Busy day?
+amb_e_02 | STAFF_M | Since the boardwalk got fixed, everybody wants to look good on the beach.
+amb_e_03 | CUST_B | Can't blame them. You only live once.
+amb_e_04 | STAFF_M | Twice, if you dress right.
+
+[2. CUSTOMERS TALKING - Conversation F, gossip]
+amb_f_01 | CUST_A | Did you hear the cops chased somebody down Ocean Drive again?
+amb_f_02 | CUST_C | Every day there's something. I just want to buy a scarf in peace.
+amb_f_03 | CUST_A | Get the gold one. If there's trouble, at least you'll look expensive.
+
+[3. SINGLE BACKGROUND LINES - now and then]
+amb_one_01 | CUST_D | No way, this was on a billboard downtown.
+amb_one_02 | CUST_A | Where are the changing rooms? Oh, there.
+amb_one_03 | CUST_B | Fifty dollars for a T-shirt? It better come with a car.
+amb_one_04 | CUST_C | Young man, is this made of real leather?
+amb_one_05 | STAFF_F | Mediums are on the second rack, darling.
+amb_one_06 | STAFF_M | Next in line, please.
+
+[4. PLAYER TRIES SOMETHING ON]
+try_01 | STAFF_F | Ooh, that suits you.
+try_02 | STAFF_F | Turn around, let me see. Yes. Very nice.
+try_03 | STAFF_M | That's one of our best sellers. Good eye.
+try_04 | CUST_A | Okay, that actually looks good.
+try_05 | CUST_D | Bold choice. I respect it.
+
+[5. PLAYER BUYS SOMETHING]
+buy_01 | STAFF_M | Good choice. You're going to turn heads.
+buy_02 | STAFF_F | Love it! Wear it out of here, you look great.
+buy_03 | STAFF_M | Thanks for shopping with us. Come back soon.
+buy_04 | STAFF_F | That one just sold out, you got the last one!
+buy_05 | STAFF_M | Fresh fit, fresh start. Enjoy.
+buy_06 | CUST_B | Damn, I wanted that one.
+buy_07 | CUST_A | Ugh, you got it first. Looks good though.
+
+[6. PLAYER CAN'T AFFORD IT]
+broke_01 | STAFF_M | Sorry, card says no. Maybe something from the sale rack?
+broke_02 | STAFF_F | Ooh, not quite enough. Come back when payday hits!
+broke_03 | STAFF_M | Looks like that one's out of budget today.
+broke_04 | CUST_B | Ha, been there.
+
+[7. PLAYER LEAVES THE SHOP]
+bye_01 | STAFF_F | Bye! Stay stylish out there.
+bye_02 | STAFF_M | Take care. Don't get that outfit dirty.
+bye_03 | STAFF_F | See you next time!
+bye_04 | STAFF_M | Come back when the next collection drops.

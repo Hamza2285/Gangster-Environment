@@ -200,7 +200,12 @@ public static class GameInput
     public static bool OutfitDown => KeyDown(KeyCode.O);
     public static bool WatchOptionDown => KeyDown(KeyCode.Alpha1) || Touch("M_Watch");
     public static bool SkipOptionDown => KeyDown(KeyCode.Alpha2) || Touch("M_Skip");
-    public static bool CancelDown => KeyDown(KeyCode.Escape) || Touch("M_Cancel");
+    // Escape is also the Android Back button (old Input Manager).
+    public static bool CancelDown => KeyDown(KeyCode.Escape) || Touch("M_Cancel")
+#if ENABLE_LEGACY_INPUT_MANAGER
+        || Input.GetKeyDown(KeyCode.Escape)
+#endif
+        ;
     // Starting a mission (the ambulance): E, or the START MISSION button.
     public static bool MissionDown => KeyDown(KeyCode.E) || Touch("M_Mission");
 
