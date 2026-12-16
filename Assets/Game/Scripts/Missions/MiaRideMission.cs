@@ -5,16 +5,16 @@ using OpenworldCrime.Player;
 using OpenworldCrime.Police;
 using OpenworldCrime.Vehicles;
 using UnityEngine;
-using UnityEngine.Animations;
-using UnityEngine.Playables;
 using UnityEngine.UI;
 
 // Switched off for now: randomCalls (Inspector) is false, so she never calls.
 // Side mission "Mia's ride". Some minutes into free roam (after the intro, while Jason is playing and nothing else is on) Mia
 // phones: she wants a lift to the clothes store. Answered (Enter / tap):
 // 1. she waits on a pavement somewhere in the city - marker, route, a time limit to get there in a car;
-// 2. pulled up beside her (stopped), she walks over and gets in the passenger seat; they talk on the way;
-// 3. stopped at the clothing store, she gets out and walks in: cash, more for a quick ride.
+// 2. stopped near her: a short cutscene, she runs round whatever is in the way to the passenger door, opens it and gets in;
+//    they talk on the way;
+// 3. stopped at the clothing store: another one, she gets out and walks off, the screen blinks and she is gone: cash, more for
+//    a quick ride.
 // It fails (her line, she leaves) if he is too late, wrecks the car with her in it, gets the cops on them, or leaves her in the
 // car. A missed call (not answered in time) or a failure: she calls again later. Every line has a recording (voices[] by line).
 // Built and wired by Game/Mia Ride Mission Setup.
@@ -22,6 +22,8 @@ public class MiaRideMission : MonoBehaviour
 {
     public static MiaRideMission Instance { get; private set; }
     public static bool Running => Instance != null && Instance.stage != Stage.Idle;
+    /// <summary>The ride itself is on (the call has been answered).</summary>
+    public static bool Riding => Instance != null && Instance.stage > Stage.Ringing;
 
     [Header("When she calls (seconds of free roam)")]
     [Tooltip("Off: Mia never phones on her own, so the ride never starts (Call Now in the component menu still works for testing).")]
@@ -45,6 +47,8 @@ public class MiaRideMission : MonoBehaviour
     public float pickupBaseSeconds = 50f, pickupSecondsPerMetre = 0.14f;
     [Tooltip("Seconds he may be out of the car with her in it.")]
     public float leftAloneSeconds = 20f;
+    [Tooltip("Metres he may walk away from the car with her in it before the ride fails.")]
+    public float leaveDistance = 35f;
     public int reward = 400, quickBonus = 300;
     [Tooltip("The quick bonus fades out over this many seconds of the whole ride.")]
     public float quickSeconds = 150f;
@@ -86,7 +90,9 @@ public class MiaRideMission : MonoBehaviour
     float pickupDeadline, rideStarted, outOfCarSince = -1f;
     IVehicleController rideVehicle;
     GameObject mia;
-    PlayableGraph seatGraph;
+    GameObject leaving;      // after a failed ride: walking off on her own, gone once out of sight
+    OpenworldCrime.Story.Missions.MissionArrow carArrow;   // over the car while he is out of it with her inside
+    CarPassenger passenger;
     AudioSource voice;
     Coroutine talk;
 
@@ -110,7 +116,9 @@ public class MiaRideMission : MonoBehaviour
     void OnDestroy()
     {
         if (Instance == this) Instance = null;
-        if (seatGraph.IsValid()) seatGraph.Destroy();
+        EndScene();
+        HideCarArrow();
+        if (leaving != null) Destroy(leaving);
         if (stage != Stage.Idle) CharacterSwitcher.BlockedReason = null;
     }
 
@@ -191,6 +199,7 @@ public class MiaRideMission : MonoBehaviour
         BuildHud();
         CharacterSwitcher.BlockedReason = "Mia is waiting for you";
         stage = Stage.ToPickup;
+        if (leaving != null) Destroy(leaving);
         mia = MakeMia();
         PlaceStanding(pickupSpot, Flat(GamePlayer.Current.transform.position - pickupSpot));
         float distance = Flat(pickupSpot - driver.transform.position).magnitude;
@@ -224,7 +233,7 @@ public class MiaRideMission : MonoBehaviour
         SetObjective("");
         ClearMarker();
         Say(PickupFirst, PickupFirst + 1);
-        yield return Board();
+        yield return BoardScene();
         if (mia == null) { yield return Fail("Mia couldn't get in", -1); yield break; }
 
         // 3. To the store.
@@ -244,13 +253,18 @@ public class MiaRideMission : MonoBehaviour
             if (!aboard)
             {
                 if (outOfCarSince < 0f) outOfCarSince = Time.time;
+                // A pink arrow over the car: get back in.
+                if (carArrow == null && RideBody() != null) carArrow = OpenworldCrime.Story.Missions.MissionArrow.Show(RideBody(), 0.9f, 0.9f);
                 float left = leftAloneSeconds - (Time.time - outOfCarSince);
-                SetObjective("Get back in the car");
+                float away = RideBody() != null ? Flat(driver.transform.position - RideBody().position).magnitude : 0f;
+                SetObjective(away > leaveDistance * 0.6f ? "Go back to the car - Mia is waiting" : "Get back in the car");
                 timer.text = Clock(Mathf.Max(0f, left));
-                if (left <= 0f) { yield return Fail("You left Mia waiting", FailLate, true); yield break; }
+                if (away > leaveDistance) { HideCarArrow(); yield return Fail("You left Mia behind", FailLate, true); yield break; }
+                if (left <= 0f) { HideCarArrow(); yield return Fail("You left Mia waiting", FailLate, true); yield break; }
                 yield return null;
                 continue;
             }
+            HideCarArrow();
             outOfCarSince = -1f;
             timer.text = "";
             float near = Flat(RideBody().position - storeStop).magnitude;
@@ -273,8 +287,7 @@ public class MiaRideMission : MonoBehaviour
         ClearMarker();
         if (talk != null) { StopCoroutine(talk); talk = null; }
         Say(DropFirst, DropFirst + 2);
-        yield return new WaitForSeconds(0.6f);
-        yield return GetOut(storeDoor, true);
+        yield return DropOffScene();
         int pay = reward + Mathf.RoundToInt(quickBonus * Mathf.Clamp01(1f - (Time.time - rideStarted) / quickSeconds));
         var money = OpenworldCrime.Economy.MoneyManager.Instance;
         if (money != null) money.Add(pay);
@@ -286,22 +299,37 @@ public class MiaRideMission : MonoBehaviour
 
     IEnumerator Fail(string why, int line, bool sheIsAboard = false)
     {
+        HideCarArrow();
         ClearMarker();
         SetObjective("");
         if (timer != null) timer.text = "";
         Banner("RIDE FAILED", why, 3.5f);
         // Too late: she says it over the phone (she is gone from her spot). In the car: she gets out and walks off.
         if (line >= 0) Say(line, line, line == FailLate && !sheIsAboard);
-        if (mia != null && sheIsAboard) yield return GetOut(Away(), false);
+        if (mia != null && sheIsAboard) yield return WalkOut();
         while (talk != null) yield return null;
         yield return new WaitForSeconds(2f);
+        // She goes on along the pavement by herself and is only gone once nobody sees her (also when she was still waiting).
+        if (mia != null)
+        {
+            leaving = mia;
+            mia = null;
+            StartCoroutine(Stroll(leaving));
+        }
         Finish(retryAfter);
+    }
+
+    void HideCarArrow()
+    {
+        if (carArrow != null) Destroy(carArrow.gameObject);
+        carArrow = null;
     }
 
     void Finish(Vector2 nextCall)
     {
+        EndScene();
+        HideCarArrow();
         if (mia != null) Destroy(mia);
-        if (seatGraph.IsValid()) seatGraph.Destroy();
         mia = null;
         rideVehicle = null;
         outOfCarSince = -1f;
@@ -323,7 +351,10 @@ public class MiaRideMission : MonoBehaviour
             float d = Flat(s.position - from).magnitude;
             if (d >= pickupMinDistance && d <= pickupMaxDistance) candidates.Add(s.position);
         }
-        // A spot by a road (she has to be reachable by car), on open pavement.
+        // A spot by a road (she has to be reachable by car), on open pavement, from where she can walk to the road: some of the
+        // spots are behind a shop front.
+        bool found = false;
+        int walks = 0;
         for (int tries = 0; tries < 30 && candidates.Count > 0; tries++)
         {
             int i = Random.Range(0, candidates.Count);
@@ -332,10 +363,12 @@ public class MiaRideMission : MonoBehaviour
             if (RoadNetwork.Instance == null || !RoadNetwork.Instance.TryFindNearest(c, out RoadNetwork.RoadPoint road)) continue;
             if (Flat(road.position - c).magnitude > 14f) continue;
             if (Physics.CheckCapsule(c + Vector3.up * 0.4f, c + Vector3.up * 1.6f, 0.35f, ~(1 << 2), QueryTriggerInteraction.Ignore)) continue;
-            pickupSpot = c;
-            return true;
+            bool reachable = StreetPath.Find(c, road.position, route);
+            if (reachable || !found) pickupSpot = c;
+            found = true;
+            if (reachable || ++walks >= 8) break;
         }
-        return false;
+        return found;
     }
 
     bool FindStore(Vector3 from)
@@ -366,14 +399,6 @@ public class MiaRideMission : MonoBehaviour
         return "the " + n.Trim();
     }
 
-    // Away from the car, on the pavement side, for a walk off.
-    Vector3 Away()
-    {
-        Transform car = RideBody();
-        if (car == null) return mia != null ? mia.transform.position + mia.transform.forward * 10f : Vector3.zero;
-        return car.position + PassengerSide() * 12f - car.forward * 6f;
-    }
-
     // ---------- Mia ----------
 
     GameObject MakeMia()
@@ -397,11 +422,16 @@ public class MiaRideMission : MonoBehaviour
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
         }
-        sitClip = source.sitClip;
+        // What traffic brakes for while she is in the road (TrafficObstacleSensor); off while she sits in the car.
+        var body = puppet.AddComponent<CapsuleCollider>();
+        body.center = new Vector3(0f, 0.85f, 0f);
+        body.height = 1.7f;
+        body.radius = 0.25f;
+        body.enabled = false;
+        passenger = puppet.AddComponent<CarPassenger>();
+        passenger.Setup(driver, Resources.Load<AnimationClip>("Mia/Passenger_GetIn"), source.sitClip, Resources.Load<AnimationClip>("Mia/Passenger_GetOut"));
         return puppet;
     }
-
-    AnimationClip sitClip;
 
     void PlaceStanding(Vector3 at, Vector3 facing)
     {
@@ -411,14 +441,23 @@ public class MiaRideMission : MonoBehaviour
         Walk(false);
     }
 
-    // Her own locomotion controller (no controller script drives it: the parameters are set here).
-    void Walk(bool walking)
+    float gait;
+
+    // Her own locomotion controller (no controller script drives it: the parameters are set here). 0 stands, 0.5 walks, 1 runs.
+    void Gait(float target, float perSecond = 4f)
     {
         var animator = mia != null ? mia.GetComponent<Animator>() : null;
         if (animator == null) return;
-        SetFloat(animator, "InputMagnitude", walking ? 0.5f : 0f);
-        SetFloat(animator, "InputVertical", walking ? 0.5f : 0f);
-        SetBool(animator, "IsGrounded", true);
+        gait = Mathf.MoveTowards(gait, target, perSecond * Time.deltaTime);
+        animator.SetFloat("InputMagnitude", gait);
+        animator.SetFloat("InputVertical", gait);
+        animator.SetBool("IsGrounded", true);
+    }
+
+    void Walk(bool walking)
+    {
+        gait = walking ? 0.5f : 0f;
+        Gait(gait);
     }
 
     void FaceToward(Vector3 target)
@@ -441,110 +480,460 @@ public class MiaRideMission : MonoBehaviour
         return car.right * (x > 0f ? -1f : 1f);
     }
 
-    // She walks to the passenger door and is seated.
-    IEnumerator Board()
+    // ---------- On foot ----------
+
+    const float RunSpeed = 3.9f, WalkSpeed = 1.45f;
+    readonly List<Vector3> route = new List<Vector3>();
+
+    // She runs (or walks) there round cars, posts, walls and people. The way is looked for again as things move, and she lets
+    // a moving car pass. Ends there, after the time limit, or when the scene is skipped. Check arrived.
+    IEnumerator GoTo(Vector3 goal, bool run, float seconds)
+    {
+        arrived = false;
+        float lookAgain = 0f, speed = 0f;
+        for (float t = 0f; t < seconds && mia != null && !skip; t += Time.deltaTime)
+        {
+            if (t >= lookAgain)
+            {
+                // No way there costs a full search: not so often then.
+                lookAgain = t + (StreetPath.Find(mia.transform.position, goal, route) ? 0.4f : 1.2f);
+                if (route.Count > 0) route.RemoveAt(0);   // where she is
+            }
+            float left = Flat(goal - mia.transform.position).magnitude;
+            if (left < 0.35f) { arrived = true; break; }
+            while (route.Count > 0 && Flat(route[0] - mia.transform.position).magnitude < 0.3f) route.RemoveAt(0);
+            if (route.Count == 0) { Gait(0f); speed = 0f; yield return null; continue; }   // as close as she can get for now
+
+            Vector3 to = Flat(route[0] - mia.transform.position).normalized;
+            mia.transform.rotation = Quaternion.RotateTowards(mia.transform.rotation, Quaternion.LookRotation(to), 520f * Time.deltaTime);
+            float ahead = Mathf.Clamp01(Vector3.Dot(mia.transform.forward, to));
+            bool wait = CarComing(to);
+            // Out of the run for the last steps.
+            float wanted = wait ? 0f : run ? Mathf.Lerp(WalkSpeed, RunSpeed, Mathf.InverseLerp(0.5f, 2f, left)) : WalkSpeed;
+            speed = Mathf.MoveTowards(speed, wanted * Mathf.Lerp(0.2f, 1f, ahead), 9f * Time.deltaTime);
+            Gait(speed < 0.1f ? 0f : speed <= WalkSpeed ? 0.5f * speed / WalkSpeed : Mathf.Lerp(0.5f, 1f, Mathf.InverseLerp(WalkSpeed, RunSpeed, speed)), 6f);
+            Vector3 step = mia.transform.position + to * (speed * Time.deltaTime);
+            if (StreetPath.Ground(step, out Vector3 ground)) step.y = Mathf.MoveTowards(mia.transform.position.y, ground.y, 2.5f * Time.deltaTime);
+            mia.transform.position = step;
+            yield return null;
+        }
+        // Out of the walk (no walking on the spot while she stands there).
+        while (mia != null && gait > 0.01f) { Gait(0f, 4f); yield return null; }
+    }
+
+    bool arrived;
+    static readonly Collider[] near = new Collider[16];
+
+    // Something is driving across just in front of her.
+    bool CarComing(Vector3 way)
+    {
+        int count = Physics.OverlapSphereNonAlloc(mia.transform.position + way * 2.2f + Vector3.up * 0.8f, 2f, near, LayerMask.GetMask("Vehicle"), QueryTriggerInteraction.Ignore);
+        Transform own = RideBody();
+        for (int i = 0; i < count; i++)
+        {
+            var body = near[i].attachedRigidbody;
+            if (body != null && body.transform != own && body.linearVelocity.sqrMagnitude > 1.5f) return true;
+        }
+        return false;
+    }
+
+    void Solid(bool on)
+    {
+        var body = mia != null ? mia.GetComponent<CapsuleCollider>() : null;
+        if (body != null) body.enabled = on;
+    }
+
+    // ---------- The two scenes ----------
+
+    // The car stands still, the game's camera and HUD step aside. Tap SKIP (or Esc) to end it.
+    readonly OpenworldCrime.Story.Missions.MissionShotCamera shots = new OpenworldCrime.Story.Missions.MissionShotCamera();
+    bool inScene, skip, carWasKinematic, carWasInvulnerable;
+    Transform shotLook;
+    Vector3 shotAt, shotPoint;
+    float sceneStarted;
+
+    void BeginScene()
+    {
+        if (inScene) return;
+        inScene = true;
+        sceneStarted = Time.time;
+        skip = passenger.Skip = false;
+        GamePlayer.MenuOpen = true;
+        OpenworldCrime.Story.Missions.MissionHud.SetCutscene(true);
+        OpenworldCrime.Story.Missions.MissionHud.OnSkipPressed += SkipScene;
+        PlayerVehicleInteraction.SetExitLock(this, true);
+        if (subtitle != null) subtitle.rectTransform.anchoredPosition = new Vector2(0f, 60f);
+        shots.Begin(42f);
+        HoldCar(true);
+    }
+
+    void EndScene()
+    {
+        if (!inScene) return;
+        inScene = false;
+        rideStarted += Time.time - sceneStarted;   // the scenes do not eat into the quick bonus
+        shotLook = null;
+        GamePlayer.MenuOpen = false;
+        OpenworldCrime.Story.Missions.MissionHud.SetCutscene(false);
+        OpenworldCrime.Story.Missions.MissionHud.OnSkipPressed -= SkipScene;
+        PlayerVehicleInteraction.SetExitLock(this, false);
+        if (subtitle != null) subtitle.rectTransform.anchoredPosition = new Vector2(0f, 400f);
+        shots.End();
+        HoldCar(false);
+    }
+
+    void SkipScene()
+    {
+        skip = true;
+        if (passenger != null) passenger.Skip = true;
+    }
+
+    void HoldCar(bool hold)
+    {
+        Transform car = RideBody();
+        if (car == null) return;
+        var rcc = car.GetComponent<RCC_CarControllerV3>();
+        var body = car.GetComponent<Rigidbody>();
+        var health = car.GetComponent<VehicleHealth>();
+        if (hold)
+        {
+            carWasKinematic = body != null && body.isKinematic;
+            carWasInvulnerable = health != null && health.Invulnerable;
+        }
+        if (rcc != null) rcc.canControl = !hold;
+        if (body != null)
+        {
+            if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+            body.isKinematic = hold || carWasKinematic;
+        }
+        if (health != null) health.Invulnerable = hold || carWasInvulnerable;
+    }
+
+    // She runs to the passenger door and gets in.
+    IEnumerator BoardScene()
     {
         if (mia == null || RideBody() == null) yield break;
-        Walk(true);
-        for (float t = 0f; t < 7f; t += Time.deltaTime)
+        BeginScene();
+        Solid(true);
+        Vector3 door = CarPassenger.DoorSpot(rideVehicle, out Vector3 outward);
+        Vector3 goal = door + outward * 0.45f;
+        DoorShot(door, outward);
+        bool way = StreetPath.Clear(goal) && StreetPath.Find(mia.transform.position, goal, route);
+        if (way)
         {
-            Transform car = RideBody();
-            if (car == null) yield break;
-            Vector3 door = car.position + PassengerSide() * 1.5f + car.forward * 0.1f;
-            Vector3 to = Flat(door - mia.transform.position);
-            if (to.magnitude < 0.45f) break;
-            mia.transform.rotation = Quaternion.Slerp(mia.transform.rotation, Quaternion.LookRotation(to.normalized), Time.deltaTime * 8f);
-            mia.transform.position += mia.transform.forward * Mathf.Min(1.45f * Time.deltaTime, to.magnitude);
-            Ground(mia.transform);
-            yield return null;
+            float distance = Flat(goal - mia.transform.position).magnitude;
+            if (distance > 3f)
+            {
+                RunShot(mia.transform.position, goal);
+                yield return GoTo(goal, true, 12f);
+            }
+            else yield return GoTo(goal, false, 5f);
+            way = arrived;
         }
-        Seat();
+        if (!way && !skip)
+        {
+            // No room at the door (parked against a wall): the screen blinks and she is in.
+            yield return Blink(true);
+            skip = true;
+        }
+        Solid(false);
+        gait = 0f;
+        Gait(0f);
+        DoorShot(door, outward);
+        bool blinked = skip;
+        yield return passenger.GetInOrSit(rideVehicle, skip);
+        if (!skip) { yield return new WaitForSeconds(0.5f); yield return Blink(true); blinked = true; }
+        EndScene();
+        if (blinked) yield return Blink(false);
     }
 
-    void Seat()
+    // She gets out, walks off towards the store, and is gone when the screen blinks.
+    IEnumerator DropOffScene()
     {
-        Transform car = RideBody();
-        if (mia == null || car == null) return;
-        Transform seat = rideVehicle.GetDriverSeat();
-        Vector3 local = seat != null ? car.InverseTransformPoint(seat.position) : new Vector3(-0.4f, 0.4f, 0f);
-        local.x = -local.x;
-        mia.transform.SetParent(car, false);
-        mia.transform.localPosition = local;
-        mia.transform.localRotation = seat != null ? Quaternion.Inverse(car.rotation) * seat.rotation : Quaternion.identity;
-        var animator = mia.GetComponent<Animator>();
-        if (animator != null && sitClip != null)
+        if (mia == null || RideBody() == null) yield break;
+        BeginScene();
+        Vector3 door = CarPassenger.DoorSpot(rideVehicle, out Vector3 outward);
+        DoorShot(door, outward);
+        for (float t = 0f; t < 0.7f && !skip; t += Time.deltaTime) yield return null;
+        if (!skip) yield return passenger.GetOut();
+        if (!skip)
         {
-            if (seatGraph.IsValid()) seatGraph.Destroy();
-            seatGraph = PlayableGraph.Create("Mia riding");
-            var output = AnimationPlayableOutput.Create(seatGraph, "Seat", animator);
-            output.SetSourcePlayable(AnimationClipPlayable.Create(seatGraph, sitClip));
-            seatGraph.Play();
+            Solid(true);
+            Vector3 goal = WalkOffGoal(outward);
+            WalkShot(mia.transform.position, goal);
+            yield return GoTo(goal, false, 5.5f);
         }
-        seatHipsLocal = new Vector3(local.x, local.y + 0.55f, local.z);   // until the driver's hips are known
-    }
-
-    Vector3 seatHipsLocal;
-
-    // Seated: hips where the driver's are, mirrored (her bench clip sits lower than a driver), legs in the footwell.
-    void LateUpdate()
-    {
-        if (mia == null || RideBody() == null || !mia.transform.IsChildOf(RideBody())) return;
-        var animator = mia.GetComponent<Animator>();
-        if (animator == null || !animator.isHuman) return;
-        // Every frame, after the animation: her hips where the driver's are, mirrored (her clip sits lower than a driver's
-        // pose; a one-off move would use whatever pose she had the frame she sat down).
-        Transform car = RideBody();
-        var driverAnimator = driver != null && driver.State == VehicleInteractionState.InVehicle ? driver.GetComponent<Animator>() : null;
-        Transform dh = driverAnimator != null && driverAnimator.isHuman ? driverAnimator.GetBoneTransform(HumanBodyBones.Hips) : null;
-        if (dh != null)
-        {
-            Vector3 d = car.InverseTransformPoint(dh.position);
-            if (Mathf.Abs(d.x) > 0.1f) seatHipsLocal = new Vector3(-d.x, d.y, d.z);
-        }
-        Transform mh = animator.GetBoneTransform(HumanBodyBones.Hips);
-        if (mh != null) mia.transform.localPosition += seatHipsLocal - car.InverseTransformPoint(mh.position);
-        Transform body = RideBody();
-        for (int side = 0; side < 2; side++)
-        {
-            Transform thigh = animator.GetBoneTransform(side == 0 ? HumanBodyBones.LeftUpperLeg : HumanBodyBones.RightUpperLeg);
-            Transform shin = animator.GetBoneTransform(side == 0 ? HumanBodyBones.LeftLowerLeg : HumanBodyBones.RightLowerLeg);
-            Transform foot = animator.GetBoneTransform(side == 0 ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
-            if (thigh == null || shin == null || foot == null) continue;
-            float spread = side == 0 ? -0.08f : 0.08f;
-            Point(thigh, shin, body.TransformDirection(new Vector3(spread, 0.1f, 1f)));
-            Point(shin, foot, body.TransformDirection(new Vector3(0f, -0.62f, 0.78f)));
-        }
-    }
-
-    static void Point(Transform bone, Transform next, Vector3 direction) =>
-        bone.rotation = Quaternion.FromToRotation(next.position - bone.position, direction) * bone.rotation;
-
-    // Out of the passenger door onto the pavement side, then a walk (into the store: gone at the door).
-    IEnumerator GetOut(Vector3 walkTo, bool intoStore)
-    {
-        if (mia == null) yield break;
-        Transform car = RideBody();
-        if (seatGraph.IsValid()) seatGraph.Destroy();
-        Vector3 side = car != null ? PassengerSide() : mia.transform.right;
-        if (intoStore && car != null && Vector3.Dot(Flat(walkTo - car.position), side) < 0f) side = -side;   // the kerb side
-        Vector3 start = (car != null ? car.position : mia.transform.position) + side * 2.1f;
-        mia.transform.SetParent(null, true);
-        mia.transform.position = start;
-        Ground(mia.transform);
-        var animator = mia.GetComponent<Animator>();
-        if (animator != null) animator.Rebind();
-        Walk(true);
-        for (float t = 0f; t < 9f && mia != null; t += Time.deltaTime)
-        {
-            Vector3 to = Flat(walkTo - mia.transform.position);
-            if (to.magnitude < 1.2f) break;
-            mia.transform.rotation = Quaternion.Slerp(mia.transform.rotation, Quaternion.LookRotation(to.normalized), Time.deltaTime * 6f);
-            mia.transform.position += mia.transform.forward * 1.4f * Time.deltaTime;
-            Ground(mia.transform);
-            yield return null;
-        }
+        yield return Blink(true);
         if (mia != null) Destroy(mia);
         mia = null;
+        EndScene();
+        yield return new WaitForSecondsRealtime(0.15f);
+        yield return Blink(false);
+    }
+
+    // Trouble on the way: no scene, she gets out once the car stands (at once when it is wrecked) and walks off.
+    IEnumerator WalkOut()
+    {
+        Transform car = RideBody();
+        var health = car != null ? car.GetComponent<VehicleHealth>() : null;
+        bool wrecked = car == null || health != null && health.IsDestroyed;
+        Vector3 outward = mia.transform.right;
+        if (!wrecked)
+        {
+            for (float t = 0f; t < 30f && RideBody() != null && Speed(rideVehicle) > 1.5f && !CarDestroyed(); t += Time.deltaTime) yield return null;
+            if (RideBody() == null || CarDestroyed()) wrecked = true;
+            else if (Speed(rideVehicle) > 1.5f)
+            {
+                // Still driving off (a chase): she does not jump out of a moving car; she is simply gone.
+                if (mia != null) Destroy(mia);
+                mia = null;
+                yield break;
+            }
+        }
+        if (mia == null) yield break;
+        skip = passenger.Skip = false;
+        if (!wrecked)
+        {
+            CarPassenger.DoorSpot(rideVehicle, out outward);
+            yield return passenger.GetOut();
+        }
+        else
+        {
+            passenger.Leave();
+            if (car != null) mia.transform.position = car.position + PassengerSide() * 2.1f;
+            mia.transform.position = Ground(mia.transform.position);
+            mia.transform.rotation = Quaternion.LookRotation(Flat(outward).normalized);
+        }
+        Solid(true);
+        yield return GoTo(WalkOffGoal(outward), false, 7f);
+    }
+
+    bool CarDestroyed()
+    {
+        Transform car = RideBody();
+        var health = car != null ? car.GetComponent<VehicleHealth>() : null;
+        return health != null && health.IsDestroyed;
+    }
+
+    // Where she walks off to: the store's door, else onto the pavement (away from the lanes, not out across the road).
+    Vector3 WalkOffGoal(Vector3 outward)
+    {
+        Vector3 from = mia.transform.position;
+        if (stage == Stage.DropOff)
+        {
+            Vector3 to = storeDoor;
+            Vector3 way = Flat(to - from);
+            if (way.magnitude > 14f) to = from + way.normalized * 14f;   // she is out of sight before that
+            if (way.magnitude > 2f)
+            {
+                StreetPath.Find(from, to, route);
+                if (route.Count > 1 && Flat(route[route.Count - 1] - from).magnitude > 4f) return route[route.Count - 1];
+            }
+        }
+        Vector3 best = from;
+        float bestScore = float.MinValue;
+        foreach (float angle in new[] { 0f, 60f, -60f, 120f, -120f, 180f })
+        {
+            StreetPath.Find(from, from + Quaternion.Euler(0f, angle, 0f) * outward * 10f, route);
+            if (route.Count < 2) continue;
+            Vector3 end = route[route.Count - 1];
+            float length = Flat(end - from).magnitude;
+            if (length < 2f) continue;
+            // Away from the traffic counts most, then how far she gets.
+            float score = Mathf.Min(FromRoad(end), 8f) * 2f + length * 0.5f;
+            if (score > bestScore + 0.5f) { bestScore = score; best = end; }
+        }
+        return best;
+    }
+
+    static float FromRoad(Vector3 p) =>
+        RoadNetwork.Instance != null && RoadNetwork.Instance.TryFindNearest(p, out RoadNetwork.RoadPoint road) ? Flat(road.position - p).magnitude : 0f;
+
+    // After a failed ride: she walks on along the pavement, away from the camera, and is taken away only once she is out of
+    // sight (or far off), never in front of the player. Stops where the way is blocked and waits to be out of sight there.
+    IEnumerator Stroll(GameObject who)
+    {
+        var animator = who.GetComponent<Animator>();
+        Vector3 way = who.transform.forward;
+        if (RoadNetwork.Instance != null && RoadNetwork.Instance.TryFindNearest(who.transform.position, out RoadNetwork.RoadPoint road)) way = road.direction;
+        way = Flat(way);
+        way = way.sqrMagnitude > 0.01f ? way.normalized : Vector3.forward;
+        Camera cam = Camera.main;
+        if (cam != null && Vector3.Dot(way, Flat(who.transform.position - cam.transform.position)) < 0f) way = -way;
+        float speed = 0f, unseen = 0f, look = 0f;
+        Vector3 go = Vector3.zero;
+        for (float t = 0f; t < 45f && who != null; t += Time.deltaTime)
+        {
+            if (Seen(who, Camera.main)) unseen = 0f;
+            else if ((unseen += Time.deltaTime) > 1f) break;
+
+            Vector3 at = who.transform.position;
+            if (t >= look)
+            {
+                // A clear step ahead that does not lead her (closer) into the road.
+                look = t + 0.2f;
+                go = Vector3.zero;
+                float here = Mathf.Min(FromRoad(at), 3.5f) - 0.1f;
+                foreach (float angle in new[] { 0f, 25f, -25f, 50f, -50f })
+                {
+                    Vector3 d = Quaternion.Euler(0f, angle, 0f) * way;
+                    if (StreetPath.Ground(at + d * 0.7f, out Vector3 g) && StreetPath.Clear(g) && FromRoad(g) >= here) { go = d; break; }
+                }
+            }
+            speed = Mathf.MoveTowards(speed, go == Vector3.zero ? 0f : WalkSpeed, 3f * Time.deltaTime);
+            if (go != Vector3.zero)
+            {
+                who.transform.rotation = Quaternion.RotateTowards(who.transform.rotation, Quaternion.LookRotation(go), 240f * Time.deltaTime);
+                Vector3 step = at + who.transform.forward * (speed * Time.deltaTime);
+                if (StreetPath.Ground(step, out Vector3 ground)) step.y = Mathf.MoveTowards(at.y, ground.y, 2.5f * Time.deltaTime);
+                who.transform.position = step;
+            }
+            if (animator != null)
+            {
+                float g = speed < 0.1f ? 0f : 0.5f * Mathf.Clamp01(speed / WalkSpeed);
+                animator.SetFloat("InputMagnitude", g);
+                animator.SetFloat("InputVertical", g);
+                animator.SetBool("IsGrounded", true);
+            }
+            yield return null;
+        }
+        if (who != null) Destroy(who);
+        if (leaving == who) leaving = null;
+    }
+
+    // In the picture: her head or chest in front of the camera, not too far, not behind a wall (a car roof hides only her body).
+    static bool Seen(GameObject who, Camera cam)
+    {
+        if (cam == null) return false;
+        foreach (float height in new[] { 1.6f, 1.1f })
+        {
+            Vector3 point = who.transform.position + Vector3.up * height;
+            Vector3 v = cam.WorldToViewportPoint(point);
+            if (v.z <= 0f || v.z > 45f || v.x < -0.05f || v.x > 1.05f || v.y < -0.05f || v.y > 1.05f) continue;
+            if (!Blocked(cam.transform.position, point, who.transform)) return true;
+        }
+        return false;
+    }
+
+    static readonly RaycastHit[] sight = new RaycastHit[8];
+
+    // Something solid between the camera and her: not the player (his hit boxes), not her own body, not triggers.
+    static bool Blocked(Vector3 from, Vector3 to, Transform who)
+    {
+        int mask = ~(1 << 2 | 1 << LayerMask.NameToLayer("Player") | 1 << LayerMask.NameToLayer("BodyPart"));
+        Vector3 way = to - from;
+        float length = way.magnitude;
+        int count = Physics.RaycastNonAlloc(from, way / Mathf.Max(length, 0.001f), sight, length, mask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+        {
+            Transform hit = sight[i].collider.transform;
+            if (hit.IsChildOf(who) || sight[i].distance > length - 0.4f) continue;
+            return true;
+        }
+        return false;
+    }
+
+    static IEnumerator Blink(bool close)
+    {
+        var blink = ScreenBlink.Instance;
+        if (blink == null) yield break;
+        if (close) yield return blink.Close(0.28f);
+        else yield return blink.Open(0.4f);
+    }
+
+    // ---------- Shots ----------
+
+    // The run from the side, the car and her in the picture.
+    void RunShot(Vector3 from, Vector3 to)
+    {
+        Vector3 way = Flat(to - from), side = Vector3.Cross(Vector3.up, way.normalized);
+        Vector3 middle = (from + to) * 0.5f;
+        float back = Mathf.Clamp(way.magnitude * 0.75f, 4.5f, 9f);
+        Transform car = RideBody();
+        // The side with less of the car in the way first.
+        if (car != null && Vector3.Dot(side, car.position - middle) > 0f) side = -side;
+        Vector3 ahead = way.normalized;
+        Film(mia.transform, 1.05f, to + Vector3.up * 0.4f, from,
+            middle + side * back + Vector3.up * 1.7f,
+            middle - side * back + Vector3.up * 1.7f,
+            middle + side * back * 0.8f + Vector3.up * 2.6f,
+            middle - side * back * 0.8f + Vector3.up * 2.6f,
+            to + ahead * 2f + side * 3.5f + Vector3.up * 2.2f,
+            to + ahead * 2f - side * 3.5f + Vector3.up * 2.2f,
+            from - ahead * 3f + side * 2f + Vector3.up * 2.4f,
+            from - ahead * 3f - side * 2f + Vector3.up * 2.4f,
+            middle + side * back * 0.6f + Vector3.up * 4f,
+            middle - side * back * 0.6f + Vector3.up * 4f);
+    }
+
+    // The passenger door from outside, a little ahead of it or behind it.
+    void DoorShot(Vector3 door, Vector3 outward)
+    {
+        Transform car = RideBody();
+        if (car == null) return;
+        Vector3 ahead = Flat(car.forward).normalized;
+        Film(null, 0f, door + Vector3.up * 0.95f - outward * 0.3f, door,
+            door + outward * 2.6f + ahead * 2.9f + Vector3.up * 1.55f,
+            door + outward * 2.6f - ahead * 3f + Vector3.up * 1.55f,
+            door + outward * 1.6f + ahead * 3.4f + Vector3.up * 1.9f,
+            door + outward * 1.6f - ahead * 3.6f + Vector3.up * 2.1f,
+            door + outward * 0.8f + ahead * 3f + Vector3.up * 3.2f,
+            door + outward * 0.8f - ahead * 3f + Vector3.up * 3.2f);
+    }
+
+    // Walking away: from behind her, over the car if it is in between.
+    void WalkShot(Vector3 from, Vector3 to)
+    {
+        Vector3 way = Flat(to - from);
+        way = way.sqrMagnitude > 0.1f ? way.normalized : mia.transform.forward;
+        Vector3 side = Vector3.Cross(Vector3.up, way);
+        Film(mia.transform, 1.1f, to + Vector3.up * 0.5f, from,
+            from - way * 3f + side * 2.2f + Vector3.up * 2.2f,
+            from - way * 3f - side * 2.2f + Vector3.up * 2.2f,
+            from - way * 2.2f + side * 3.2f + Vector3.up * 2f,
+            from - way * 2.2f - side * 3.2f + Vector3.up * 2f,
+            from + way * 2.5f + side * 5f + Vector3.up * 1.7f,
+            from + way * 2.5f - side * 5f + Vector3.up * 1.7f,
+            from - way * 1.5f + Vector3.up * 3.6f);
+    }
+
+    // Cuts to the first of the places that is free and sees both points (else one of them); follows her, or stays on the first point.
+    void Film(Transform follow, float height, Vector3 point, Vector3 other, params Vector3[] places)
+    {
+        if (shots.Camera == null) return;
+        shotLook = follow;
+        shotAt = places[places.Length - 1];
+        shotPoint = follow != null ? Vector3.up * height : point;
+        Vector3 a = follow != null ? point + Vector3.up * height : point, b = other + Vector3.up * 1.1f;
+        int best = -1;
+        foreach (Vector3 place in places)
+        {
+            if (Physics.CheckSphere(place, 0.35f, ~(1 << 2), QueryTriggerInteraction.Ignore)) continue;
+            // Where she starts counts for more: she has to be in the picture.
+            int seen = (Hidden(place, a) ? 0 : 1) + (Hidden(place, b) ? 0 : 2);
+            if (seen <= best) continue;
+            best = seen;
+            shotAt = place;
+            if (seen == 3) break;
+        }
+        Aim(1f);
+    }
+
+    static bool Hidden(Vector3 from, Vector3 to) =>
+        Physics.Linecast(from, to, out RaycastHit hit, ~(1 << 2 | 1 << LayerMask.NameToLayer("Player")), QueryTriggerInteraction.Ignore) && hit.distance < (to - from).magnitude - 0.6f;
+
+    void Aim(float share)
+    {
+        if (shots.Camera == null) return;
+        Vector3 look = shotLook != null ? shotLook.position + shotPoint : shotPoint;
+        Quaternion to = Quaternion.LookRotation(look - shotAt);
+        Transform cam = shots.Camera.transform;
+        cam.SetPositionAndRotation(shotAt, Quaternion.Slerp(cam.rotation, to, share));
+    }
+
+    void LateUpdate()
+    {
+        if (inScene) Aim(1f - Mathf.Exp(-7f * Time.deltaTime));
     }
 
     // ---------- Talk ----------
@@ -609,8 +998,6 @@ public class MiaRideMission : MonoBehaviour
         return Physics.Raycast(p + Vector3.up * 3f, Vector3.down, out RaycastHit hit, 8f, ~(1 << 2), QueryTriggerInteraction.Ignore) ? hit.point : p;
     }
 
-    static void Ground(Transform t) => t.position = Ground(t.position);
-
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
 
     static string Clock(float seconds) => string.Format("{0}:{1:00}", Mathf.FloorToInt(seconds / 60f), Mathf.FloorToInt(seconds) % 60);
@@ -618,13 +1005,11 @@ public class MiaRideMission : MonoBehaviour
     static void SetMarker(Vector3 at) { if (WaypointSystem.Instance != null) WaypointSystem.Instance.SetMarker(at); }
     static void ClearMarker() { if (WaypointSystem.Instance != null) WaypointSystem.Instance.ClearMarker(); }
 
-    static void SetFloat(Animator a, string name, float v) { foreach (var p in a.parameters) if (p.name == name && p.type == AnimatorControllerParameterType.Float) a.SetFloat(name, v); }
-    static void SetBool(Animator a, string name, bool v) { foreach (var p in a.parameters) if (p.name == name && p.type == AnimatorControllerParameterType.Bool) a.SetBool(name, v); }
 
     static void Toast(string text)
     {
         var map = FindFirstObjectByType<GameMapUI>();
-        if (map != null) map.ShowMessage(text, 3.5f);
+        if (map != null) map.ShowMessage(text, 3.5f, "PHONE");
     }
 
     // Everything but the body (transforms, animator, renderers), in an order Unity accepts (RequireComponent, joints).
@@ -661,10 +1046,14 @@ public class MiaRideMission : MonoBehaviour
 
     // ---------- HUD ----------
 
+    // Shown in the objective panel under the health bars (ObjectivePanel, through the story missions' HUD channel); this
+    // mission's own box in the middle only when there is no panel.
     void SetObjective(string text)
     {
         if (objective == null || objective.text == text) return;
         objective.text = text;
+        OpenworldCrime.Story.Missions.MissionHud.SetObjective(text);
+        if (ObjectivePanel.Instance != null) text = "";
         objectivePanel.SetActive(!string.IsNullOrEmpty(text));
     }
 

@@ -71,7 +71,7 @@ namespace OpenworldCrime.EditorTools.Story
 
             MissionHostile targetA = BuildHostile("Target_Skin3", "Skin3", false, controller, blockers, log);
             MissionHostile targetB = BuildHostile("Target_Skin5", "Skin5", false, controller, blockers, log);
-            MissionHostile targetC = BuildHostile("Target_Skin4", "Skin4", false, controller, blockers, log);
+            MissionHostile targetC = BuildHostile("Target_Skin4", "Skin4", true, controller, blockers, log);   // Big Sal fights back
             MissionHostile guardA = BuildHostile("Guard_Skin2", "Skin2", true, controller, blockers, log);
             MissionHostile guardB = BuildHostile("Guard_Skin3", "Skin3", true, controller, blockers, log);
 
@@ -165,19 +165,20 @@ namespace OpenworldCrime.EditorTools.Story
                 new HitListTarget
                 {
                     name = "Tony Reyes", prefab = targetB, activity = MissionHostile.Activity.Talk,
-                    position = new Vector3(262f, 27.75f, -692f), yaw = 30f, health = 70,
+                    position = new Vector3(265.6f, 27.74f, -688f), yaw = 200f, health = 70,   // east pavement of the corner block
                     killedText = "Tony's last call just ended.",
                 },
                 new HitListTarget
                 {
                     name = "Big Sal", prefab = targetC, activity = MissionHostile.Activity.Talk,
-                    position = new Vector3(946f, 27.75f, 258f), yaw = 270f, health = 110,
+                    // On the pavement in front of building12 (its wall at x 943, the road from x 949): all of them out on it.
+                    position = new Vector3(946f, 27.75f, 258f), yaw = 55f, health = 110,
                     killedText = "Sal's boys can go home now.",
                     guards = new[]
                     {
-                        new HitListGuard { prefab = guardA, offset = new Vector3(-1.4f, 0f, 1.1f), yaw = 110f, activity = MissionHostile.Activity.Listen },
-                        new HitListGuard { prefab = guardB, offset = new Vector3(-1.5f, 0f, -1.2f), yaw = 70f, activity = MissionHostile.Activity.Stand },
-                        new HitListGuard { prefab = guardA, offset = new Vector3(-3.2f, 0f, 0.2f), yaw = 270f, activity = MissionHostile.Activity.Stand },
+                        new HitListGuard { prefab = guardA, offset = new Vector3(1.3f, 0f, 0.9f), yaw = 235f, activity = MissionHostile.Activity.Listen },
+                        new HitListGuard { prefab = guardB, offset = new Vector3(-1.4f, 0f, -1.3f), yaw = 90f, activity = MissionHostile.Activity.Stand },
+                        new HitListGuard { prefab = guardA, offset = new Vector3(0.6f, 0f, 2.8f), yaw = 20f, activity = MissionHostile.Activity.Stand },
                     },
                 },
             };

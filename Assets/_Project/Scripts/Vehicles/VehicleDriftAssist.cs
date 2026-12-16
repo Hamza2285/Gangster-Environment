@@ -11,6 +11,9 @@ namespace OpenworldCrime.Vehicles
     /// - the steer helper (which drags the velocity back in line) relaxes during a slide;
     /// - past the maximum slide angle grip comes back and yaw is damped, so the car drifts instead of spinning round.
     /// Values are in <see cref="VehicleHandlingProfile"/>. Only while the player drives; added by <see cref="RCCVehicleAdapter"/>.
+    /// With <see cref="DriveStyle.Simple"/> chosen (<see cref="DrivingStyleSetting"/>) none of the sliding happens: the rear keeps
+    /// its grip (also on the handbrake), sideways sliding is soaked up, the turn rate is held to what the steering asks for (no
+    /// spins) and the steering is a little calmer at speed.
     /// </summary>
     [DisallowMultipleComponent]
     [DefaultExecutionOrder(-50)] // before RCC's FixedUpdate, which reads these values
@@ -20,6 +23,19 @@ namespace OpenworldCrime.Vehicles
         private Rigidbody body;
         private VehicleHandlingProfile profile;
         private float baseHighSteer, baseHighSteerAt, baseLinear, baseAngular;
+        private float wheelBase = 2.6f;
+
+        [Header("Simple style")]
+        [Tooltip("RCC steer helpers (pull the movement in line with the car) in the simple style: at least these.")]
+        [SerializeField, Range(0f, 1f)] private float simpleSteerHelperLinear = 0.8f;
+        [SerializeField, Range(0f, 1f)] private float simpleSteerHelperAngular = 0.6f;
+        [Tooltip("Share of the steering lock left at Simple Calm Steer Kmh and above.")]
+        [SerializeField, Range(0.3f, 1f)] private float simpleFastSteerShare = 0.75f;
+        [SerializeField, Range(30f, 200f)] private float simpleCalmSteerKmh = 110f;
+        [Tooltip("How fast (1/s) sideways sliding is soaked up.")]
+        [SerializeField, Min(0f)] private float simpleSideGrip = 5f;
+        [Tooltip("The turn rate may exceed what the steering geometry gives by this share (and 0.25 rad/s) before it is damped.")]
+        [SerializeField, Range(0f, 1f)] private float simpleYawAllowance = 0.25f;
         private bool ready, applied;
 
         /// <summary>0 = full grip, 1 = full slide.</summary>
@@ -46,6 +62,12 @@ namespace OpenworldCrime.Vehicles
             baseHighSteerAt = car.highspeedsteerAngleAtspeed;
             baseLinear = car.steerHelperLinearVelStrength;
             baseAngular = car.steerHelperAngularVelStrength;
+            if (car.FrontLeftWheelCollider != null)
+            {
+                Vector3 front = transform.InverseTransformPoint(car.FrontLeftWheelCollider.transform.position);
+                Vector3 rear = transform.InverseTransformPoint(car.RearLeftWheelCollider.transform.position);
+                wheelBase = Mathf.Max(1.5f, front.z - rear.z);
+            }
         }
 
         private void OnDisable() => Restore();
@@ -66,6 +88,12 @@ namespace OpenworldCrime.Vehicles
             bool forward = local.z > 1f;
             SlideAngle = forward && kmh > 5f ? Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg : 0f;
             float steer = car.steerInput;
+
+            if (DrivingStyleSetting.IsSimple)
+            {
+                SimpleStep(kmh, local, forward, steer, dt);
+                return;
+            }
 
             // How much the rear should slide.
             bool handbrake = car.handbrakeInput > 0.5f && kmh > profile.HandbrakeSlideMinKmh;
@@ -111,6 +139,33 @@ namespace OpenworldCrime.Vehicles
                 float over = Mathf.Abs(yaw) - cap;
                 if (over > 0f) body.AddRelativeTorque(Vector3.up * (-Mathf.Sign(yaw) * over * Mathf.Min(profile.SpinDamping, 0.5f / dt)), ForceMode.Acceleration);
             }
+        }
+
+        // The simple style: no slides of any kind, the car goes where it is steered.
+        private void SimpleStep(float kmh, Vector3 local, bool forward, float steer, float dt)
+        {
+            Slide = 0f;
+            // RCC halves the rear grip on the handbrake; doubled back, the handbrake only brakes.
+            float grip = car.handbrakeInput > 0.75f ? 2f : 1f;
+            car.RearLeftWheelCollider.tractionHelpedSidewaysStiffness = grip;
+            car.RearRightWheelCollider.tractionHelpedSidewaysStiffness = grip;
+            car.steerHelperLinearVelStrength = Mathf.Max(baseLinear, simpleSteerHelperLinear);
+            car.steerHelperAngularVelStrength = Mathf.Max(baseAngular, simpleSteerHelperAngular);
+
+            float limit = profile.SteerLockAt(kmh) * Mathf.Lerp(1f, simpleFastSteerShare, Mathf.InverseLerp(30f, simpleCalmSteerKmh, kmh));
+            car.highspeedsteerAngleAtspeed = 0.5f; // RCC's steering limit = the angle set below at any real speed
+            car.highspeedsteerAngle = limit;
+
+            if (!forward || !AnyWheelGrounded()) return;
+            // Sideways sliding soaked up (at the centre of mass: no roll from it).
+            body.AddForce(transform.right * (-local.x * Mathf.Min(simpleSideGrip, 0.5f / dt)), ForceMode.Acceleration);
+            // The turn rate held near what the front wheels ask for (v / wheelbase x tan(steer angle)): no spins.
+            float speed = local.z;
+            float asked = speed / wheelBase * Mathf.Tan(Mathf.Abs(steer) * limit * Mathf.Deg2Rad);
+            float cap = asked * (1f + simpleYawAllowance) + 0.25f;
+            float yaw = Vector3.Dot(body.angularVelocity, transform.up);
+            float over = Mathf.Abs(yaw) - cap;
+            if (over > 0f) body.AddRelativeTorque(Vector3.up * (-Mathf.Sign(yaw) * over * Mathf.Min(profile.SpinDamping, 0.5f / dt)), ForceMode.Acceleration);
         }
 
         // Not RCC's own flag, which drops when one wheel lifts (tall cars in a hard slide, exactly when the guard is needed).

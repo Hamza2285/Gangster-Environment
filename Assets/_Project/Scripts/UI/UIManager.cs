@@ -176,6 +176,7 @@ namespace OpenworldCrime.UI
 
         private void Start()
         {
+            weaponWheelView.SlotClicked += HandleWheelSlotClicked;
             if (hudPanel != null) hudPanel.SetActive(true);
             RefreshHealth();
             RefreshWeaponInfo();
@@ -194,6 +195,13 @@ namespace OpenworldCrime.UI
             if (!IsWeaponWheelOpen)
             {
                 if (weaponWheelInput.GetButtonDown() && CanOpenWeaponWheel()) OpenWeaponWheel();
+                return;
+            }
+
+            // Opened by a tap (touch): stays open until a box or the space around it is tapped.
+            if (wheelOpenedByTap)
+            {
+                if (!CanOpenWeaponWheel()) CloseWeaponWheel(false);
                 return;
             }
 
@@ -315,8 +323,54 @@ namespace OpenworldCrime.UI
             if (!open && interactionController != null) HandleInteractFocusChanged(interactionController.CurrentFocus);
         }
 
+        private bool wheelOpenedByTap;
+
+        /// <summary>Opens the weapon circle until a box is tapped (touch: a tap on the HUD's weapon box).</summary>
+        public void OpenWeaponWheelByTap()
+        {
+            if (IsWeaponWheelOpen || !CanOpenWeaponWheel()) return;
+            OpenWeaponWheel();
+            wheelOpenedByTap = true;
+        }
+
+        /// <summary>The HUD's weapon button was held: opens the circle; the finger's slide picks a box (DragHoldWheel) and
+        /// letting go equips it (EndHoldWheel).</summary>
+        public void BeginHoldWheel()
+        {
+            if (IsWeaponWheelOpen || !CanOpenWeaponWheel()) return;
+            OpenWeaponWheel();
+            wheelOpenedByTap = true;   // no Tab to hold: stays open until the release (or a tap)
+        }
+
+        /// <summary>The held finger's slide from where it went down (length 0-1): highlights the box that way.</summary>
+        public void DragHoldWheel(Vector2 slide)
+        {
+            if (!IsWeaponWheelOpen) return;
+            weaponWheelView.UpdateSelection(slide);
+        }
+
+        /// <summary>The held finger let go: slid toward a box, that weapon is equipped and the circle closes; otherwise the
+        /// circle stays open for a tap.</summary>
+        public void EndHoldWheel(Vector2 slide)
+        {
+            if (!IsWeaponWheelOpen) return;
+            weaponWheelView.UpdateSelection(slide);
+            if (slide.magnitude >= 0.35f && weaponWheelView.IsAvailable(weaponWheelView.HighlightedIndex)) CloseWeaponWheel(true);
+        }
+
+        // A box of the circle was tapped / clicked (-1: the space around it): equips that weapon, or just closes.
+        private void HandleWheelSlotClicked(int index)
+        {
+            if (!IsWeaponWheelOpen) return;
+            if (index < 0) { CloseWeaponWheel(false); return; }
+            if (!weaponWheelView.IsAvailable(index)) return;
+            weaponWheelView.SetHighlighted(index);
+            CloseWeaponWheel(true);
+        }
+
         private void CloseWeaponWheel(bool equipSelection)
         {
+            wheelOpenedByTap = false;
             IsWeaponWheelOpen = false;
             weaponWheelPanel.SetActive(false);
 

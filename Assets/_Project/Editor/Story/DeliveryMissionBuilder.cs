@@ -44,9 +44,9 @@ namespace OpenworldCrime.EditorTools.Story
         // The roads there carry traffic southbound on the kerb lane: both cars face south (yaw 180).
         private static readonly Vector3 ClubCar = new Vector3(749.2f, 27.67f, 172.5f);   // kerb lane south of the club entrance
         private static readonly Vector3 Emelio = new Vector3(753.4f, 27.74f, 167.6f);
-        private static readonly Vector3 Dex = new Vector3(755.5f, 27.74f, 169.0f);
+        private static readonly Vector3 Dex = new Vector3(754.0f, 27.74f, 169.8f);   // street side of the railing (x 755), behind Emelio
         private static readonly Vector3 Ruiz = new Vector3(751.4f, 27.74f, 160.4f);
-        private static readonly Vector3 JasonAtMeeting = new Vector3(752.3f, 27.72f, 163.6f);
+        private static readonly Vector3 JasonAtMeeting = new Vector3(753.8f, 27.74f, 164.0f);   // clear of the street light at (751.9, 164.2)
         private static readonly Vector3 DropOff = new Vector3(-299.5f, 27.67f, 296.0f);   // beach road beside the waterfront warehouse
         private static readonly Vector3 JasonAtDocks = new Vector3(-293.0f, 27.74f, 293.6f);
         private static readonly Vector3 DockManA = new Vector3(-292.6f, 27.74f, 289.6f);
@@ -132,8 +132,9 @@ namespace OpenworldCrime.EditorTools.Story
             data.signYaw = 90f;   // the board's face looks west, onto the street
             data.establishingCamera = new Vector3(742.6f, 29.9f, 157.4f);
             data.establishingLookAt = new Vector3(752.4f, 28.8f, 167.4f);
-            data.trunkCamera = new Vector3(746.4f, 29.1f, 180.4f);
-            data.trunkLookAt = new Vector3(749.6f, 28.3f, 174.4f);
+            // From the pavement: low over the road the lit drain grate filled the bottom of the shot.
+            data.trunkCamera = new Vector3(752.8f, 29.5f, 179.0f);
+            data.trunkLookAt = new Vector3(749.4f, 28.4f, 174.3f);
             data.meetingRadius = 4.6f;
             data.meetingLines = new[]
             {

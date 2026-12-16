@@ -1,113 +1,172 @@
-using OpenworldCrime.Player;
+using OpenworldCrime.UI;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-// The HUD's weapon box (HUD/WeaponInfo) in the look of the user's weapon selector: a dark panel with the weapon picture large on
-// the left, its name bottom-right, and pink arrows either side that switch to the previous / next weapon the player has.
-// UIManager still fills in the picture, name and ammo; this only lays the box out and handles the arrows.
+// The HUD's weapon button (HUD/WeaponInfo), top right: one box in the inventory's look (the pink glowing box of the user's design)
+// with the weapon in hand (the fist when unarmed) and its ammo. Hold it and the weapon circle opens; slide the finger toward a
+// box and let go to equip that weapon. Let go without sliding and the circle stays open to tap a box (or the space around it
+// to close). A quick tap only says to hold. UIManager still fills in the picture and the ammo; this lays the button out and
+// handles the hold. (PC: holding Tab still opens the circle too.)
 [DisallowMultipleComponent]
-public class WeaponSelectorPanel : MonoBehaviour
+public class WeaponSelectorPanel : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IDragHandler
 {
-    public Vector2 size = new Vector2(400f, 112f);
-    public Vector2 topRightOffset = new Vector2(-30f, -36f);
-    public Color panelTint = new Color(0.36f, 0.36f, 0.38f, 0.95f);
+    // Not serialized: the scene still holds the old wide weapon box's values.
+    static readonly Vector2 size = new Vector2(190f, 124f);
+    static readonly Vector2 topRightOffset = new Vector2(-30f, -30f);
+    [Tooltip("Seconds the button is held before the circle opens.")]
+    public float holdTime = 0.22f;
+    [Tooltip("How far the finger slides (HUD units, 1920x1080) for a full pick toward a box.")]
+    public float slideRange = 140f;
+
+    const float GlowMargin = 1.12f;   // the pink box's glow round its edge (its picture is that much bigger than the white one)
+    Image panel, icon;
+    Text ammo;
+    RectTransform rect;
+    UIManager ui;
+    bool pressed, opened;
+    float downAt;
+    Vector2 downPoint;
+    int pointerId;
+    Transform invectorDisplay;
+    float nextDisplayLookup;
 
     void Awake()
     {
-        var rect = (RectTransform)transform;
-        rect.sizeDelta = size;
-        // Up in the corner the day / night buttons used to take, clear of the cash line below.
+        rect = (RectTransform)transform;
+        rect.sizeDelta = size * GlowMargin;
         rect.anchoredPosition = topRightOffset;
-        var panel = GetComponent<Image>();
-        if (panel != null && GameButtonStyle.WeaponPanel != null)
+        panel = GetComponent<Image>();
+        if (panel != null)
         {
-            panel.sprite = GameButtonStyle.WeaponPanel;
+            if (InventoryArt.PinkBox != null) panel.sprite = InventoryArt.PinkBox;
             panel.type = Image.Type.Simple;
-            panel.color = panelTint;
+            panel.color = Color.white;
+            panel.raycastTarget = true;
         }
 
-        var icon = transform.Find("WeaponIcon") as RectTransform;
-        if (icon != null)
+        var iconRect = transform.Find("WeaponIcon") as RectTransform;
+        if (iconRect != null)
         {
-            icon.anchorMin = icon.anchorMax = new Vector2(0f, 0.5f);
-            icon.pivot = new Vector2(0f, 0.5f);
-            icon.anchoredPosition = new Vector2(42f, 6f);
-            icon.sizeDelta = new Vector2(250f, 92f);
-            var image = icon.GetComponent<Image>();
-            if (image != null) image.preserveAspect = true;
+            iconRect.anchorMin = iconRect.anchorMax = iconRect.pivot = new Vector2(0.5f, 0.5f);
+            iconRect.anchoredPosition = new Vector2(0f, 10f);
+            iconRect.sizeDelta = new Vector2(size.x - 50f, size.y - 52f);
+            icon = iconRect.GetComponent<Image>();
+            if (icon != null) { icon.preserveAspect = true; icon.raycastTarget = false; }
         }
-        Font font = GameButtonStyle.Font;
-        var name = transform.Find("WeaponName") as RectTransform;
-        if (name != null)
+        // The name is gone: the picture says it (the circle shows names).
+        var name = transform.Find("WeaponName");
+        if (name != null) name.gameObject.SetActive(false);
+        // The old previous / next arrows.
+        foreach (var arrow in new[] { "Previous Weapon", "Next Weapon" })
         {
-            name.anchorMin = new Vector2(0f, 0f);
-            name.anchorMax = new Vector2(1f, 0.5f);
-            name.offsetMin = new Vector2(0f, 6f);
-            name.offsetMax = new Vector2(-46f, 0f);
-            var text = name.GetComponent<Text>();
-            if (text != null)
+            var old = transform.Find(arrow);
+            if (old != null) Destroy(old.gameObject);
+        }
+        var oldButton = GetComponent<Button>();
+        if (oldButton != null) Destroy(oldButton);
+
+        var ammoRect = transform.Find("Ammo") as RectTransform;
+        if (ammoRect != null)
+        {
+            ammoRect.anchorMin = new Vector2(0f, 0f);
+            ammoRect.anchorMax = new Vector2(1f, 0f);
+            ammoRect.pivot = new Vector2(0.5f, 0f);
+            ammoRect.anchoredPosition = new Vector2(0f, 12f);
+            ammoRect.sizeDelta = new Vector2(-20f, 28f);
+            ammo = ammoRect.GetComponent<Text>();
+            if (ammo != null)
             {
-                if (font != null) { text.font = font; text.fontStyle = FontStyle.Normal; }
-                text.fontSize = 34;
-                text.alignment = TextAnchor.LowerRight;
+                if (GameButtonStyle.Font != null) { ammo.font = GameButtonStyle.Font; ammo.fontStyle = FontStyle.Normal; }
+                ammo.fontSize = 22;
+                ammo.alignment = TextAnchor.LowerCenter;
+                ammo.raycastTarget = false;
             }
         }
-        var ammo = transform.Find("Ammo") as RectTransform;
-        if (ammo != null)
-        {
-            ammo.anchorMin = new Vector2(0f, 0.5f);
-            ammo.anchorMax = new Vector2(1f, 1f);
-            ammo.offsetMin = new Vector2(0f, 0f);
-            ammo.offsetMax = new Vector2(-46f, -6f);
-            var text = ammo.GetComponent<Text>();
-            if (text != null)
-            {
-                if (font != null) { text.font = font; text.fontStyle = FontStyle.Normal; }
-                text.fontSize = 22;
-                text.alignment = TextAnchor.UpperRight;
-            }
-        }
-        Arrow("Previous Weapon", GameButtonStyle.ArrowLeft, 0f, -1);
-        Arrow("Next Weapon", GameButtonStyle.ArrowRight, 1f, 1);
     }
 
-    void Arrow(string arrowName, Sprite sprite, float side, int direction)
+    void LateUpdate()
     {
-        if (sprite == null || transform.Find(arrowName) != null) return;
-        var rect = new GameObject(arrowName, typeof(RectTransform)).GetComponent<RectTransform>();
-        rect.SetParent(transform, false);
-        rect.anchorMin = rect.anchorMax = new Vector2(side, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = new Vector2(side == 0f ? 20f : -20f, 0f);
-        rect.sizeDelta = new Vector2(36f, 52f);
-        var image = rect.gameObject.AddComponent<Image>();
-        image.sprite = sprite;
-        image.preserveAspect = true;
-        var button = rect.gameObject.AddComponent<Button>();
-        button.targetGraphic = image;
-        button.onClick.AddListener(() => Cycle(direction));
-        // A bigger, invisible touch area around the small arrow.
-        var hit = new GameObject("Touch Area", typeof(RectTransform)).GetComponent<RectTransform>();
-        hit.SetParent(rect, false);
-        hit.sizeDelta = new Vector2(80f, 110f);
-        var hitImage = hit.gameObject.AddComponent<Image>();
-        hitImage.color = Color.clear;
+        // Unarmed: the fist (UIManager leaves the picture empty).
+        if (icon != null && (!icon.enabled || icon.sprite == null) && InventoryArt.Fist != null)
+        {
+            icon.sprite = InventoryArt.Fist;
+            icon.enabled = true;
+        }
+        if (ui == null) ui = FindFirstObjectByType<UIManager>();
+        HideInvectorDisplay();
+
+        // Held long enough: the circle opens.
+        if (pressed && !opened && Time.unscaledTime - downAt >= holdTime && ui != null)
+        {
+            ui.BeginHoldWheel();
+            opened = ui.IsWeaponWheelOpen;
+        }
+
+        // Always the pink glowing box; it breathes a little, and dips while pressed.
+        bool lit = pressed || (ui != null && ui.IsWeaponWheelOpen);
+        float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f * 0.8f);
+        if (panel != null) panel.color = new Color(1f, 1f, 1f, lit ? 1f : Mathf.Lerp(0.8f, 1f, pulse));
+        rect.localScale = Vector3.one * (pressed ? 0.94f : 1f);
     }
 
-    // The next / previous weapon slot the player can use (unarmed included), wrapping round.
-    void Cycle(int direction)
+    // Invector's own equipped-weapon display (left side) repeats what this button shows: kept invisible.
+    void HideInvectorDisplay()
     {
-        var player = GamePlayer.Current;
-        var weapons = player != null ? player.transform.GetComponent<PlayerWeaponController>() : null;
-        if (weapons == null || weapons.WeaponSlots == null || weapons.WeaponSlots.Count == 0) return;
-        int count = weapons.WeaponSlots.Count;
-        int current = Mathf.Max(0, weapons.GetCurrentSlotIndex());
-        for (int step = 1; step <= count; step++)
+        if (invectorDisplay == null)
         {
-            int slot = ((current + direction * step) % count + count) % count;
-            if (!weapons.IsSlotAvailable(slot)) continue;
-            weapons.EquipSlot(slot);
-            return;
+            if (Time.unscaledTime < nextDisplayLookup) return;
+            nextDisplayLookup = Time.unscaledTime + 2f;
+            var player = GamePlayer.Current;
+            var window = player != null ? FindChild(player.transform, "EquipmentDisplayWindow") : null;
+            if (window == null) return;
+            invectorDisplay = window;
         }
+        invectorDisplay.localScale = Vector3.zero;   // (it fades itself in and out, so its alpha is not ours to set)
+    }
+
+    static Transform FindChild(Transform root, string childName)
+    {
+        foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (t.name == childName) return t;
+        return null;
+    }
+
+    public void OnPointerDown(PointerEventData eventData)
+    {
+        if (pressed) return;
+        pressed = true;
+        opened = false;
+        downAt = Time.unscaledTime;
+        downPoint = eventData.position;
+        pointerId = eventData.pointerId;
+    }
+
+    public void OnDrag(PointerEventData eventData)
+    {
+        if (!pressed || eventData.pointerId != pointerId || !opened || ui == null) return;
+        ui.DragHoldWheel(Slide(eventData.position));
+    }
+
+    public void OnPointerUp(PointerEventData eventData)
+    {
+        if (!pressed || eventData.pointerId != pointerId) return;
+        pressed = false;
+        if (opened)
+        {
+            if (ui != null) ui.EndHoldWheel(Slide(eventData.position));
+        }
+        else if (GameMapUI.Instance != null)
+        {
+            GameMapUI.Instance.ShowMessage("Hold to choose a weapon", 1.6f);
+        }
+        opened = false;
+    }
+
+    // The finger's slide from where it went down, as a wheel cursor (length 1 = a full pick).
+    Vector2 Slide(Vector2 screenPoint)
+    {
+        var canvas = GetComponentInParent<Canvas>();
+        float scale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
+        return Vector2.ClampMagnitude((screenPoint - downPoint) / (slideRange * scale), 1f);
     }
 }

@@ -110,6 +110,11 @@ namespace OpenworldCrime.Player
         [SerializeField, Min(0.5f)] private float vehicleStopTimeout = 5f;
         [Tooltip("While a reserved vehicle is still stopping, the character walks toward it until this close (m) to its interaction point.")]
         [SerializeField, Min(0.1f)] private float waitForStopDistance = 1.5f;
+        [Tooltip("Safety net: a get-in / get-out / bail-out / approach still not finished after this long (s; a bail-out gets its Bail " +
+                 "Timeout on top) has died half way (e.g. its vehicle was destroyed under it). The player is put on foot beside the " +
+                 "vehicle with control back, instead of staying frozen with input locked.")]
+        [SerializeField, Min(5f)] private float stuckSequenceSeconds = 20f;
+        private float stateSince;
 
         [Header("Enter Animation (Base Layer, OWC_Shooter.controller)")]
         [SerializeField] private string enterStateName = "Vehicle_Enter";
@@ -541,6 +546,7 @@ namespace OpenworldCrime.Player
         // Per frame: enter/exit input and choosing the focused vehicle among the (few) triggers the player is inside.
         private void Update()
         {
+            if (State != VehicleInteractionState.OnFoot && State != VehicleInteractionState.InVehicle) CheckStuckSequence();
             switch (State)
             {
                 case VehicleInteractionState.OnFoot:
@@ -2636,6 +2642,71 @@ namespace OpenworldCrime.Player
             StartCoroutine(WreckEjectRoutine(vehicle, exitPosition, exitRotation, wreck));
         }
 
+        // Every sequence ends itself (each has its own timeouts), so one still running long after them has died half way: a
+        // coroutine stops for good on an exception (its vehicle destroyed or switched off under it), leaving the state stuck and
+        // the player's input locked - the game looked frozen until the full map, on closing, forced the input lock off (and then
+        // the controls half worked: still "exiting", no getting into vehicles, movement locked). Put him on foot properly instead.
+        private void CheckStuckSequence()
+        {
+            float limit = stuckSequenceSeconds + (State == VehicleInteractionState.Bailing ? bailTimeout : 0f);
+            if (Time.time - stateSince < limit) return;
+            // A tumbling ragdoll or a dead player is handled by Invector's own get-up / respawn.
+            if (controller.isDead || controller.ragdolled) return;
+            RecoverFromStuckSequence();
+        }
+
+        private void RecoverFromStuckSequence()
+        {
+            VehicleInteractionState stuck = State;
+            IVehicleController vehicle = CurrentVehicle;
+            Debug.LogWarning($"[{nameof(PlayerVehicleInteraction)}] '{stuck}' did not finish in {Time.time - stateSince:F0}s; " +
+                             "putting the player back on foot.", this);
+            if (stuck == VehicleInteractionState.Approaching)
+            {
+                CancelApproach();
+                return;
+            }
+
+            StopAllCoroutines();
+            approachRoutine = null;
+            animator.speed = 1f;
+            if (vehicleIK != null)
+            {
+                vehicleIK.SetSeatedLean(0f, 0f, true);
+                vehicleIK.End();
+            }
+            RestoreLocomotion();
+            IVehicleInteractionTarget reserved = reservedTarget;
+            reservedTarget = null;
+            enteringFromPassengerSide = false;
+            if (reserved != null && (reserved as UnityEngine.Object) != null && !ReferenceEquals(reserved, vehicle)) reserved.CancelEntryReservation();
+            if (playerCameraRoot != null) playerCameraRoot.SetActive(true);
+
+            if ((vehicle as UnityEngine.Object) != null)
+            {
+                vehicle.DisableControl();
+                Transform exitPoint = vehicle.GetExitPoint();
+                Vector3 exitPosition = exitPoint != null ? GetGroundedPosition(exitPoint.position) : GetGroundedPosition(transform.position);
+                Quaternion exitRotation = exitPoint != null ? FlatRotation(exitPoint.forward) : FlatRotation(transform.forward);
+                ShowCharacterAtSeat(vehicle);
+                PlaceOnFoot(exitPosition, exitRotation);
+                CompleteExit(vehicle);
+                return;
+            }
+
+            // The vehicle is gone: just stand him up where he is.
+            transform.SetParent(originalParent, true);
+            SetSeatedComponentsActive(true);
+            PlaceOnFoot(GetGroundedPosition(transform.position), FlatRotation(transform.forward));
+            controller.EnableGravityAndCollision();
+            CurrentVehicle = null;
+            UnlockPlayer();
+            RestoreWeapon();
+            SetState(VehicleInteractionState.OnFoot);
+            if (vehicle != null) OnVehicleExited?.Invoke(vehicle);
+            RefreshNearbyVehicles();
+        }
+
         /// <summary>
         /// Out of the vehicle at once, standing at the given spot (no exit checks, no animation): e.g. a car sinking in the sea,
         /// whose driver must be out before he can die and be respawned. Returns false when not in a vehicle.
@@ -2942,6 +3013,7 @@ namespace OpenworldCrime.Player
         {
             if (State == newState) return;
             State = newState;
+            stateSince = Time.time;
             OnStateChanged?.Invoke(newState);
         }
     }

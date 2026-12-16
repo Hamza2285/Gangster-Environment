@@ -77,6 +77,13 @@ namespace OpenworldCrime.Story.Missions
         [SerializeField, Min(1f)] private float fleeSeconds = 22f;
         [Tooltip("How far ahead (m) each new flee point is picked.")]
         [SerializeField, Min(5f)] private float fleeStep = 22f;
+        [Tooltip("World height of the sea surface: a flee direction whose ground dips this low (beach, quay edge) or ends " +
+                 "(open water has no ground) is not taken.")]
+        [SerializeField] private float seaLevel = 26f;
+        [Tooltip("Ground counts as dry this far (m) above the sea surface (the beach sand at the waterline is lower).")]
+        [SerializeField, Min(0f)] private float dryMargin = 1.2f;
+        [Tooltip("... and the flee route keeps this far (m) from the water's edge (no running out onto a pier or a quay).")]
+        [SerializeField, Min(0f)] private float shoreBuffer = 10f;
 
         [Header("Vehicle hits")]
         [Tooltip("Closing speed (m/s) of a car that kills; slower bumps hurt and alert.")]
@@ -173,7 +180,8 @@ namespace OpenworldCrime.Story.Missions
         {
             if (!valid || state == State.Dead) return;
             threat = threatPosition;
-            if (CurrentRole == Role.Guard)
+            // A guard fights; so does an armed target (Big Sal). An unarmed target runs.
+            if (CurrentRole == Role.Guard || sidearm != null)
             {
                 if (state != State.Fighting)
                 {
@@ -233,8 +241,61 @@ namespace OpenworldCrime.Story.Missions
             away.Normalize();
             // A little sideways now and then, so he does not run straight into a wall.
             away = Quaternion.Euler(0f, UnityEngine.Random.Range(-35f, 35f), 0f) * away;
-            MoveTo(transform.position + away * fleeStep, runSpeed);
+            MoveTo(transform.position + LandwardFleeDirection(away) * fleeStep, runSpeed);
         }
+
+        private static readonly float[] FleeTurns = { 0f, 35f, -35f, 70f, -70f, 105f, -105f, 140f, -140f, 180f };
+
+        // Away from the threat, but never toward the sea: the first direction (turning further and further from straight away)
+        // with dry ground all the way to a little past the flee point. With water everywhere ahead, the one that stays dry longest.
+        private Vector3 LandwardFleeDirection(Vector3 away)
+        {
+            Vector3 best = away;
+            float bestDry = -1f;
+            float reach = fleeStep + 8f;
+            float sign = UnityEngine.Random.value < 0.5f ? 1f : -1f;   // which side he tries first
+            foreach (float turn in FleeTurns)
+            {
+                Vector3 direction = Quaternion.Euler(0f, turn * sign, 0f) * away;
+                float dry = DryDistance(direction, reach);
+                if (dry >= reach) return direction;
+                if (dry > bestDry) { bestDry = dry; best = direction; }
+            }
+            return best;
+        }
+
+        // How far (m) the ground stays dry land, shoreBuffer back from any water, in this direction (checked every 4 m).
+        private float DryDistance(Vector3 direction, float reach)
+        {
+            Vector3 from = transform.position;
+            Vector3 side = new Vector3(-direction.z, 0f, direction.x);
+            for (float d = 4f; d <= reach; d += 4f)
+            {
+                Vector3 p = from + direction * d;
+                if (!IsDry(p, from.y) || !IsDry(p + direction * shoreBuffer, from.y) ||
+                    !IsDry(p + side * shoreBuffer, from.y) || !IsDry(p - side * shoreBuffer, from.y))
+                    return d - 4f;
+            }
+            return reach;
+        }
+
+        // Land well above the sea surface here. Judged by the lowest surface under the point, so a pier or a jetty over the
+        // water counts as water; open water has no ground under it at all. His own colliders and loose objects do not count.
+        private bool IsDry(Vector3 point, float aroundY)
+        {
+            const int groundMask = ~((1 << 2) | (1 << 19));   // not Ignore Raycast, not vehicles
+            int count = Physics.RaycastNonAlloc(new Vector3(point.x, aroundY + 25f, point.z), Vector3.down, groundHits, 60f, groundMask, QueryTriggerInteraction.Ignore);
+            float lowest = float.PositiveInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit hit = groundHits[i];
+                if (hit.collider.transform.IsChildOf(transform) || hit.collider.attachedRigidbody != null) continue;
+                if (hit.point.y < lowest) lowest = hit.point.y;
+            }
+            return !float.IsPositiveInfinity(lowest) && lowest >= seaLevel + dryMargin;
+        }
+
+        private static readonly RaycastHit[] groundHits = new RaycastHit[8];
 
         private void UpdateFighting()
         {

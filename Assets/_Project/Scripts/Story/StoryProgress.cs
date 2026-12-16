@@ -36,6 +36,21 @@ namespace OpenworldCrime.Story
             OnChapterCompleted?.Invoke(next);
         }
 
+        /// <summary>No story scene seen yet: the prologue is next (testing).</summary>
+        public static void ResetChapters()
+        {
+            PlayerPrefs.DeleteKey(ChapterKey);
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>Marks the opening mission as done, or to be played (testing: the mission saves its own flag when it is won).</summary>
+        public static void SetIntroMissionDone(bool done)
+        {
+            if (done) PlayerPrefs.SetInt(IntroMissionDoneKey, 1);
+            else PlayerPrefs.DeleteKey(IntroMissionDoneKey);
+            PlayerPrefs.Save();
+        }
+
         /// <summary>Raised when a story mission is completed. Arg: the mission id.</summary>
         public static event System.Action<string> OnMissionCompleted;
 
@@ -69,7 +84,10 @@ namespace OpenworldCrime.Story
         }
 
         /// <summary>Ids of the story missions played in the city, so a full reset clears them all.</summary>
-        public static readonly string[] MissionIds = { "chapter2_package_drop", "chapter3_hit_list", "chapter4_delivery" };
+        public static readonly string[] MissionIds = { "chapter2_package_drop", GunShopMissionId, "chapter4_delivery" };
+
+        /// <summary>The mission that opens the gun shops (Chapter 3).</summary>
+        public const string GunShopMissionId = "chapter3_hit_list";
 
         public static bool IsMissionDone(string missionId) => PlayerPrefs.GetInt(MissionDonePrefix + missionId, 0) == 1;
 

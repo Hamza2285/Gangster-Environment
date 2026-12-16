@@ -244,6 +244,7 @@ namespace OpenworldCrime.Story.Missions
             SpawnMeeting();
             SpawnCar(data.carPosition, data.carYaw);
             if (car != null) car.SetOccupied(true);   // reserved: nobody drives off with it before the Don has spoken
+            StartCoroutine(SettleCar(true));
             meetingMarker = ShowMarker(meetingMarker, data.meetingMarkerPrefab, data.jasonStandPosition);
             SetWaypoint(data.jasonStandPosition);
             MissionHud.SetObjective(data.objectiveMeeting);
@@ -310,7 +311,11 @@ namespace OpenworldCrime.Story.Missions
             bool fresh = car == null;
             if (fresh) SpawnCar(data.carPosition, data.carYaw);
             if (car == null) { failure = "Mission set-up is missing the car"; yield break; }
+            HoldCar(false);
             car.SetOccupied(false);
+            // Asleep (kinematic) until Jason gets in, which wakes it: parked on a live kerb lane, a traffic car that came round
+            // the corner too fast shoved it 13 m down the road and up onto the pavement.
+            StartCoroutine(SettleCar(false));
             if (emelio != null) StartCoroutine(RemoveWhenAway(emelio.gameObject));
             if (dex != null) StartCoroutine(RemoveWhenAway(dex.gameObject));
             if (ruiz != null) StartCoroutine(RemoveWhenAway(ruiz.gameObject));
@@ -802,6 +807,7 @@ namespace OpenworldCrime.Story.Missions
             if (car == null)
             {
                 if (data.carPrefab == null) return;
+                ClearTraffic(position);
                 carObject = Instantiate(data.carPrefab, Ground(position) + Vector3.up * 0.15f, Quaternion.Euler(0f, yaw, 0f));
                 carObject.name = "Don Emelio's Car";
                 car = carObject.GetComponent<RCCVehicleAdapter>();
@@ -824,6 +830,7 @@ namespace OpenworldCrime.Story.Missions
         private void PlaceCar(Vector3 position, float yaw)
         {
             if (car == null) return;
+            ClearTraffic(position);
             Vector3 at = Ground(position) + Vector3.up * 0.15f;
             Quaternion rotation = Quaternion.Euler(0f, yaw, 0f);
             var body = car.GetComponent<Rigidbody>();
@@ -833,6 +840,44 @@ namespace OpenworldCrime.Story.Missions
                 body.position = at;
                 body.rotation = rotation;
                 if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+            }
+        }
+
+        // Once it has dropped onto its wheels: held (meeting, reserved) or put to sleep (waiting for Jason, not yet taken).
+        private IEnumerator SettleCar(bool reserved)
+        {
+            RCCVehicleAdapter settling = car;
+            yield return new WaitForSeconds(1.5f);
+            if (settling == null || settling != car) yield break;
+            if (reserved) { if (car.IsOccupied && !IsRunning) HoldCar(true); }
+            else if (!car.IsOccupied) car.SetDormant(true);
+        }
+
+        // Through the meeting the reserved car (occupied, so it cannot sleep) is held in place by its rigidbody.
+        private void HoldCar(bool hold)
+        {
+            if (car == null) return;
+            var body = car.GetComponent<Rigidbody>();
+            if (body == null || body.isKinematic == hold) return;
+            if (hold) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
+            body.isKinematic = hold;
+            // RCC's steer helper sets the velocity every physics step, which a kinematic body does not take.
+            var controller = car.GetComponent<RCC_CarControllerV3>();
+            if (controller != null) controller.enabled = !hold;
+            if (!hold) body.WakeUp();
+        }
+
+        // The car is put on a live kerb lane: a traffic car or bike already there overlapped it and shoved it up onto the
+        // pavement (seen at the club, 13 m down the road by the end of the meeting). Those go back to the iTS pool first.
+        private static void ClearTraffic(Vector3 around, float radius = 8f)
+        {
+            float sqr = radius * radius;
+            foreach (TSTrafficAI ai in FindObjectsByType<TSTrafficAI>(FindObjectsSortMode.None))
+            {
+                if (ai == null || !ai.gameObject.activeInHierarchy) continue;
+                Vector3 d = ai.transform.position - around;
+                d.y = 0f;
+                if (d.sqrMagnitude <= sqr) ai.Disable(true, true);
             }
         }
 
@@ -901,12 +946,16 @@ namespace OpenworldCrime.Story.Missions
 
         private void SetWaypoint(Vector3 point)
         {
-            if (WaypointSystem.Instance != null) waypointSet = WaypointSystem.Instance.SetMarker(point);
+            // Pinned: the GPS neither snaps it to the road nor clears it with "You have reached your destination" on arrival
+            // (that popped up over the meeting cutscene, and at the docks while the stars were still on).
+            if (WaypointSystem.Instance == null) return;
+            WaypointSystem.Instance.Pin(point);
+            waypointSet = true;
         }
 
         private void ClearWaypoint()
         {
-            if (waypointSet && WaypointSystem.Instance != null) WaypointSystem.Instance.ClearMarker();
+            if (waypointSet && WaypointSystem.Instance != null) WaypointSystem.Instance.Unpin();
             waypointSet = false;
         }
 

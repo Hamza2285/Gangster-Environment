@@ -7,7 +7,8 @@ namespace OpenworldCrime.Controls
 {
     /// <summary>
     /// On-screen movement stick. Writes a -1..1 value into two virtual axes (Invector's mobile Horizontal / Vertical).
-    /// The stick re-centres where the finger first touches inside its area. Pushing the finger forward past the rim
+    /// The stick stays put in its corner (Recentre On Touch off): only a touch on or near it takes it. With Recentre On
+    /// Touch on it moves to where the finger first touches inside its area instead. Pushing the finger forward past the rim
     /// (towards the SPRINT marker above the stick) holds the sprint button, GTA-style; pulling back releases it.
     /// Sprint lock (with a Sprint Lock Sprite): while the stick is dragged a sprint icon shows above it; letting go on the icon
     /// locks the stick forward at full sprint (steer with the camera) until the stick is touched again.
@@ -21,6 +22,10 @@ namespace OpenworldCrime.Controls
         [Tooltip("Handle travel (UI units) for full input.")]
         [SerializeField, Min(10f)] private float radius = 110f;
         [SerializeField, Range(0f, 0.5f)] private float deadZone = 0.1f;
+        [Tooltip("Off: the stick stays in its place. On: it moves to where the finger first touches inside its area.")]
+        [SerializeField] private bool recentreOnTouch = false;
+        [Tooltip("Fixed stick: how far from its centre a touch still takes it (times the base's half-width).")]
+        [SerializeField, Min(1f)] private float grabReach = 1.6f;
 
         [Header("Sprint by pushing past the rim")]
         [Tooltip("Virtual button held while sprinting. Empty = no joystick sprint.")]
@@ -149,20 +154,34 @@ namespace OpenworldCrime.Controls
             CrossPlatformInputManager.SetButtonUp(sprintButtonName);
         }
 
+        private bool engaged;   // this touch belongs to the stick (fixed stick: it started on or near it)
+
         public void OnPointerDown(PointerEventData eventData)
         {
             eventCamera = eventData.pressEventCamera;
+            if (!recentreOnTouch)
+            {
+                // A fixed stick only answers a touch on or near it.
+                background.anchoredPosition = backgroundHome;
+                Vector2 centre = RectTransformUtility.WorldToScreenPoint(eventCamera, background.position);
+                var canvas = background.GetComponentInParent<Canvas>();
+                float scale = canvas != null ? canvas.rootCanvas.scaleFactor : 1f;
+                float reach = background.rect.width * 0.5f * grabReach * scale;
+                if (Vector2.Distance(eventData.position, centre) > reach) { engaged = false; return; }
+            }
+            engaged = true;
             // Touching the stick again ends a sprint lock: it is back under the finger.
             sprintLocked = false;
             dragging = true;
             // The result is relative to the parent's pivot, so it goes into localPosition (anchoredPosition is relative to the anchors).
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)background.parent, eventData.position, eventCamera, out Vector2 local))
+            if (recentreOnTouch && RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)background.parent, eventData.position, eventCamera, out Vector2 local))
                 background.localPosition = local;
             OnDrag(eventData);
         }
 
         public void OnDrag(PointerEventData eventData)
         {
+            if (!engaged) return;
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(background, eventData.position, eventCamera, out Vector2 local)) return;
             Vector2 offset = Vector2.ClampMagnitude(local, radius);
             handle.anchoredPosition = offset;
@@ -178,6 +197,8 @@ namespace OpenworldCrime.Controls
 
         public void OnPointerUp(PointerEventData eventData)
         {
+            if (!engaged) return;
+            engaged = false;
             dragging = false;
             if (overLock && OverSprintLock(eventData.position))
             {

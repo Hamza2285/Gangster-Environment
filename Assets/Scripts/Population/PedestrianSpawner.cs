@@ -215,10 +215,178 @@ public class PedestrianSpawner : MonoBehaviour
         if (panicWhenPlayerNear && player != null) TriggerPanic(player.position, panicTriggerRadius);
         UpdateStanding(Time.deltaTime);
         KeepApart();
+        KeepCirclesClear();
         MoveWalkers(Time.deltaTime);
         SeparateOverlaps();
         CheckActive(cam);
         UpdatePanicNavMesh();
+    }
+
+    // ---------- Keep-clear circles ----------
+    // A scripted scene (a mission contact briefing the player) keeps the crowd off a circle around it: walkers about to step
+    // into it turn back along the footpath's other edge, nobody stops for a chat inside it, and a chat already going on there
+    // breaks up. Several can be active at once; each caller removes its own.
+    private struct KeepClearCircle
+    {
+        public int id;
+        public Vector3 center;
+        public float radius;
+    }
+
+    private static readonly List<KeepClearCircle> _keepClear = new List<KeepClearCircle>();
+    private static int _keepClearIds;
+    const float KeepClearLookAhead = 2.5f;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetKeepClear()
+    {
+        _keepClear.Clear();
+        _keepClearIds = 0;
+    }
+
+    /// <summary>Keeps walkers out of a circle until <see cref="RemoveKeepClear"/>. Returns its id.</summary>
+    public static int AddKeepClear(Vector3 center, float radius)
+    {
+        int id = ++_keepClearIds;
+        _keepClear.Add(new KeepClearCircle { id = id, center = center, radius = radius });
+        return id;
+    }
+
+    public static void MoveKeepClear(int id, Vector3 center, float radius)
+    {
+        for (int i = 0; i < _keepClear.Count; i++)
+            if (_keepClear[i].id == id) _keepClear[i] = new KeepClearCircle { id = id, center = center, radius = radius };
+    }
+
+    public static void RemoveKeepClear(int id)
+    {
+        for (int i = _keepClear.Count - 1; i >= 0; i--)
+            if (_keepClear[i].id == id) _keepClear.RemoveAt(i);
+    }
+
+    public static bool InKeepClear(Vector3 point, float margin)
+    {
+        for (int i = 0; i < _keepClear.Count; i++)
+        {
+            Vector3 d = point - _keepClear[i].center;
+            d.y = 0f;
+            float r = _keepClear[i].radius + margin;
+            if (d.sqrMagnitude < r * r) return true;
+        }
+        return false;
+    }
+
+    private void KeepCirclesClear()
+    {
+        if (_keepClear.Count == 0) return;
+        for (int g = _groups.Count - 1; g >= 0; g--)
+        {
+            List<PedestrianWalker> members = _groups[g].members;
+            for (int i = 0; i < members.Count; i++)
+            {
+                if (members[i] == null || !InKeepClear(members[i].transform.position, 0.5f)) continue;
+                EndGroup(g);
+                break;
+            }
+        }
+
+        Camera cam = Cam;
+        for (int i = 0; i < _active.Count; i++)
+        {
+            PedestrianWalker walker = _active[i];
+            // Someone placed there by another system (on a bench, chatting at a spot): gets up and walks off.
+            if (walker.IsHeld)
+            {
+                if (InKeepClear(walker.transform.position, 0.5f)) SendHeldAway(walker);
+                continue;
+            }
+            if (walker.State != PedestrianWalker.Mode.Lane || walker.Rejoining || walker.WantsRecycle) continue;
+            Vector3 position = walker.transform.position;
+            FootpathLane lane = _network.lanes[walker.Lane];
+            Vector3 forward;
+            Vector3 ahead = _network.Evaluate(walker.Lane, Mathf.Min(walker.Distance + KeepClearLookAhead, lane.Length), out forward);
+            for (int c = 0; c < _keepClear.Count; c++)
+            {
+                KeepClearCircle circle = _keepClear[c];
+                Vector3 now = position - circle.center, next = ahead - circle.center;
+                now.y = next.y = 0f;
+                // Stepping into it, or further in: walking out of it is fine.
+                if (next.sqrMagnitude >= circle.radius * circle.radius || next.sqrMagnitude >= now.sqrMagnitude) continue;
+                if (!TryTurnBack(walker, circle))
+                {
+                    // No other edge to turn back on: wait at the rim, and go once out of sight.
+                    walker.SpeedScale = 0f;
+                    if (cam != null && IsHiddenFromCamera(cam, position)) walker.RequestRecycle();
+                }
+                break;
+            }
+        }
+    }
+
+    // Off its spot onto the nearest footpath point outside every circle (or out of sight, back to the pool).
+    private void SendHeldAway(PedestrianWalker walker)
+    {
+        Vector3 position = walker.transform.position;
+        CollectSlots(_slotsNear, position, 14f);
+        float best = float.MaxValue;
+        int bestLane = -1;
+        float bestDistance = 0f;
+        for (int i = 0; i < _slotsNear.Count; i++)
+        {
+            int slot = _slotsNear[i];
+            Vector3 spot = _slotPosition[slot];
+            float d = (spot - position).sqrMagnitude;
+            if (d >= best || InKeepClear(spot, 1f) || !LaneHasRoom(_slotLane[slot], _slotDistance[slot], 1.2f)) continue;
+            best = d;
+            bestLane = _slotLane[slot];
+            bestDistance = _slotDistance[slot];
+        }
+        if (bestLane < 0)
+        {
+            Camera cam = Cam;
+            if (cam != null && IsHiddenFromCamera(cam, position)) ReleaseDown(walker);
+            return;
+        }
+        walker.LeaveHold();
+        walker.StandCooldownUntil = Time.time + Random.Range(standCooldownMin, standCooldownMax);
+        walker.FinishStanding(bestLane, bestDistance);
+        _laneWalkers[bestLane].Add(walker);
+    }
+
+    // Onto the nearest stretch of lane heading the other way and away from the circle (the footpath's other edge).
+    private bool TryTurnBack(PedestrianWalker walker, KeepClearCircle circle)
+    {
+        Vector3 position = walker.transform.position;
+        CollectSlots(_slotsNear, position, 8f);
+        float best = float.MaxValue;
+        int bestLane = -1;
+        float bestDistance = 0f;
+        for (int i = 0; i < _slotsNear.Count; i++)
+        {
+            int slot = _slotsNear[i];
+            int lane = _slotLane[slot];
+            Vector3 spot = _slotPosition[slot];
+            if (lane == walker.Lane || InKeepClear(spot, 1f)) continue;
+            Vector3 forward;
+            _network.Evaluate(lane, _slotDistance[slot], out forward);
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 1e-4f) continue;
+            forward.Normalize();
+            Vector3 away = spot - circle.center;
+            away.y = 0f;
+            if (Vector3.Dot(forward, walker.Forward) > -0.5f || Vector3.Dot(forward, away) < 0f) continue;
+            if (!LaneHasRoom(lane, _slotDistance[slot], 1.2f)) continue;
+            float d = (spot - position).sqrMagnitude;
+            if (d >= best) continue;
+            best = d;
+            bestLane = lane;
+            bestDistance = _slotDistance[slot];
+        }
+        if (bestLane < 0) return false;
+        _laneWalkers[walker.Lane].Remove(walker);
+        walker.FinishStanding(bestLane, bestDistance);   // walks over to that lane and on along it
+        _laneWalkers[bestLane].Add(walker);
+        return true;
     }
 
     // Makes everyone within radius of the point leave their lanes and run from it (player proximity, crime scenes, etc).
@@ -856,6 +1024,7 @@ public class PedestrianSpawner : MonoBehaviour
         spot = around;
         spot.y = around.y;
         if (Mathf.Abs(ground.point.y - around.y) > 0.5f) return false;
+        if (InKeepClear(around, GroupClearance)) return false;
         spot.y = ground.point.y + 0.02f;
         if (!RoomAt(spot)) return false;
         // Not on top of someone else who is standing.

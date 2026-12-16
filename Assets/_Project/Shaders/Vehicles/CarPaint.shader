@@ -17,7 +17,8 @@
 // Brightness limits: the project renders in Gamma, where even a little sky reflection added to a dark paint lifts it a lot, so
 // the clear coat reflection and the sun highlight are capped (_ReflectionMax, _HighlightMax). Without the caps a dark car turned
 // pale blue-white from the angles that reflect the bright sky probes, and a low sun burnt a white patch over the bonnet (which
-// the bloom then spread further).
+// the bloom then spread further). The probe is read at a blurrier mip (_ReflectionBlur): the street probes are 64 px cubemaps
+// compressed for phones, and a sharp read showed their blocks as pale patches all over the paint.
 //
 // Tune on CarPaint_Tuning.mat, then run Tools > OpenworldCrime > Vehicles > Apply Final Car Paint.
 Shader "OpenworldCrime/Car Paint"
@@ -34,6 +35,7 @@ Shader "OpenworldCrime/Car Paint"
         _PaintColor("Paint Colour", Color) = (1,1,1,1)
         _PaintRecolor("Use Paint Colour (0 = atlas colour)", Range(0, 1)) = 0
         _PaintRefLuma("Atlas Paint Brightness (set by the bake)", Range(0.01, 1)) = 0.5
+        _AtlasShading("Atlas Shading Kept On The Colour (0 = flat colour; the atlases carry pale baked blotches)", Range(0, 1)) = 0.3
 
         [Header(Base Coat)]
         _Saturation("Colour Saturation", Range(0, 2)) = 1.25
@@ -55,7 +57,8 @@ Shader "OpenworldCrime/Car Paint"
         _HorizonHeight("Horizon Line Height (higher = line lower on the doors)", Range(0, 0.8)) = 0.3
         _HorizonWithProbes("Sky Gradient Kept Where Probes Reflect", Range(0, 1)) = 0.25
         _SpecularStrength("Highlight Strength", Range(0, 3)) = 1.6
-        _ReflectionMax("Brightest Reflection (lower = no white-looking paint at angles)", Range(0.05, 1.5)) = 0.3
+        _ReflectionMax("Brightest Reflection (lower = no white-looking paint at angles)", Range(0.05, 1.5)) = 0.18
+        _ReflectionBlur("Reflection Blur (reads a blurrier probe mip: hides the blocky low-res / compressed probes)", Range(0, 1)) = 0.45
         _HighlightMax("Brightest Sun Highlight (lower = no burnt-white patches)", Range(0.1, 3)) = 0.8
 
         [Header(Metallic Flake)]
@@ -101,10 +104,12 @@ Shader "OpenworldCrime/Car Paint"
             half4 _PaintColor;
             half _PaintRecolor;
             half _PaintRefLuma;
+            half _AtlasShading;
             half _ReflectionTint;
             half _ReflectionSaturation;
             half _SpecularStrength;
             half _ReflectionMax;
+            half _ReflectionBlur;
             half _HighlightMax;
             float _FlakeScale;
             half _FlakeStrength;
@@ -203,10 +208,13 @@ Shader "OpenworldCrime/Car Paint"
             half4 Frag(Varyings input) : SV_Target
             {
                 half4 atlas = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
-                half mask = SAMPLE_TEXTURE2D(_PaintMask, sampler_PaintMask, input.uv).r * (1.0 - _Burnt);
+                // Sharpened: filtering and mipmaps leave in-between values that showed as pale atlas-coloured patches on the paint.
+                half mask = smoothstep(0.35, 0.65, SAMPLE_TEXTURE2D(_PaintMask, sampler_PaintMask, input.uv).r) * (1.0 - _Burnt);
                 half3 atlasColor = atlas.rgb * _BaseColor.rgb;
                 // Variant colour on the paint, keeping the atlas' panel shading and highlights (its brightness against the average paint).
-                half shade = min(dot(atlasColor, half3(0.2126, 0.7152, 0.0722)) / _PaintRefLuma, 1.3);
+                // Only part of it, and never brighter than the colour itself: the atlases carry pale baked blotches on the paint,
+                // which showed as light patches all over recoloured cars (worst on phones, with the textures compressed).
+                half shade = lerp(1.0, min(dot(atlasColor, half3(0.2126, 0.7152, 0.0722)) / _PaintRefLuma, 1.0), _AtlasShading);
                 atlasColor = lerp(atlasColor, _PaintColor.rgb * shade, mask * _PaintRecolor);
                 half3 albedo = TO_WORK(atlasColor);
 
@@ -242,7 +250,7 @@ Shader "OpenworldCrime/Car Paint"
                 // Reflection: scene cubemap plus a sky gradient with a horizon line built from the ambient colours the
                 // day/night system already drives, so it needs no extra texture and follows the time of day.
                 half3 reflectWS = reflect(-viewWS, normalWS);
-                half3 reflection = TO_WORK(GlossyEnvironmentReflection(reflectWS, input.positionWS, coatRoughness, 1.0, GetNormalizedScreenSpaceUV(input.positionCS)));
+                half3 reflection = TO_WORK(GlossyEnvironmentReflection(reflectWS, input.positionWS, max(coatRoughness, _ReflectionBlur), 1.0, GetNormalizedScreenSpaceUV(input.positionCS)));
                 half gradientHeight = reflectWS.y + _HorizonHeight;
                 half band = smoothstep(0.0, 0.03, gradientHeight) * (1.0 - smoothstep(0.05, 0.28, gradientHeight));
                 half upperSky = smoothstep(0.2, 0.65, gradientHeight);
@@ -265,7 +273,10 @@ Shader "OpenworldCrime/Car Paint"
                 half3 flakeNormal = normalize(normalWS + (flake - 0.5) * 2.0 * _FlakeSpread);
 
                 // Main light: diffuse, broad metallic sheen, flake sparkle and the tight coat highlight.
-                Light mainLight = GetMainLight(TransformWorldToShadowCoord(input.positionWS));
+                // Shadow read a little off the surface (along the normal and toward the sun): on phones the depth precision left the
+                // body shadowing itself in big pale/dark patches (shadow acne) that the desktop editor never showed.
+                float3 shadowPositionWS = input.positionWS + normalWS * 0.12 + _MainLightPosition.xyz * 0.08;
+                Light mainLight = GetMainLight(TransformWorldToShadowCoord(shadowPositionWS));
                 half3 mainLightColor = mainLight.color * mainLight.distanceAttenuation * mainLight.shadowAttenuation;
                 half3 mainLightWork = TO_WORK(mainLightColor);
                 float3 halfDir = SafeNormalize(mainLight.direction + viewWS);

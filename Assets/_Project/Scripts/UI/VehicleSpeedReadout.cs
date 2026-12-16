@@ -61,6 +61,9 @@ namespace OpenworldCrime.UI
         private int shownSpeed = -1;
         private Vector2 position, velocity;
         private bool placed;
+
+        /// <summary>Hides the readout while true (e.g. the garage driving the car in and out), keeping track of the car.</summary>
+        public static bool Suppressed { get; set; }
         private Transform car;
         private IVehicleController vehicle;
         private float carHalfWidth = 1f, carHalfLength = 2.2f;
@@ -166,6 +169,12 @@ namespace OpenworldCrime.UI
                 Show(null);
                 return;
             }
+            if (panel.gameObject.activeSelf == Suppressed)
+            {
+                panel.gameObject.SetActive(!Suppressed);
+                placed = false;
+            }
+            if (Suppressed) return;
 
             int kmh = Mathf.Clamp(Mathf.RoundToInt(vehicle.CurrentSpeed * 3.6f), 0, MaxShownSpeed);
             if (kmh != shownSpeed)

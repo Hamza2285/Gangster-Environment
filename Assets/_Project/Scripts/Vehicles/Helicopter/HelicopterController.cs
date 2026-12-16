@@ -123,7 +123,7 @@ namespace OpenworldCrime.Vehicles
         public bool UsesQuickMount => true;
         public bool AllowsBailOut => false;
         public bool AllowsAirJump => true;
-        public bool CanEnter => isValid && isActiveAndEnabled && !IsOccupied && !IsWrecked && CurrentSpeed <= maxEnterSpeed;
+        public bool CanEnter => !SideActivityLock.Locked && isValid && isActiveAndEnabled && !IsOccupied && !IsWrecked && CurrentSpeed <= maxEnterSpeed;
         public bool IsWrecked => health != null && health.IsDestroyed;
         public bool IsReadyForEntry => CurrentSpeed <= maxEnterSpeed;
         public VehicleEntryPrompt EntryPrompt => VehicleEntryPrompt.Enter;

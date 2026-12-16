@@ -13,7 +13,7 @@ public class ClothingStoreEntrance : MonoBehaviour, IPlayerInteractable
     public bool CanInteract(OpenworldCrime.Player.PlayerManager player)
     {
         var travel = ClothingStoreTravel.Instance;
-        return isActiveAndEnabled && travel != null && !travel.Busy && !travel.Inside && !GamePlayer.InVehicle && ClothingStoreTravel.ForCurrentCharacter;
+        return isActiveAndEnabled && ShopStoryLock.IsOpen(ShopStoryLock.Kind.Clothing) && travel != null && !travel.Busy && !travel.Inside && !GamePlayer.InVehicle && ClothingStoreTravel.ForCurrentCharacter;
     }
 
     public void Interact(OpenworldCrime.Player.PlayerManager player)

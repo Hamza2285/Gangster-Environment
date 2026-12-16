@@ -280,8 +280,8 @@ public class FoodStall : MonoBehaviour, IPlayerInteractable
         part.GetComponent<Renderer>().sharedMaterial = material;
     }
 
-    // "-$20" in red just under the cash display (top right), rising and fading out.
-    class MoneyPopup : MonoBehaviour
+    // "-$20" in red just under the cash display (top right), rising and fading out. Also used by the garage.
+    public class MoneyPopup : MonoBehaviour
     {
         static MoneyPopup instance;
         Text text;

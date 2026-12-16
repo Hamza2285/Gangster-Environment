@@ -90,8 +90,9 @@ namespace OpenworldCrime.Player
         {
             if (controlEnabled == enabledNow) return;
             controlEnabled = enabledNow;
-            // The full map can open while driving; the vehicle system owns the player then.
-            if (!playerManager.IsInVehicle) playerManager.SetInputLocked(!enabledNow);
+            // The full map can open while driving; the vehicle system owns the player then - and also while it walks him to a
+            // car or gets him in / out of one: unlocking his input half way through left the controls half working.
+            if (!playerManager.IsInVehicle && vehicleInteraction.State == VehicleInteractionState.OnFoot) playerManager.SetInputLocked(!enabledNow);
             if (enabledNow) EndRide();
         }
 

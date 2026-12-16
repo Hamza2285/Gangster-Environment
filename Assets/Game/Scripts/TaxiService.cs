@@ -201,7 +201,7 @@ public class TaxiService : MonoBehaviour
     {
         TaxiHud.Instance.SetTaxiLabel(null, null);
         map.TrackedTaxi = null;
-        map.ShowMessage("Your taxi got tired of waiting");
+        map.ShowMessage("Your taxi got tired of waiting", 3.5f, "TAXI");
         var departLinks = new List<RoadNetwork.Link>();
         var departure = RoadNetwork.Instance.BuildDepartPath(taxiStop, 110f, departLinks);
         RoadNetwork.OffsetToCurb(departure, ParkOffset(taxiStop), 20f, 0f);
@@ -217,13 +217,13 @@ public class TaxiService : MonoBehaviour
         var player = GamePlayer.Current;
         TaxiHud.Instance.SetTaxiLabel(null, null);
         whistleSource.PlayOneShot(whistleClip);
-        map.ShowMessage("*whistle*", 1.2f);
+        map.ShowMessage("*whistle*", 1.5f, "TAXI");
         yield return new WaitForSeconds(whistleClip.length + 0.2f);
 
         var network = RoadNetwork.Instance;
         if (network == null || !network.TryFindCurbStop(player.transform.position, out RoadNetwork.RoadPoint stop))
         {
-            map.ShowMessage("No road nearby for a taxi");
+            map.ShowMessage("No road nearby for a taxi", 3.5f, "TAXI");
             CurrentState = taxi != null ? State.TaxiWaiting : State.Idle;
             yield break;
         }
@@ -251,7 +251,7 @@ public class TaxiService : MonoBehaviour
             if (!TryRouteFromTaxi(stop, 0f, out bool _)) SpawnTaxiBehind(stop);
         }
 
-        map.ShowMessage("Your taxi is here");
+        map.ShowMessage("Your taxi is here", 3.5f, "TAXI");
         waitLeft = taxiWaitTime;
         CurrentState = State.TaxiWaiting;
     }
@@ -349,7 +349,7 @@ public class TaxiService : MonoBehaviour
             {
                 // Closed the map without choosing: the taxi keeps waiting.
                 player.SetControl(true);
-                map.ShowMessage("No destination chosen");
+                map.ShowMessage("No destination chosen", 3.5f, "TAXI");
                 waitLeft = taxiWaitTime;
                 CurrentState = State.TaxiWaiting;
                 yield break;
@@ -432,6 +432,7 @@ public class TaxiService : MonoBehaviour
         player.LockCursor(false);
         hud.ShowRideBox(true);
         hud.UpdateRideBox(baseFare, PathLength(path) / AverageSpeed(), Angles[cameraIndex].name);
+        SetRadio(true);
         yield return blink.Open(0.3f);
 
         yield return DriveAlong(car, path, tripSpeed, true,
@@ -459,6 +460,7 @@ public class TaxiService : MonoBehaviour
         yield return blink.Close(0.3f);
 
         cameraFollowing = false;
+        SetRadio(false);
         if (cameraTransform.parent != player.transform)
         {
             cameraTransform.SetParent(player.transform, false);
@@ -488,8 +490,16 @@ public class TaxiService : MonoBehaviour
         player.SetControl(true);
         player.LockCursor(true);
         yield return blink.Open(0.45f);
-        map.ShowMessage("You have arrived     Fare " + TaxiHud.FormatFare(tripFare));
+        map.ShowMessage("You have arrived     Fare " + TaxiHud.FormatFare(tripFare), 3.5f, "TAXI");
         CurrentState = State.Idle;
+    }
+
+    // The car radio plays during the ride, as if the player were in a car.
+    OpenworldCrime.Audio.RadioManager radio;
+    void SetRadio(bool riding)
+    {
+        if (radio == null) radio = FindFirstObjectByType<OpenworldCrime.Audio.RadioManager>(FindObjectsInactive.Include);
+        if (radio != null) radio.SetPassenger(riding);
     }
 
     IEnumerator DriveAwayAndRemove(GameObject car, List<Vector3> path, List<RoadNetwork.Link> links, int lane)

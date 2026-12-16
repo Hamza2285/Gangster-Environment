@@ -171,6 +171,7 @@ namespace OpenworldCrime.EditorTools
                 var controller = root.AddComponent<BoatController>();
                 controller.EditorSetup(body, health, seat, passenger, enter, exits, interaction, dummy, chase, audio, wake, floats, propeller);
 
+                BoatWaterMaskSetup.Add(root.transform);   // the sea never shows inside the hull
                 PrefabUtility.SaveAsPrefabAsset(root, PrefabPath, out bool saved);
                 log.AppendLine(saved ? "  saved " + PrefabPath : "  FAILED to save " + PrefabPath);
             }

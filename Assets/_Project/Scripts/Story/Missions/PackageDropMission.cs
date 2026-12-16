@@ -45,6 +45,23 @@ namespace OpenworldCrime.Story.Missions
         [Tooltip("The partner says nothing more after the last package for this many seconds.")]
         [SerializeField, Min(0f)] private float barkSeconds = 2.6f;
 
+        [Header("Plane close shot (boat cutscene)")]
+        [Tooltip("Seconds after the plane appears before the cut to the close shot beside it.")]
+        [SerializeField, Min(0f)] private float planeShotDelay = 1.6f;
+        [SerializeField, Min(0.5f)] private float planeShotSeconds = 3.6f;
+        [Tooltip("Camera in the plane's space, on the side away from the city (x is mirrored to that side).")]
+        [SerializeField] private Vector3 planeShotOffset = new Vector3(20f, -2f, 9f);
+        [Tooltip("Where the close shot looks, in the plane's space (x mirrored like the offset).")]
+        [SerializeField] private Vector3 planeShotLook = new Vector3(-2f, -3f, -2f);
+
+        [Header("Boat arrow")]
+        [Tooltip("The pink arrow pops up over the boat the first time the player comes this close to it.")]
+        [SerializeField, Min(1f)] private float boatArrowDistance = 30f;
+        [Tooltip("Size of the small arrows over the floating packages (1 = the boat arrow's size).")]
+        [SerializeField, Min(0.1f)] private float packageArrowSize = 0.5f;
+        [Tooltip("Metres over the top of a floating package.")]
+        [SerializeField, Min(0f)] private float packageArrowHeight = 0.7f;
+
         public static event Action<PackageDropMission> OnMissionStarted;
         public static event Action<PackageDropMission, string> OnMissionFailed;
 
@@ -64,6 +81,14 @@ namespace OpenworldCrime.Story.Missions
         private GameObject contactMarker;
         private GameObject objectiveMarker;
         private DropPlaneFlyover plane;
+        private MissionArrow boatArrow;
+        private MapTutorial mapTutorial;
+        // Where the contact waits this time (one of the data's contact spots, kept for the debrief).
+        private Vector3 contactAt;
+        private float contactFacing;
+        private string contactPlace = "";
+        private bool waypointPinned;
+        private readonly List<MissionArrow> packageArrows = new List<MissionArrow>();
         private readonly List<FloatingPackage> packages = new List<FloatingPackage>();
         private readonly MissionShotCamera shots = new MissionShotCamera();
 
@@ -168,12 +193,14 @@ namespace OpenworldCrime.Story.Missions
         {
             while (!PlayerReady()) yield return null;
             IsRunning = true;
+            ObjectivePanel.SetMission(data.title);
             failure = null;
             Collected = 0;
             CharacterSwitcher.BlockedReason = SwitchBlockedReason;
             Watch();
             OnMissionStarted?.Invoke(this);
             Save(checkpoint);
+            ChooseContactSpot(checkpoint == Checkpoint.Start);
 
             if (checkpoint == Checkpoint.Start)
             {
@@ -205,6 +232,7 @@ namespace OpenworldCrime.Story.Missions
             }
             yield return ReturnToShore();
             if (failure != null) { yield return Fail(); yield break; }
+            ChooseReturnSpot();
             yield return MeetContact(data.objectiveReturn, data.debriefLines, false);
             if (failure != null) { yield return Fail(); yield break; }
             Complete();
@@ -213,19 +241,26 @@ namespace OpenworldCrime.Story.Missions
         private IEnumerator Notify()
         {
             yield return new WaitForSeconds(0.5f);
-            MissionHud.ShowNotification(data.notificationCaller, data.notificationText);
+            MissionHud.ShowNotification(data.notificationCaller, AtPlace(data.notificationText));
             yield return new WaitForSeconds(2.5f);
         }
 
-        // The contact at the old market: "?" marker until the player is there on foot, then the dialogue.
+        // The contact (Ruiz) at his spot in the city: "?" marker until the player is there on foot, then the dialogue.
         private IEnumerator MeetContact(string objective, MissionLine[] lines, bool briefing)
         {
-            if (contact == null) contact = SpawnNpc(data.contactPrefab, Ground(data.contactPosition), Quaternion.Euler(0f, data.contactYaw, 0f), "Mission Contact");
+            objective = AtPlace(objective);
+            if (contact == null) contact = SpawnNpc(data.contactPrefab, Ground(contactAt), Quaternion.Euler(0f, contactFacing, 0f), "Mission Contact");
+            // The street crowd keeps clear of him (and of the briefing once the player is with him).
+            if (contact != null && contact.GetComponent<CrowdKeepClear>() == null) contact.gameObject.AddComponent<CrowdKeepClear>();
             if (contact == null) { failure = "Mission set-up is missing the contact"; yield break; }
             contact.Play(MissionNpc.IdleState);
             Vector3 stand = contact.transform.position + contact.transform.forward * 1.6f;
             contactMarker = ShowMarker(contactMarker, briefing ? data.contactMarkerPrefab : data.objectiveMarkerPrefab, stand);
             MissionHud.SetObjective(objective);
+            // The first time: how to open the map and put a waypoint on him.
+            if (briefing && !MapTutorial.Done && mapTutorial == null) mapTutorial = MapTutorial.Begin(gameObject, contact.transform.position, "the smuggler");
+            // Back with the packages: the way to him is on the GPS (he can be across the city from the port).
+            if (!briefing) PinWaypoint(contact.transform.position);
 
             while (failure == null)
             {
@@ -238,13 +273,16 @@ namespace OpenworldCrime.Story.Missions
                 contact.LookAt(Flat(p - contact.transform.position) < 12f ? Head(driver.transform) : null);
                 yield return null;
             }
+            RemoveMapTutorial();
+            if (!briefing) UnpinWaypoint();
             if (failure != null) yield break;
             HideMarker(contactMarker);
             MissionHud.SetObjective("");
             yield return Dialogue(lines);
         }
 
-        // Face to face: input locked, over-the-shoulder shots, the speaker talks, the other listens.
+        // Face to face: input locked, over-the-shoulder shots, the speaker talks, the other listens. At the end a short fade
+        // to black and the contact is gone (he has said his piece; the player is left alone at the spot).
         private IEnumerator Dialogue(MissionLine[] lines)
         {
             playerManager.SetInputLocked(true);
@@ -264,9 +302,14 @@ namespace OpenworldCrime.Story.Missions
                 contact.Play(contactSpeaks ? MissionNpc.TalkState : MissionNpc.ListenState);
                 if (cam != null) FrameOverShoulder(cam, contactSpeaks ? driver.transform : contact.transform, contactSpeaks ? contact.transform : driver.transform);
             });
+            // Fade out, the contact leaves, fade back in on the game camera.
+            MissionHud.Fade(1f, 0.35f);
+            yield return new WaitForSecondsRealtime(0.4f);
+            if (contact != null) { Destroy(contact.gameObject); contact = null; }
+            HideMarker(contactMarker);
             MissionHud.SetCutscene(false);
-            contact.Play(MissionNpc.IdleState);
             EndShots();
+            MissionHud.Fade(0f, 0.5f);
             playerManager.SetInputLocked(false);
             if (playerManager.Combat != null) playerManager.Combat.SetCombatInputLocked(false);
         }
@@ -279,10 +322,13 @@ namespace OpenworldCrime.Story.Missions
             if (boat == null) { failure = "Mission set-up is missing the boat"; yield break; }
             objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, data.dockMarkerPosition);
             MissionHud.SetObjective(data.objectivePort);
+            PinWaypoint(data.dockMarkerPosition);   // the GPS route on the map and the arrows on the road, to the boat
             bool atBoat = false;
             while (failure == null && !(driver.State == VehicleInteractionState.InVehicle && ReferenceEquals(driver.CurrentVehicle, boat)))
             {
-                bool near = Flat(driver.transform.position - boat.transform.position) < 9f;
+                float distance = Flat(driver.transform.position - boat.transform.position);
+                if (boatArrow == null && distance < boatArrowDistance) boatArrow = MissionArrow.Show(boat.transform, 1.4f, 1.1f);
+                bool near = distance < 9f;
                 if (near != atBoat)
                 {
                     atBoat = near;
@@ -293,11 +339,191 @@ namespace OpenworldCrime.Story.Missions
                 yield return null;
             }
             HideMarker(objectiveMarker);
+            RemoveBoatArrow();
+            UnpinWaypoint();
             MissionHud.SetObjective("");
             partner.LookAt(null);
         }
 
+        // The game's GPS (WaypointSystem): a pinned destination holds the marker, the route on the map and the road arrows.
+        private void PinWaypoint(Vector3 at)
+        {
+            if (WaypointSystem.Instance == null) return;
+            WaypointSystem.Instance.Pin(at);
+            waypointPinned = true;
+        }
+
+        private string ContactSpotKey => "Mission_" + data.missionId + "_ContactSpot";
+
+        // A fresh start takes the spot about contactDistance from the player (not closer than contactMinDistance), so he has
+        // a drive across the city to it; a later checkpoint (the debrief) uses the one saved then.
+        private void ChooseContactSpot(bool fresh)
+        {
+            contactAt = data.contactPosition;
+            contactFacing = data.contactYaw;
+            contactPlace = "by the old market";
+            ContactSpot[] spots = data.contactSpots;
+            if (spots == null || spots.Length == 0) return;
+            int chosen = PlayerPrefs.GetInt(ContactSpotKey, -1);
+            if (fresh || chosen < 0 || chosen >= spots.Length)
+            {
+                Vector3 from = driver != null ? driver.transform.position : Vector3.zero;
+                float best = float.MaxValue;
+                chosen = 0;
+                for (int i = 0; i < spots.Length; i++)
+                {
+                    float distance = Flat(spots[i].position - from);
+                    float score = Mathf.Abs(distance - data.contactDistance) + (distance < data.contactMinDistance ? 100000f : 0f);
+                    if (score < best) { best = score; chosen = i; }
+                }
+                PlayerPrefs.SetInt(ContactSpotKey, chosen);
+                PlayerPrefs.DeleteKey(ReturnSpotKey);
+                PlayerPrefs.Save();
+            }
+            contactAt = spots[chosen].position;
+            contactFacing = spots[chosen].yaw;
+            contactPlace = spots[chosen].place;
+        }
+
+        private string ReturnSpotKey => "Mission_" + data.missionId + "_ReturnSpot";
+
+        // Back with the packages he waits somewhere else: not the spot of the briefing, about contactDistance from
+        // where the player lands (the pier). Saved, so a retry from the return checkpoint goes to the same place.
+        private void ChooseReturnSpot()
+        {
+            ContactSpot[] spots = data.contactSpots;
+            if (spots == null || spots.Length < 2) return;
+            int briefingSpot = PlayerPrefs.GetInt(ContactSpotKey, -1);
+            int chosen = PlayerPrefs.GetInt(ReturnSpotKey, -1);
+            if (chosen < 0 || chosen >= spots.Length || chosen == briefingSpot)
+            {
+                Vector3 from = driver != null ? driver.transform.position : data.shoreBoatPosition;
+                float best = float.MaxValue;
+                chosen = -1;
+                for (int i = 0; i < spots.Length; i++)
+                {
+                    if (i == briefingSpot) continue;
+                    float distance = Flat(spots[i].position - from);
+                    float score = Mathf.Abs(distance - data.contactDistance) + (distance < data.contactMinDistance ? 100000f : 0f);
+                    if (score < best) { best = score; chosen = i; }
+                }
+                if (chosen < 0) return;
+                PlayerPrefs.SetInt(ReturnSpotKey, chosen);
+                PlayerPrefs.Save();
+            }
+            if (contact != null) { Destroy(contact.gameObject); contact = null; }
+            contactAt = spots[chosen].position;
+            contactFacing = spots[chosen].yaw;
+            contactPlace = spots[chosen].place;
+        }
+
+        private string AtPlace(string text) => string.IsNullOrEmpty(text) ? text : text.Replace("{0}", contactPlace);
+
+        private void RemoveMapTutorial()
+        {
+            if (mapTutorial != null) Destroy(mapTutorial);
+            mapTutorial = null;
+        }
+
+        private void UnpinWaypoint()
+        {
+            if (!waypointPinned) return;
+            waypointPinned = false;
+            if (WaypointSystem.Instance != null) WaypointSystem.Instance.Unpin();
+        }
+
+        private void RemoveBoatArrow()
+        {
+            if (boatArrow != null) Destroy(boatArrow.gameObject);
+            boatArrow = null;
+        }
+
+        // A small pink arrow over every package that has come down and floats on the water, and a package marker on the
+        // minimap and the full map; both go when the package is picked up (or removed).
+        private void LateUpdate()
+        {
+            if (packages.Count == 0 && packageArrows.Count == 0 && packageBlips.Count == 0) return;
+            while (packageArrows.Count < packages.Count) packageArrows.Add(null);
+            while (packageBlips.Count < packages.Count) packageBlips.Add(null);
+            for (int i = 0; i < packageArrows.Count; i++)
+            {
+                FloatingPackage p = i < packages.Count ? packages[i] : null;
+                bool show = p != null && p.gameObject.activeInHierarchy && p.IsFloating;
+                if (show && packageArrows[i] == null) packageArrows[i] = MissionArrow.Show(p.transform, packageArrowHeight, packageArrowSize);
+                else if (!show && packageArrows[i] != null) { Destroy(packageArrows[i].gameObject); packageArrows[i] = null; }
+                if (i < packageBlips.Count)
+                {
+                    if (show && packageBlips[i] == null) packageBlips[i] = AddPackageBlip(p.transform);
+                    else if (!show && packageBlips[i] != null) { Destroy(packageBlips[i]); packageBlips[i] = null; }
+                }
+            }
+            if (packages.Count == 0) { packageArrows.Clear(); RemovePackageBlips(); }
+        }
+
+        private void RemovePackageArrows()
+        {
+            foreach (MissionArrow a in packageArrows) if (a != null) Destroy(a.gameObject);
+            packageArrows.Clear();
+            RemovePackageBlips();
+        }
+
+        // ------------------------------------------------------------------ package map markers
+
+        private readonly List<GameObject> packageBlips = new List<GameObject>();
+        private static Sprite packageIcon;
+        private static readonly Color PackageBlipPink = new Color(1f, 0.25f, 0.62f, 1f);
+
+        private void RemovePackageBlips()
+        {
+            foreach (GameObject b in packageBlips) if (b != null) Destroy(b);
+            packageBlips.Clear();
+        }
+
+        // A white crate on a pink disc that follows the package as it drifts ("MissionMarker...": the maps keep it while
+        // place icons are switched off).
+        private static GameObject AddPackageBlip(Transform package)
+        {
+            var go = new GameObject("MissionMarker Package");
+            go.SetActive(false);
+            go.transform.SetParent(package, false);
+            go.AddComponent<OpenworldCrime.UI.MapBlip>().Configure(PackageIcon, Color.white, PackageBlipPink, 24f, true);
+            go.SetActive(true);
+            return go;
+        }
+
+        // A crate seen from the front: a square outline with a band across the middle and one down it.
+        private static Sprite PackageIcon
+        {
+            get
+            {
+                if (packageIcon != null) return packageIcon;
+                const int size = 64;
+                var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                var pixels = new Color32[size * size];
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+                        bool inBox = u > 0.14f && u < 0.86f && v > 0.14f && v < 0.86f;
+                        bool frame = inBox && (u < 0.25f || u > 0.75f || v < 0.25f || v > 0.75f);
+                        bool band = inBox && (Mathf.Abs(u - 0.5f) < 0.07f || Mathf.Abs(v - 0.5f) < 0.07f);
+                        float a = frame || band ? 1f : inBox ? 0.45f : 0f;
+                        pixels[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                    }
+                texture.SetPixels32(pixels);
+                texture.Apply(false, true);
+                packageIcon = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+                return packageIcon;
+            }
+        }
+
         // Fade, out at sea; the plane comes over and drops the packages; fade, the player has the wheel.
+        // Boat talk shots (boat space): beside the bow looking back at the two men, and high above them looking down.
+        private static readonly Vector3 BoatSideShot = new Vector3(3.2f, 1.9f, 5.2f);
+        private static readonly Vector3 BoatSideLook = new Vector3(-0.2f, 1.1f, -0.4f);
+        private static readonly Vector3 BoatTopShot = new Vector3(0.6f, 7.5f, -1.6f);
+        private static readonly Vector3 BoatTopLook = new Vector3(0f, 0.8f, 0.4f);
+
         private IEnumerator BoatCutscene()
         {
             PlayerVehicleInteraction.SetExitLock(this, true, "Finish Don Emelio's job first");
@@ -308,7 +534,7 @@ namespace OpenworldCrime.Story.Missions
             boat.SetExternalInput(true, cutsceneThrottle, 0f);
             SpawnPackages(false);
             HelicopterCamera cam = boat.ChaseCamera;
-            if (cam != null) cam.ShowFixedView(boat.transform, new Vector3(3.2f, 1.9f, 5.2f), new Vector3(-0.2f, 1.1f, -0.4f), false);
+            if (cam != null) cam.ShowFixedView(boat.transform, BoatSideShot, BoatSideLook, false);
             MissionHud.SetCutscene(true);
             MissionHud.Fade(0f, 0.8f);
             skipRequested = false;
@@ -324,6 +550,12 @@ namespace OpenworldCrime.Story.Missions
                     LaunchPlane();
                     boat.SetExternalInput(true, 0f, 0f);
                     if (cam != null) trackRoutine = StartCoroutine(TrackDrop(cam));
+                }
+                // The talk before the plane cuts between the side shot and a shot from straight above the boat.
+                if (i > 0 && i < data.planeLineIndex && cam != null)
+                {
+                    if (i % 2 == 1) cam.ShowFixedView(boat.transform, BoatTopShot, BoatTopLook, false);
+                    else cam.ShowFixedView(boat.transform, BoatSideShot, BoatSideLook, false);
                 }
                 if (i == data.planeLineIndex + 3 && cam != null)
                 {
@@ -354,12 +586,35 @@ namespace OpenworldCrime.Story.Missions
             yield return new WaitForSeconds(0.4f);
         }
 
-        // Cutscene camera: from behind the boat onto the plane while it flies over, then onto the packages coming down.
+        // Cutscene camera: from behind the boat onto the plane coming in, then a close shot flying beside the plane with the city
+        // behind it (the first package leaves the cargo door in it), then back on the boat watching the packages come down.
         private IEnumerator TrackDrop(HelicopterCamera cam)
         {
             var from = new Vector3(-1.4f, 2.2f, -5.5f);
+            float started = Time.time;
+            bool closeShotOver = false;
+            float side = 0f;
             while (cam != null && boat != null)
             {
+                float t = Time.time - started;
+                if (!closeShotOver && plane != null && plane.IsFlying && t >= planeShotDelay)
+                {
+                    if (t < planeShotDelay + planeShotSeconds)
+                    {
+                        // On the plane's side away from the city, looking back past it at the skyline. Set every frame (the
+                        // camera's own follow eases and would trail a plane this fast).
+                        if (side == 0f) side = CitySide(plane.transform) > 0f ? -1f : 1f;
+                        // In metres around the plane (its model is scaled, so not in its local units).
+                        Transform pt = plane.transform;
+                        Vector3 position = pt.position + pt.rotation * new Vector3(planeShotOffset.x * side, planeShotOffset.y, planeShotOffset.z);
+                        Vector3 look = pt.position + pt.rotation * new Vector3(planeShotLook.x * side, planeShotLook.y, planeShotLook.z);
+                        cam.ShowFixedView(pt, pt.InverseTransformPoint(position), pt.InverseTransformPoint(look), false);
+                        yield return null;
+                        continue;
+                    }
+                    closeShotOver = true;
+                    if (plane != null) cam.ShowFixedView(boat.transform, from, boat.transform.InverseTransformPoint(plane.transform.position), false);
+                }
                 Vector3 target;
                 if (plane != null && plane.IsFlying) target = plane.transform.position;
                 else if (!TryFallingCentre(out target)) break;
@@ -369,6 +624,13 @@ namespace OpenworldCrime.Story.Missions
                 yield return null;
             }
             trackRoutine = null;
+        }
+
+        // Which side of the plane the city is on: > 0 its right, < 0 its left (the port stands for the city).
+        private float CitySide(Transform planeTransform)
+        {
+            Vector3 toCity = Flat3(data.shoreBoatPosition - planeTransform.position);
+            return Vector3.Dot(planeTransform.right, toCity);
         }
 
         private void StopTracking()
@@ -458,17 +720,15 @@ namespace OpenworldCrime.Story.Missions
             objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, shore);
             MissionHud.SetObjective(data.objectiveShore);
             float outOfBoat = 0f;
-            bool arrived = false;
             while (failure == null)
             {
                 bool inBoat = driver.State == VehicleInteractionState.InVehicle && ReferenceEquals(driver.CurrentVehicle, boat);
                 float distance = Flat(boat.transform.position - shore);
-                if (!arrived && inBoat && distance <= data.shoreRadius)
+                // At the marker: no parking. A blink, the player is on the pier and the partner takes the boat away.
+                if (inBoat && distance <= data.shoreRadius)
                 {
-                    arrived = true;
-                    HideMarker(objectiveMarker);
-                    PlayerVehicleInteraction.SetExitLock(this, false);
-                    MissionHud.SetObjective(data.objectiveLeaveBoat);
+                    yield return HandOverBoat();
+                    break;
                 }
                 // Out of the boat at the port (or close to it): the packages are delivered.
                 if (driver.State == VehicleInteractionState.OnFoot && Flat(driver.transform.position - shore) < 45f) break;
@@ -479,7 +739,7 @@ namespace OpenworldCrime.Story.Missions
                     if (outOfBoat > data.abandonBoatSeconds) failure = "You abandoned the boat";
                 }
                 else { outOfBoat = 0f; MissionHud.SetWarning(null); }
-                if (!arrived && distance > data.shoreRadius && inBoat)
+                if (distance > data.shoreRadius && inBoat)
                 {
                     // Can leave anywhere close to the port once in reach of the dock.
                     PlayerVehicleInteraction.SetExitLock(this, distance > 45f, "Take the packages to the port first");
@@ -490,6 +750,55 @@ namespace OpenworldCrime.Story.Missions
             HideMarker(objectiveMarker);
             PlayerVehicleInteraction.SetExitLock(this, false);
             if (boatHealth != null) boatHealth.Invulnerable = true;   // left at the dock: nothing more happens to it
+        }
+
+        // The boat reached the dock marker: blink to black, the player stands on the pier (facing the land), the partner moves
+        // to the wheel and drives the boat back out to sea; it is gone once well away.
+        private IEnumerator HandOverBoat()
+        {
+            HideMarker(objectiveMarker);
+            MissionHud.SetWarning(null);
+            MissionHud.SetObjective("");
+            if (boatHealth != null) boatHealth.Invulnerable = true;
+            MissionHud.Fade(1f, 0.3f);
+            yield return new WaitForSeconds(0.35f);
+
+            PlayerVehicleInteraction.SetExitLock(this, false);
+            driver.ForceExitAt(Ground(data.dockMarkerPosition), Quaternion.Euler(0f, data.dockedBoatYaw + 180f, 0f));
+            PlaceBoat(data.shoreBoatPosition, data.dockedBoatYaw, 0f);   // alongside the pier, bow to the open sea
+            if (partner != null && boat.GetDriverSeat() != null)
+            {
+                partner.transform.SetParent(boat.GetDriverSeat(), false);
+                partner.transform.localPosition = Vector3.zero;
+                partner.transform.localRotation = Quaternion.identity;
+                partner.LookAt(null);
+                partner.Play(MissionNpc.SitState);
+            }
+            boat.SetOccupied(true);   // nobody else gets in
+            yield return new WaitForSeconds(0.3f);
+            boat.Autopilot(true, boatAwayThrottle, 0f);
+            MissionHud.Fade(0f, 0.5f);
+            if (boatAwayRoutine != null) StopCoroutine(boatAwayRoutine);
+            boatAwayRoutine = StartCoroutine(BoatAway());
+        }
+
+        private const float boatAwayThrottle = 0.75f;
+        private Coroutine boatAwayRoutine;
+
+        // The partner's boat heads off; once far from the player (or after a while) it and the partner are gone.
+        private IEnumerator BoatAway()
+        {
+            var wait = new WaitForSeconds(1f);
+            for (float t = 0f; t < 40f && boat != null && driver != null && Flat(boat.transform.position - driver.transform.position) < 170f; t += 1f)
+                yield return wait;
+            if (boat != null) boat.Autopilot(false);
+            if (boatHealth != null) boatHealth.OnDestroyedWreck -= HandleBoatWrecked;
+            if (partner != null) Destroy(partner.gameObject);
+            if (boat != null) Destroy(boat.gameObject);
+            partner = null;
+            boat = null;
+            boatHealth = null;
+            boatAwayRoutine = null;
         }
 
         private void Complete()
@@ -746,6 +1055,11 @@ namespace OpenworldCrime.Story.Missions
             if (barkRoutine != null) { StopCoroutine(barkRoutine); barkRoutine = null; }
             StopTracking();
             EndShots();
+            RemoveBoatArrow();
+            RemovePackageArrows();
+            RemoveMapTutorial();
+            if (!closing) UnpinWaypoint();
+            if (!closing) ObjectivePanel.SetMission(null);
             if (!closing && boat != null && driver != null && ReferenceEquals(driver.CurrentVehicle, boat) && driver.State == VehicleInteractionState.InVehicle)
             {
                 Transform exit = boat.GetExitPoint();

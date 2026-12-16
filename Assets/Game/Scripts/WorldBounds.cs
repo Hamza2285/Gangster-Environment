@@ -78,8 +78,9 @@ public class WorldBounds : MonoBehaviour
         if (killed == controller) killed = null; // alive again (hospital respawn)
 
         var interaction = controller.GetComponent<PlayerVehicleInteraction>();
-        Transform vehicle = interaction != null && interaction.CurrentVehicle != null && interaction.State != VehicleInteractionState.OnFoot
-            ? ((Component)interaction.CurrentVehicle).transform : null;
+        // (A Unity null check: a mission can destroy the vehicle he is in.)
+        var current = interaction != null ? interaction.CurrentVehicle as Component : null;
+        Transform vehicle = current != null && interaction.State != VehicleInteractionState.OnFoot ? current.transform : null;
         Vector3 point = vehicle != null ? vehicle.position : controller.transform.position;
 
         // Shop, club and showroom interiors stand far outside the map (the player is teleported there): only the city is checked.

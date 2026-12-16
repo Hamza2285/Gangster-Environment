@@ -84,6 +84,11 @@ namespace OpenworldCrime.UI
                 BlipIcons entry = iconList[i];
                 MapBlip blip = entry.blip;
                 bool area = blip.WorldRadius > 0f;
+                // Places stay off the maps until the missions unlock them (GameMapUI.ShowPlaceIcons).
+                bool shown = GameMapUI.ShowPlaceIcons || !GameMapUI.IsPlaceBlip(blip);
+                if (entry.mini != null && entry.mini.gameObject.activeSelf != shown) entry.mini.gameObject.SetActive(shown);
+                if (entry.full != null && entry.full.gameObject.activeSelf != shown) entry.full.gameObject.SetActive(shown);
+                if (!shown) continue;
                 if (entry.mini != null) entry.mini.rotation = Quaternion.identity;
                 // Areas keep their world size on the full map (they scale with the map's zoom like the map itself).
                 if (entry.full != null) entry.full.localScale = area ? Vector3.one : Vector3.one * fullScale;
@@ -162,6 +167,13 @@ namespace OpenworldCrime.UI
             Vector3 world = blip.transform.position;
             Vector2 uv = map.mapData.WorldToUV(world) - new Vector2(0.5f, 0.5f);
             Rect bounds = parent.rect;
+            // A mission marker off the edge of the full map (the drop's packages float in the sea south of it) sits on the
+            // edge, toward where it is, instead of out of sight.
+            if (parent == fullMap && blip.WorldRadius <= 0f && blip.name.StartsWith("MissionMarker"))
+            {
+                const float limit = 0.5f - 0.05f;   // clear of the help strip along the bottom
+                uv = new Vector2(Mathf.Clamp(uv.x, -limit, limit), Mathf.Clamp(uv.y, -limit, limit));
+            }
             rect.anchoredPosition = new Vector2(uv.x * bounds.width, uv.y * bounds.height);
             if (blip.WorldRadius <= 0f) return;
             Vector2 edge = map.mapData.WorldToUV(world + Vector3.right * blip.WorldRadius) - new Vector2(0.5f, 0.5f);

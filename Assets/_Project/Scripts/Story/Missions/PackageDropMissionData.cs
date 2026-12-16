@@ -46,9 +46,14 @@ namespace OpenworldCrime.Story.Missions
         public GameObject hudPrefab;
 
         [Header("Places")]
-        [Tooltip("Where the contact stands (feet) and which way he faces (yaw).")]
+        [Tooltip("Where the contact stands (feet) and which way he faces (yaw), when there are no contact spots.")]
         public Vector3 contactPosition = new Vector3(-118f, 27.77f, -540.5f);
         public float contactYaw = 180f;
+        [Tooltip("Pavements round the city where the contact can wait. When the mission starts the one about " +
+                 "contactDistance from the player is taken (never one closer than contactMinDistance), and kept for the debrief.")]
+        public ContactSpot[] contactSpots = new ContactSpot[0];
+        [Min(0f)] public float contactDistance = 350f;
+        [Min(0f)] public float contactMinDistance = 220f;
         [Tooltip("Where the boat floats at the dock (water line) and its heading.")]
         public Vector3 dockedBoatPosition = new Vector3(-245f, 25.9f, -840f);
         public float dockedBoatYaw = 112f;
@@ -88,7 +93,7 @@ namespace OpenworldCrime.Story.Missions
 
         [Header("Phone")]
         public string notificationCaller = "UNKNOWN NUMBER";
-        [TextArea(1, 3)] public string notificationText = "Don Emelio has work for you. A friend waits by the old market. Come alone.";
+        [TextArea(1, 3)] public string notificationText = "Don Emelio has work for you. A friend waits {0}. Come alone.";
 
         [Header("Dialogue")]
         public MissionLine[] briefingLines = new MissionLine[0];
@@ -100,14 +105,25 @@ namespace OpenworldCrime.Story.Missions
         public MissionLine[] debriefLines = new MissionLine[0];
 
         [Header("Objectives")]
-        public string objectiveMeet = "Meet Don Emelio's man at the old market.";
+        [Tooltip("{0}: the contact spot's place (\"in Old Town\").")]
+        public string objectiveMeet = "Meet Don Emelio's man {0}.";
         public string objectivePort = "Go to the boat at the port.";
         public string objectiveBoard = "Get in the boat.";
         public string objectiveCollect = "Collect the packages.";
         public string objectiveShore = "Take the packages back to the port.";
         public string objectiveLeaveBoat = "Get out of the boat.";
-        public string objectiveReturn = "Meet Don Emelio's man.";
+        public string objectiveReturn = "Meet Don Emelio's man {0}.";
         public string warningArea = "Get back to the drop zone!";
         public string warningBoat = "Get back in the boat!";
+    }
+
+    /// <summary>A pavement where the chapter 2 contact can wait: feet position, facing, and the place for the texts.</summary>
+    [Serializable]
+    public class ContactSpot
+    {
+        [Tooltip("Shown in the objective and the phone message: \"in Old Town\", \"by the old market\".")]
+        public string place = "in the city";
+        public Vector3 position;
+        public float yaw;
     }
 }

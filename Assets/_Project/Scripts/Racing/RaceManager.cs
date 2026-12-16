@@ -214,7 +214,8 @@ namespace OpenworldCrime.Racing
         {
             RaceStartPoint near = null;
             string blocked = null;
-            if (vehicleInteraction != null && vehicleInteraction.IsInVehicle && vehicleInteraction.CurrentVehicle != null)
+            // No race is offered while a mission is on.
+            if (!SideActivityLock.Locked && vehicleInteraction != null && vehicleInteraction.IsInVehicle && vehicleInteraction.CurrentVehicle != null)
             {
                 Vector3 p = vehicleInteraction.CurrentVehicle.transform.position;
                 foreach (RaceStartPoint point in startPoints)

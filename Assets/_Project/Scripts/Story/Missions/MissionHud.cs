@@ -18,6 +18,9 @@ namespace OpenworldCrime.Story.Missions
         public static event Action<string, string, float> OnBanner;
         /// <summary>Phone notification: caller, text.</summary>
         public static event Action<string, string> OnNotification;
+        /// <summary>Short game notice in the same top-right panel (GPS, taxi, garage...): sender, text, seconds. Never pushes
+        /// a story notification off the screen: it waits for it.</summary>
+        public static event Action<string, string, float> OnNotice;
         /// <summary>A subtitle line: speaker, line (null / empty clears).</summary>
         public static event Action<string, string> OnLine;
         /// <summary>Cutscene mode (letterbox bars, SKIP, tap area) on / off.</summary>
@@ -39,6 +42,9 @@ namespace OpenworldCrime.Story.Missions
         public static void SetCounter(int current, int total, string label = null) => OnCounter?.Invoke(current, total, label);
         public static void ShowBanner(string title, string subtitle, float seconds) => OnBanner?.Invoke(title, subtitle, seconds);
         public static void ShowNotification(string caller, string text) => OnNotification?.Invoke(caller, text);
+        public static void ShowNotice(string sender, string text, float seconds) => OnNotice?.Invoke(sender, text, seconds);
+        /// <summary>A screen is listening for notices (the gameplay HUD is up).</summary>
+        public static bool CanShowNotice => OnNotice != null;
         public static void ShowLine(string speaker, string line) => OnLine?.Invoke(speaker, line);
         public static void ClearLine() => OnLine?.Invoke(null, null);
         public static void SetCutscene(bool on)
@@ -57,7 +63,7 @@ namespace OpenworldCrime.Story.Missions
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
-            OnObjective = null; OnCounter = null; OnBanner = null; OnNotification = null; OnLine = null;
+            OnObjective = null; OnCounter = null; OnBanner = null; OnNotification = null; OnNotice = null; OnLine = null;
             OnCutscene = null; OnFade = null; OnWarning = null; OnMeter = null; OnSkipPressed = null; OnTapPressed = null;
             IsCutsceneOn = false;
         }

@@ -20,7 +20,7 @@ namespace OpenworldCrime.Gameplay
     /// was left under a switched-off object (it sits under the disabled "Directional Light" in the saved scene, which hid the
     /// on-foot stick, the vehicle exit button and the helicopter / plane controls), and gives each playable character a
     /// <see cref="RagdollGetUpGuard"/> (gets up after a ragdoll even when Invector's end-of-frame check does not come back), the story
-    /// missions (Chapter 2 / 3 / 4, from Resources), the drunk system (<see cref="DrunkManager"/> and its effects, from Resources) and a
+    /// missions (Chapter 2 / 3 / 4, from Resources), the PRO / SIMPLE car handling buttons (<see cref="DriveStyleSwitch"/>), the drunk system (<see cref="DrunkManager"/> and its effects, from Resources) and a
     /// <see cref="GunShopStoryLock"/> on every gun shop door (shut until Chapter 3). Before all of that each playable character
     /// gets the model its <see cref="PlayerModelProfile"/> names (Resources/Characters/PlayerModels) via
     /// <see cref="PlayerModelReplacement"/>.
@@ -32,6 +32,7 @@ namespace OpenworldCrime.Gameplay
         private const string HostName = "Runtime Addons";
         private const string TouchControlsName = "Touch Controls";
         private const string RccControlsName = "RCC Mobile Controls";
+        private const string VehicleControlsName = "VehicleControls";
         private const string DrunkSystemResource = "Gameplay/DrunkSystem";
 
         private static bool hooked;
@@ -75,9 +76,27 @@ namespace OpenworldCrime.Gameplay
                 InstallDrunkSystem(host);
             }
             ShowTouchControls(scene);
+            InstallDriveStyleSwitch(scene);
             GunShopStoryLock.Install(scene);
             InstallPlaneTouchLayout(scene);
             AddGetUpGuards(scene);
+        }
+
+        // PRO / SIMPLE car handling buttons, on the in-vehicle touch controls (shown in mobile mode while driving).
+        private static void InstallDriveStyleSwitch(Scene scene)
+        {
+            if (Object.FindFirstObjectByType<DriveStyleSwitch>(FindObjectsInactive.Include) != null) return;
+            Transform vehicleControls = null;
+            foreach (Canvas c in Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (c.name == TouchControlsName && c.gameObject.scene == scene) { vehicleControls = c.transform.Find(VehicleControlsName); break; }
+            var prefab = Resources.Load<GameObject>(DriveStyleSwitch.PrefabResource);
+            if (prefab == null || vehicleControls == null)
+            {
+                Debug.LogWarning($"[{nameof(GameplayRuntimeAddons)}] Drive style switch not installed (prefab: {prefab != null}, '{VehicleControlsName}': {vehicleControls != null}).");
+                return;
+            }
+            GameObject instance = Object.Instantiate(prefab, vehicleControls, false);
+            instance.name = prefab.name;
         }
 
         // The scene's plane controls (stick + THR + / THR -) are replaced by the Plane Touch Layout prefab (GLIDE / TURN / THRUST /

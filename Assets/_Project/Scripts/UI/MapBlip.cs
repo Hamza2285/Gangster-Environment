@@ -49,6 +49,17 @@ namespace OpenworldCrime.UI
         /// <summary>Changes an area blip's radius (world metres); the overlay picks it up next frame.</summary>
         public void SetWorldRadius(float radius) => worldRadius = Mathf.Max(0f, radius);
 
+        /// <summary>Sets up a blip made at runtime (a mission's moving pickup). Call it before the object is enabled, or
+        /// it is only drawn this way after the next enable.</summary>
+        public void Configure(Sprite iconSprite, Color icon, Color background, float iconSize, bool tracks)
+        {
+            this.icon = iconSprite;
+            iconColour = icon;
+            backgroundColour = background;
+            size = Mathf.Max(4f, iconSize);
+            tracksMovement = tracks;
+        }
+
         /// <summary>Changes the icon and background colours (e.g. a greyed-out, unavailable place). The overlay redraws it.</summary>
         public void SetColours(Color icon, Color background)
         {

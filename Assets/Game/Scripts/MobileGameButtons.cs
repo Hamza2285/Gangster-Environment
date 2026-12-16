@@ -450,22 +450,15 @@ public class MobileGameButtons : MonoBehaviour
             }
         }
         float Gap = MinimapGap * Mathf.Sqrt(Screen.width / 1920f * Screen.height / 1080f);   // screen pixels, as the HUD scales
-        // The weapon button (Touch Controls' WeaponSwitch, top left) always sits just under the minimap, whatever the phone's
-        // shape: its canvas scales differently from the minimap's, so a fixed place ended up behind it on some phones.
+        // The old weapon button (Touch Controls' WeaponSwitch) is gone: weapons are chosen by holding the HUD's weapon button
+        // (top right), which opens the weapon circle. Kept in the scene, shrunk to nothing (untouchable).
         if (weaponSwitch == null && Time.unscaledTime >= nextWeaponLookup)
         {
             nextWeaponLookup = Time.unscaledTime + 1f;
             foreach (var vb in FindObjectsByType<VirtualButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (vb.name == "WeaponSwitch") { weaponSwitch = vb.transform as RectTransform; break; }
         }
-        if (weaponSwitch != null && weaponSwitch.gameObject.activeInHierarchy)
-        {
-            weaponSwitch.GetWorldCorners(corners);
-            float top = Mathf.Max(corners[0].y, corners[2].y);
-            Vector3 p = weaponSwitch.position;
-            p.y += (miniRect.yMin - Gap) - top;   // its top just under the minimap's bottom
-            weaponSwitch.position = p;
-        }
+        if (weaponSwitch != null && weaponSwitch.localScale != Vector3.zero) weaponSwitch.localScale = Vector3.zero;
         foreach (var r in clearCandidates)
         {
             if (r == null || !r.gameObject.activeInHierarchy) continue;
