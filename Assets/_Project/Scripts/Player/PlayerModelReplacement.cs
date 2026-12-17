@@ -66,7 +66,7 @@ namespace OpenworldCrime.Player
 
             Dictionary<string, Transform> bones = MatchSkeleton(hips, sourceHips);
             SkinnedMeshRenderer template = RemoveOldMeshes(modelRoot, hips, immediate);
-            int parts = MoveMeshes(source.transform, sourceHips, modelRoot, bones, template);
+            int parts = MoveMeshes(source.transform, sourceHips, modelRoot, bones, template, profile);
             Kill(holder, immediate);
 
             animator.avatar = profile.Avatar;
@@ -138,9 +138,10 @@ namespace OpenworldCrime.Player
             return template;
         }
 
-        // The new model's worn skinned meshes, bound to the character's bones. Returns how many were moved.
+        // The new model's worn skinned meshes and its wardrobe parts (hidden until worn), bound to the character's bones.
+        // Returns how many worn ones were moved.
         private static int MoveMeshes(Transform source, Transform sourceHips, Transform modelRoot, Dictionary<string, Transform> bones,
-                                      SkinnedMeshRenderer template)
+                                      SkinnedMeshRenderer template, PlayerModelProfile profile)
         {
             var group = new GameObject(MeshGroupName).transform;
             if (group.gameObject.scene != modelRoot.gameObject.scene)
@@ -152,7 +153,8 @@ namespace OpenworldCrime.Player
             int moved = 0;
             foreach (SkinnedMeshRenderer r in source.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
-                if (!r.gameObject.activeSelf || r.sharedMesh == null || r.transform.IsChildOf(sourceHips)) continue;
+                bool worn = r.gameObject.activeSelf;
+                if ((!worn && !profile.IsWardrobePart(r.name)) || r.sharedMesh == null || r.transform.IsChildOf(sourceHips)) continue;
                 Transform[] sourceBones = r.bones;
                 var mapped = new Transform[sourceBones.Length];
                 bool complete = true;
@@ -181,7 +183,7 @@ namespace OpenworldCrime.Player
                 r.transform.localRotation = Quaternion.identity;
                 r.transform.localScale = Vector3.one;
                 r.gameObject.layer = layer;
-                moved++;
+                if (worn) moved++;
             }
             if (moved == 0) Debug.LogWarning($"[{nameof(PlayerModelReplacement)}] '{source.name}' has no active skinned meshes to wear.", source);
             return moved;
