@@ -11,6 +11,7 @@ namespace OpenworldCrime.Vehicles
     ///   the hit (the solver has already changed it by OnCollisionEnter).
     /// - Only the character bits are touched; whatever else the filter holds stays as authored, and the original filter is
     ///   restored when this component is disabled.
+    /// It also turns RCC's wheel damage off (see Rcc Wheel Damage): hits must not leave the car steering by itself.
     /// Added at runtime by RCCVehicleAdapter (like the other contact helpers), so every drivable RCC car and bike has it.
     /// </summary>
     [DisallowMultipleComponent]
@@ -21,6 +22,10 @@ namespace OpenworldCrime.Vehicles
         [SerializeField] private LayerMask characterLayers = (1 << 9) | (1 << 10) | (1 << 15);
         [Tooltip("From this speed (km/h) the car counts as moving: its hits on characters crash as usual.")]
         [SerializeField, Min(0f)] private float movingSpeedKmh = 8f;
+        [Tooltip("RCC's wheel damage: every hit near a wheel adds a random, lasting toe angle to it, which RCC adds to the wheel's " +
+                 "steer angle - the car then steered itself after crashes (1-4 deg/s with the steering centred, more with every hit). " +
+                 "Off: the car goes where it is steered after a hit. Body dents, crash sounds and health are unaffected.")]
+        [SerializeField] private bool rccWheelDamage = false;
 
         private RCC_CarControllerV3 rcc;
         private Rigidbody body;
@@ -34,6 +39,7 @@ namespace OpenworldCrime.Vehicles
             body = GetComponent<Rigidbody>();
             valid = rcc != null && body != null;
             if (!valid) Debug.LogWarning($"[{nameof(VehicleParkedBumpFilter)}] '{name}' has no RCC_CarControllerV3; nothing to filter.", this);
+            else if (!rccWheelDamage) rcc.useWheelDamage = false;
         }
 
         private void OnEnable()

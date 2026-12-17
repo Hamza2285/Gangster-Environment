@@ -255,8 +255,17 @@ namespace OpenworldCrime.Player
                  "climbs into the passenger seat (the mirror of the driver seat), slides across to the wheel and the passenger door " +
                  "shuts. A driver at the wheel scrambles out of his own door first.")]
         [SerializeField] private bool passengerSideEntry = true;
-        [Tooltip("Max seconds to wait (seated on the passenger side) for a driver at the wheel to get out of his door before the slide over.")]
+        [Tooltip("Max seconds to wait, from the shove, for a driver at the wheel to get out of his door before the slide over.")]
         [SerializeField, Min(0f)] private float passengerDriverFleeSeconds = 1.2f;
+        [Tooltip("Carjack from the passenger side: the driver stays at the wheel while the character climbs in. Seconds seated beside " +
+                 "him before reaching across to shove him out.")]
+        [SerializeField, Min(0f)] private float passengerShoveBeatSeconds = 0.35f;
+        [Tooltip("Seconds of the lean and reach across to the driver; then his door opens and he is pushed out of it.")]
+        [SerializeField, Min(0.05f)] private float passengerShoveReachSeconds = 0.3f;
+        [Tooltip("Seconds the hand stays on the driver as he goes out, before it comes back.")]
+        [SerializeField, Min(0f)] private float passengerShoveFollowSeconds = 0.25f;
+        [Tooltip("Degrees the body leans toward the driver for the shove.")]
+        [SerializeField, Range(0f, 25f)] private float passengerShoveLean = 12f;
         [Tooltip("Seconds the open passenger door is seen before the character climbs in.")]
         [SerializeField, Min(0f)] private float passengerDoorHoldSeconds = 0.15f;
         [Tooltip("Seconds of the climb from the passenger door into the passenger seat (turning to sit, ducking under the roof line, " +
@@ -1038,10 +1047,10 @@ namespace OpenworldCrime.Player
         }
 
         // ---------------------------------------------------------------------------------------------------------------
-        // Passenger side (cars): line up at the passenger door -> pull it open (the carjack door-open clip; a driver at the wheel
-        // scrambles out of his own door meanwhile) -> climb into the passenger seat (the mirror of the driver seat, seated pose)
-        // -> once the driver is clear, slide across to the wheel -> the vehicle camera blends in from the get-in view while the
-        // passenger door swings shut. No fade. Exit is unchanged (driver side).
+        // Passenger side (cars): line up at the passenger door -> pull it open (the carjack door-open clip) -> climb into the
+        // passenger seat (the mirror of the driver seat, seated pose) -> a driver at the wheel, still seated until now, is
+        // shoved out of his own door after a short beat -> once he is clear, slide across to the wheel -> the vehicle camera
+        // blends in from the get-in view while the doors swing shut. No fade. Exit is unchanged (driver side).
         // ---------------------------------------------------------------------------------------------------------------
 
         private void StartPassengerEnter(IVehicleController vehicle, IVehiclePassengerSide side)
@@ -1066,20 +1075,8 @@ namespace OpenworldCrime.Player
             yield return AlignRoutine(GetGroundedPosition(point.position), FlatRotation(point.forward));
             if (IsCarjackAborted(vehicle)) yield break;
 
-            // 2. Pull the door open; a driver at the wheel throws his own (driver) door open and bails out of it.
+            // 2. Pull the door open. A driver at the wheel stays seated until the character sits beside him (step 5).
             VehicleDoor driverDoor = driverFlees ? GetUsableDriverDoor(vehicle) : null;
-            if (driverFlees)
-            {
-                if (driverDoor != null) driverDoor.Open(carjackDoorOpenDuration);
-                // The driver is spawned through the pedestrian system here; a failure there must not leave the player stuck
-                // half-way into the car (the slide over just does not wait for him then).
-                try { driver.Eject(); }
-                catch (Exception e)
-                {
-                    Debug.LogException(e, this);
-                    driverFlees = false;
-                }
-            }
             animator.CrossFadeInFixedTime(carjackOpenDoorHash, carjackCrossFade, BaseLayer, 0f);
             yield return WaitForState(carjackOpenDoorHash);
             animator.speed = carjackOpenDoorSpeed;
@@ -1134,18 +1131,61 @@ namespace OpenworldCrime.Player
             transform.localPosition = passengerSeat;
             transform.localRotation = Quaternion.identity;
 
-            // 5. Seated on the passenger side: a driver at the wheel gets clear of his door first.
+            // 5. Seated beside a driver still at the wheel: a short beat, then the character leans and reaches across and
+            //    shoves him - his own door opens and he is pushed out of it (his pull-out stumble and fall; the carjack's
+            //    witness / police reactions follow from that as on the driver side).
+            float leanSign = passengerSeat.x > 0f ? 1f : -1f;
+            // He may have been shot, or bailed out on his own, while the character climbed in: then there is nobody to shove.
+            driverFlees = driverFlees && driver != null && driver.HasLivingDriver && !driver.IsEjecting && !driver.IsBailingOut;
+            if (driverFlees)
+            {
+                for (elapsed = 0f; elapsed < passengerShoveBeatSeconds; elapsed += Time.deltaTime)
+                {
+                    if (IsPassengerClimbAborted(vehicle)) yield break;
+                    yield return null;
+                }
+                // The hand nearer the driver: the left one when the passenger seat is on the right.
+                AvatarIKGoal shoveHand = leanSign > 0f ? AvatarIKGoal.LeftHand : AvatarIKGoal.RightHand;
+                if (vehicleIK != null && driver.GrabTarget != null) vehicleIK.SetHandTarget(shoveHand, driver.GrabTarget);
+                for (elapsed = 0f; elapsed < passengerShoveReachSeconds; elapsed += Time.deltaTime)
+                {
+                    if (IsPassengerClimbAborted(vehicle)) yield break;
+                    float k = Mathf.SmoothStep(0f, 1f, elapsed / passengerShoveReachSeconds);
+                    transform.localRotation = Quaternion.AngleAxis(leanSign * passengerShoveLean * k, Vector3.forward);
+                    yield return null;
+                }
+                if (driverDoor != null) driverDoor.Open(carjackDoorOpenDuration);
+                // The driver is spawned through the pedestrian system here; a failure there must not leave the player stuck
+                // half-way into the car (the slide over just does not wait for him then).
+                try { driverFlees = driver.Eject(); }
+                catch (Exception e)
+                {
+                    Debug.LogException(e, this);
+                    driverFlees = false;
+                }
+                // Now his spawned body: the hand goes out with him for a moment.
+                if (vehicleIK != null && driverFlees && driver.GrabTarget != null) vehicleIK.SetHandTarget(shoveHand, driver.GrabTarget);
+                for (elapsed = 0f; elapsed < passengerShoveFollowSeconds; elapsed += Time.deltaTime)
+                {
+                    if (IsPassengerClimbAborted(vehicle)) yield break;
+                    yield return null;
+                }
+                if (vehicleIK != null) vehicleIK.SetHandTarget(shoveHand, null);
+            }
+
+            // Then he gets clear of his door before the slide over (the body sits back up meanwhile).
             for (elapsed = 0f; ; elapsed += Time.deltaTime)
             {
                 if (IsPassengerClimbAborted(vehicle)) yield break;
-                bool driverClear = !driverFlees || driver == null || driver.IsPulledOut || !driver.IsEjecting || elapsed >= passengerDriverFleeSeconds;
-                if (elapsed >= passengerSeatPauseSeconds && driverClear) break;
+                transform.localRotation = Quaternion.RotateTowards(transform.localRotation, Quaternion.identity, passengerShoveLean * 4f * Time.deltaTime);
+                bool driverClear = driver == null || elapsed >= passengerDriverFleeSeconds
+                                   || (!driver.IsBailingOut && (!driverFlees || driver.IsPulledOut || !driver.IsEjecting));
+                if (elapsed >= passengerSeatPauseSeconds && driverClear && Quaternion.Angle(transform.localRotation, Quaternion.identity) < 0.5f) break;
                 yield return null;
             }
 
             // 6. Slide across to the wheel in the seated pose: the hips lift a little over the console and the body leans
             //    toward the driver seat on the way.
-            float leanSign = passengerSeat.x > 0f ? 1f : -1f;
             for (float t = 0f; t < passengerSlideSeconds; t += Time.deltaTime)
             {
                 if (IsPassengerClimbAborted(vehicle)) yield break;
@@ -2673,6 +2713,7 @@ namespace OpenworldCrime.Player
             if (vehicleIK != null)
             {
                 vehicleIK.SetSeatedLean(0f, 0f, true);
+                vehicleIK.SetHandTarget(carjackGrabHand, null);
                 vehicleIK.End();
             }
             RestoreLocomotion();
