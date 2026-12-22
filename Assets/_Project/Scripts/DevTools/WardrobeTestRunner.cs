@@ -267,9 +267,10 @@ namespace OpenworldCrime.DevTools
             ThreeViews("rain_wet_look", ClothingCatalog.Focus.Body);
             ClothingCatalog.Category tops = wardrobe.catalog.categories[0];
             string before = wardrobe.EquippedId(tops.id);
-            wardrobe.BuyOrWear(tops, tops.items[0]);
+            ClothingCatalog.Item bare = System.Array.Find(tops.items, item => item.id == "tops_bare") ?? tops.items[0];
+            wardrobe.BuyOrWear(tops, bare);
             yield return Settle(2f);
-            bool bareOk = Check(tops.items[0], out string bareProblem);
+            bool bareOk = Check(bare, out string bareProblem);
             int wetBare = CountWet();
             ThreeViews("rain_wet_look_bare", ClothingCatalog.Focus.Body);
             wardrobe.BuyOrWear(tops, wardrobe.catalog.FindItem(tops, before));

@@ -27,7 +27,7 @@ namespace OpenworldCrime.EditorTools
             public bool twoSided;
             public readonly List<Design> designs = new List<Design>();
 
-            /// <summary>Adds a design; files are relative to the garment's folder, no normal = flat.</summary>
+            /// <summary>Adds a design; files are relative to the garment's folder (or a full "Assets/" path), no normal = flat.</summary>
             public Garment Add(string id, string name, string colour, string normal = null, bool starter = false)
             {
                 designs.Add(new Design { id = id, name = name, colour = colour, normal = normal, starter = starter });
@@ -36,6 +36,7 @@ namespace OpenworldCrime.EditorTools
         }
 
         public const string BareTopId = "tops_bare";
+        public const string StarterVestId = "tops_vest_white";
         public const string Watch = "HandWatch";
 
         public static List<Garment> All()
@@ -74,6 +75,12 @@ namespace OpenworldCrime.EditorTools
             g.Add("bottoms_shorts_botanical", "Teal Botanical Shorts", "Precision teal botanical UV atlas repair.png", "Precision teal botanical UV atlas repair normal map.jpg");
 
             // ------------------------------------------------------------------ tops
+            // What Jason wears in a new game. HShirt_In_1 is the model's sleeveless undershirt; no texture was delivered for a
+            // plain one, so its white is ours (the HShirt_C prints fit its layout but were painted for sleeves).
+            g = New(all, "tops", "HShirt_C", "Ribbed cotton vest. Arms out, ink out.", 0, "HShirt_In_1");
+            g.skin = new[] { "TopBody_3", Watch };
+            g.Add(StarterVestId, "White Vest", "Assets/_Project/Characters/Jason/Textures/T_Jason_Vest_White.png", null, starter: true);
+
             g = New(all, "tops", "T_Shirt_Complete", "Soft cotton tee with a back print.", 350, "T_Shirt1");
             g.skin = new[] { "TopBody9", Watch };
             g.Add("tops_tee_nightmile", "Night Mile Tee", "T_Shirt_T01_-_Night_Mile_Black.png", "T_Shirt_T01 - Night Mile Black normal map.jpg");

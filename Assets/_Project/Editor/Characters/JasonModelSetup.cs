@@ -21,6 +21,11 @@ namespace OpenworldCrime.EditorTools
         private const string MaterialFolder = Folder + "/Materials";
         public const string CasualPrefabPath = Folder + "/Jason_Casual.prefab";
         public const string PrisonPrefabPath = Folder + "/Jason_Prison.prefab";
+        // The fitted character (clothes refitted to the body, seams closed, ring and little fingers rigged) and its avatar.
+        // When they are in the project the game wears them instead of Jason_Casual; the prefab itself is never changed.
+        public const string FittedPrefabPath = Folder + "/FinalFit/Jason_Casual_Final.prefab";
+        private const string FittedAvatarPath = Folder + "/FinalFit/Jason_Complete_Hands_Avatar.asset";
+        public const string PlayPrefabPath = Folder + "/Jason_Casual_Play.prefab";
         private const string ProfileFolder = "Assets/_Project/Resources/" + PlayerModelProfile.ResourceFolder;
         private const string ProfilePath = ProfileFolder + "/PlayerModel_Jason.asset";
         private const string SkinFolder = "Assets/JasonTextures/";
@@ -37,8 +42,8 @@ namespace OpenworldCrime.EditorTools
         // Head, face, hair and hands shared by both outfits. Hair_0 is the short hair painted on the scalp, under the strands.
         private static readonly string[] HeadParts = { "Head_1", "Teeth", "Eyes", "Eyelash", "EyeBrown", "MaleHair", "Hair_0", "Hands" };
 
-        /// <summary>Open world, new game: bare torso (TopBody is the full chest / back / arms skin piece), jeans, runners, watch.</summary>
-        public static readonly string[] CasualParts = Join(HeadParts, "TopBody", "HandWatch", "Pant", "Feet", "polySurface24", "polySurface26");
+        /// <summary>Open world, new game: white vest over its skin piece (TopBody_3: neck, shoulders, arms), jeans, runners, watch.</summary>
+        public static readonly string[] CasualParts = Join(HeadParts, "HShirt_In_1", "TopBody_3", "HandWatch", "Pant", "Feet", "polySurface24", "polySurface26");
 
         /// <summary>Interrogation room: the FBX's prison set.</summary>
         public static readonly string[] PrisonParts = Join(HeadParts, "TopBody_P", "Prision_Shirt_in_A", "Prision_Shirt_in_B", "Prison_Shirt_out", "Prision_pant", "FabricShoes_1");
@@ -118,7 +123,60 @@ namespace OpenworldCrime.EditorTools
             EditorUtility.SetDirty(profile);
             AssetDatabase.SaveAssets();
             log.AppendLine($"  profile: {ProfilePath}, {wardrobe.Length} wardrobe parts");
+            UseFitted(log);
             return log.ToString();
+        }
+
+        [MenuItem("Tools/OpenworldCrime/Characters/Use Fitted Jason Model")]
+        public static void UseFittedMenu()
+        {
+            var log = new StringBuilder("[JasonModelSetup]\n");
+            UseFitted(log);
+            Debug.Log(log.ToString());
+        }
+
+        /// <summary>
+        /// Points the player profile at the fitted character: a prefab variant of it wearing exactly the starting outfit
+        /// (every other part switched off), with the fitted avatar. Does nothing when the fitted character is not there or
+        /// lacks a part the wardrobe sells. Returns whether the profile now uses it.
+        /// </summary>
+        public static bool UseFitted(StringBuilder log)
+        {
+            var fitted = AssetDatabase.LoadAssetAtPath<GameObject>(FittedPrefabPath);
+            var avatar = AssetDatabase.LoadAssetAtPath<Avatar>(FittedAvatarPath);
+            var profile = AssetDatabase.LoadAssetAtPath<PlayerModelProfile>(ProfilePath);
+            if (fitted == null || avatar == null || profile == null) { log.AppendLine("  fitted model: not in the project, Jason_Casual is used"); return false; }
+            if (!avatar.isValid || !avatar.isHuman) { log.AppendLine("  fitted model: avatar is not a valid humanoid, Jason_Casual is used"); return false; }
+
+            string[] wardrobe = JasonWardrobeSetup.WardrobeParts();
+            UnityEngine.SceneManagement.Scene scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+            try
+            {
+                var instance = (GameObject)PrefabUtility.InstantiatePrefab(fitted, scene);
+                var worn = new HashSet<string>(CasualParts);
+                var needed = new HashSet<string>(CasualParts);
+                needed.UnionWith(wardrobe);
+                int shown = 0, hidden = 0;
+                foreach (SkinnedMeshRenderer r in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    needed.Remove(r.name);
+                    bool on = worn.Contains(r.name);
+                    r.gameObject.SetActive(on);
+                    if (on) shown++; else hidden++;
+                }
+                if (needed.Count > 0)
+                {
+                    log.AppendLine($"  fitted model: lacks {string.Join(", ", needed)}; Jason_Casual is used");
+                    return false;
+                }
+                GameObject play = PrefabUtility.SaveAsPrefabAsset(instance, PlayPrefabPath);
+                profile.EditorSetup("jason", play, avatar, wardrobe);
+                EditorUtility.SetDirty(profile);
+                AssetDatabase.SaveAssets();
+                log.AppendLine($"  fitted model: profile uses {PlayPrefabPath} ({shown} parts worn, {hidden} hidden) with {avatar.name}");
+                return true;
+            }
+            finally { UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene); }
         }
 
         // Humanoid avatar from the model, Jason's size, no animation clips, our materials on every part that is used.
@@ -155,27 +213,35 @@ namespace OpenworldCrime.EditorTools
             Avatar avatar = null;
             foreach (Object o in AssetDatabase.LoadAllAssetsAtPath(ModelPath)) if (o is Avatar a) avatar = a;
             bool ok = avatar != null && avatar.isValid && avatar.isHuman;
-            log.AppendLine($"  import: humanoid avatar {(ok ? "ok" : "INVALID")}, scale {ImportScale}, {remapped} materials newly remapped, {fixedBones} avatar bone positions fixed");
+            log.AppendLine($"  import: humanoid avatar {(ok ? "ok" : "INVALID")}, scale {ImportScale}, {remapped} materials newly remapped, {fixedBones} avatar bones corrected");
             return ok ? avatar : null;
         }
 
         // The FBX is in centimetres and Unity builds this model's avatar skeleton from the unconverted bone offsets (100x too
         // long), so a humanoid Animator would stretch the skeleton a hundredfold. The avatar's bone positions are set to the
-        // imported (metre) bone positions; rotations (the avatar's T-pose) are kept. Returns how many bones were corrected.
+        // imported (metre) bone positions; rotations (the avatar's T-pose) are kept, except for the arms (JasonNaturalShoulders).
+        // Always worked out from the imported model, so running it again changes nothing. Returns how many bones were corrected.
         private static int FixSkeletonUnits(ModelImporter importer)
         {
             var model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
             var byName = new Dictionary<string, Transform>();
             foreach (Transform t in model.GetComponentsInChildren<Transform>(true)) byName[t.name] = t;
 
+            var positions = new Dictionary<string, Vector3>();
+            var rotations = new Dictionary<string, Quaternion>();
+            foreach (KeyValuePair<string, Transform> pair in byName) positions[pair.Key] = pair.Value.localPosition;
+
             HumanDescription description = importer.humanDescription;
             SkeletonBone[] skeleton = description.skeleton;
+            new JasonNaturalShoulders().AvatarArms(skeleton, positions, rotations);
             int changed = 0;
             for (int i = 0; i < skeleton.Length; i++)
             {
-                if (!byName.TryGetValue(skeleton[i].name, out Transform t)) continue;
-                if ((skeleton[i].position - t.localPosition).sqrMagnitude < 1e-8f) continue;
-                skeleton[i].position = t.localPosition;
+                if (!positions.TryGetValue(skeleton[i].name, out Vector3 position)) continue;
+                bool turned = rotations.TryGetValue(skeleton[i].name, out Quaternion rotation) && Quaternion.Angle(skeleton[i].rotation, rotation) > 0.1f;
+                if (!turned && (skeleton[i].position - position).sqrMagnitude < 1e-8f) continue;
+                skeleton[i].position = position;
+                if (turned) skeleton[i].rotation = rotation;
                 changed++;
             }
             if (changed == 0) return 0;
@@ -304,6 +370,7 @@ namespace OpenworldCrime.EditorTools
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(model, scene);
             try
             {
+                var shoulders = new JasonNaturalShoulders();
                 var wanted = new HashSet<string>(parts);
                 int shown = 0, kept = 0, triangles = 0;
                 foreach (SkinnedMeshRenderer r in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -311,11 +378,13 @@ namespace OpenworldCrime.EditorTools
                     bool on = wanted.Remove(r.name);
                     if (!on && System.Array.IndexOf(spare, r.name) < 0) { Object.DestroyImmediate(r.gameObject); continue; }
                     r.gameObject.SetActive(on);
+                    shoulders.Apply(r, log);
                     if (materials.TryGetValue(r.name, out Material material)) r.sharedMaterial = material;
                     if (!on) { kept++; continue; }
                     shown++;
                     for (int sub = 0; sub < r.sharedMesh.subMeshCount; sub++) triangles += (int)r.sharedMesh.GetIndexCount(sub) / 3;
                 }
+                shoulders.PoseArms(instance); // after every part was read in the model's own pose
                 foreach (string missing in wanted) log.AppendLine($"  {System.IO.Path.GetFileName(path)}: no part named '{missing}'");
                 GameObject saved = PrefabUtility.SaveAsPrefabAsset(instance, path);
                 log.AppendLine($"  {System.IO.Path.GetFileName(path)}: {shown} parts worn, {triangles} triangles; {kept} spare parts");

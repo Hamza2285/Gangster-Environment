@@ -84,8 +84,7 @@ namespace OpenworldCrime.EditorTools
             foreach (JasonWardrobeDesigns.Garment g in garments)
                 foreach (JasonWardrobeDesigns.Design d in g.designs)
                 {
-                    string folder = SourceFolder + g.folder + "/";
-                    JasonModelSetup.LitMaterial(MaterialPath(d.id), folder + d.colour, d.normal != null ? folder + d.normal : null, g.smoothness, g.metallic, g.twoSided);
+                    JasonModelSetup.LitMaterial(MaterialPath(d.id), Source(g, d.colour), d.normal != null ? Source(g, d.normal) : null, g.smoothness, g.metallic, g.twoSided);
                     designs.Add(new CharacterWardrobeProfile.Design { itemId = d.id, materialResource = $"{DesignResources}/{d.id}", meshes = g.meshes });
                 }
 
@@ -98,9 +97,12 @@ namespace OpenworldCrime.EditorTools
             return log.ToString();
         }
 
+        private static string Source(JasonWardrobeDesigns.Garment g, string file) =>
+            file.StartsWith("Assets/") ? file : SourceFolder + g.folder + "/" + file;
+
         private static bool Configure(JasonWardrobeDesigns.Garment g, string file, bool normal, StringBuilder log)
         {
-            string path = SourceFolder + g.folder + "/" + file;
+            string path = Source(g, file);
             bool found = JasonModelSetup.ConfigureTexture(path, normal ? g.normalSize : g.colourSize, normal, coarse: g.coarse && !normal);
             if (!found) log.AppendLine($"  texture missing: {path}");
             return found;
@@ -152,6 +154,10 @@ namespace OpenworldCrime.EditorTools
                         parts = parts.ToArray()
                     });
             }
+            // A garment worn in a new game comes before "nothing": the category's first item is its default.
+            var starters = items.FindAll(item => item.starter && item != first);
+            items.RemoveAll(item => item.starter && item != first);
+            items.InsertRange(0, starters);
             foreach (ClothingCatalog.Item item in items) item.icon = AssetDatabase.LoadAssetAtPath<Sprite>($"{IconFolder}/{item.id}.png");
             return new ClothingCatalog.Category { id = id, displayName = name, focus = focus, defaultItem = items[0].id, items = items.ToArray() };
         }
