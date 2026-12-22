@@ -76,11 +76,18 @@ namespace OpenworldCrime.Environment
             wetCopies.Clear();
         }
 
-        private void OnEnable() => OpenworldCrime.Player.PlayerSwimController.OnPlayerSwimmingChanged += HandleSwimming;
+        private void OnEnable()
+        {
+            OpenworldCrime.Player.PlayerSwimController.OnPlayerSwimmingChanged += HandleSwimming;
+            OpenworldCrime.Player.WardrobeLook.WornLookChanged += HandleWornLookChanged;
+            OpenworldCrime.Player.WardrobeLook.DesignUnloading += HandleDesignUnloading;
+        }
 
         private void OnDisable()
         {
             OpenworldCrime.Player.PlayerSwimController.OnPlayerSwimmingChanged -= HandleSwimming;
+            OpenworldCrime.Player.WardrobeLook.WornLookChanged -= HandleWornLookChanged;
+            OpenworldCrime.Player.WardrobeLook.DesignUnloading -= HandleDesignUnloading;
             WatchWardrobe(null);
             swimming = false;
             drip = 0f;
@@ -153,6 +160,17 @@ namespace OpenworldCrime.Environment
         private void HandleOutfitChanged()
         {
             if (player == null || !IsOutfitDifferent()) return;
+            StartDry();
+        }
+
+        // Same garment in another colour: other materials on the same parts, which the wardrobe's event alone does not show.
+        private void HandleWornLookChanged(OpenworldCrime.Player.WardrobeLook look)
+        {
+            if (player != null && look.gameObject == player.gameObject) StartDry();
+        }
+
+        private void StartDry()
+        {
             wetness = 0f;
             drip = 0f;
             if (drips != null) drips.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -255,6 +273,16 @@ namespace OpenworldCrime.Environment
                 if (r.gameObject.activeInHierarchy && r.enabled) shownParts.Add(r);
             }
             applied = -1f;
+        }
+
+        // A garment taken off for good leaves memory: its wet copy goes with it, or the copy would show without its textures
+        // when the garment is put on again.
+        private void HandleDesignUnloading(Material source)
+        {
+            if (!wetCopies.TryGetValue(source, out Material copy)) return;
+            Clear();
+            wetCopies.Remove(source);
+            Destroy(copy);
         }
 
         // True when other clothing parts show than when the slots were last built (a purchase, not just cash).

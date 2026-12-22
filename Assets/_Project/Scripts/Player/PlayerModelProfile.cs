@@ -16,7 +16,7 @@ namespace OpenworldCrime.Player
         [Tooltip("PlayableCharacter id this model is for (\"jason\").")]
         [SerializeField] private string characterId = "jason";
 
-        [Tooltip("Outfit prefab of the new model. Its active skinned meshes are worn; inactive ones are ignored.")]
+        [Tooltip("Outfit prefab of the new model. Its active skinned meshes are worn; inactive ones are ignored unless listed in Wardrobe Parts.")]
         [SerializeField] private GameObject model;
 
         [Tooltip("Humanoid avatar created from the new model. Replaces the character's avatar so the animation fits the new skeleton.")]
@@ -25,19 +25,25 @@ namespace OpenworldCrime.Player
         [Tooltip("Switches off CharacterBoneProportions on the character: its arm and hand corrections were made for the old model.")]
         [SerializeField] private bool disableBoneProportions = true;
 
+        [Tooltip("Parts that are switched off in the outfit prefab but kept on the character, hidden, for the clothing store to switch on.")]
+        [SerializeField] private string[] wardrobeParts = new string[0];
+
         public string CharacterId => characterId;
         public GameObject Model => model;
         public Avatar Avatar => avatar;
         public bool DisableBoneProportions => disableBoneProportions;
 
+        public bool IsWardrobePart(string part) => System.Array.IndexOf(wardrobeParts, part) >= 0;
+
         public bool IsValid => model != null && avatar != null && avatar.isValid && avatar.isHuman && !string.IsNullOrEmpty(characterId);
 
 #if UNITY_EDITOR
-        public void EditorSetup(string id, GameObject outfitModel, Avatar humanAvatar)
+        public void EditorSetup(string id, GameObject outfitModel, Avatar humanAvatar, string[] hiddenParts)
         {
             characterId = id;
             model = outfitModel;
             avatar = humanAvatar;
+            wardrobeParts = hiddenParts;
         }
 #endif
     }
