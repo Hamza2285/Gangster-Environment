@@ -41,6 +41,7 @@ namespace OpenworldCrime.Interiors
             foreach (GameObject root in scene.GetRootGameObjects())
             {
                 foreach (ClothingStoreEntrance entrance in root.GetComponentsInChildren<ClothingStoreEntrance>(true)) AddTo(entrance, entrance);
+                foreach (ShowroomEntrance entrance in root.GetComponentsInChildren<ShowroomEntrance>(true)) AddTo(entrance, null);
                 foreach (ShopEntrance entrance in root.GetComponentsInChildren<ShopEntrance>(true))
                     if (entrance.InteriorSceneName == "GunShop_Interior") AddTo(entrance, null);
             }
@@ -102,6 +103,11 @@ namespace OpenworldCrime.Interiors
             {
                 ClothingStoreTravel store = ClothingStoreTravel.Instance;
                 return switchedOff && store != null && !store.Busy && !store.Inside && ClothingStoreTravel.ForCurrentCharacter;
+            }
+            if (door is ShowroomEntrance)
+            {
+                ShowroomTravel showroom = ShowroomTravel.Instance;
+                return showroom != null && !showroom.Busy && !showroom.Inside && ShopStoryLock.IsOpen(ShopStoryLock.Kind.Showroom);
             }
             InteriorTravelManager travel = InteriorTravelManager.Instance;
             return travel != null && travel.CanTravel && !travel.IsInside;

@@ -124,8 +124,13 @@ namespace OpenworldCrime.Story.Missions
             if (data != null && missionId == data.afterMissionId) afterMissionJustDone = true;
         }
 
+        public HitListMissionData Data => data;
+
         private IEnumerator WaitForStart()
         {
+            // Saved progress from before the clothes stores opened here: past Mia's ride means they are open.
+            if (StoryProgress.IsMissionDone(data.missionId) || StoryProgress.GetMissionCheckpoint(data.missionId) > (int)Checkpoint.MiaCall)
+                ShopStoryLock.Unlock(ShopStoryLock.Kind.Clothing);
             if (StoryProgress.IsMissionDone(data.missionId)) yield break;
             var poll = new WaitForSecondsRealtime(1f);
             while (!StoryProgress.IsMissionDone(data.afterMissionId)) yield return poll;
@@ -156,18 +161,22 @@ namespace OpenworldCrime.Story.Missions
 
         private IEnumerator Run(Checkpoint checkpoint)
         {
-            while (!PlayerReady()) yield return null;
+            yield return MissionHud.WhilePolice(PlayerReady);
             failure = null;
             Save(checkpoint);
 
             if (checkpoint == Checkpoint.MiaCall)
             {
+                // The "EM" icon where Don Emelio's jobs start, shown on the map (once), then Mia's call.
+                yield return EmIconGuide();
                 yield return MiaRide();
                 Save(Checkpoint.Meeting);
                 checkpoint = Checkpoint.Meeting;
             }
             if (checkpoint == Checkpoint.Meeting)
             {
+                // After her ride: her own "M" icon for more rides (once), then on to Ruiz at the "EM" icon.
+                yield return MiaIconGuide();
                 yield return Meeting();
                 Save(Checkpoint.GunShop);
                 checkpoint = Checkpoint.GunShop;
@@ -187,6 +196,43 @@ namespace OpenworldCrime.Story.Missions
             yield return Targets();
             if (failure != null) { yield return Fail(); yield break; }
             Complete();
+        }
+
+        public const string EmGuideKey = "Tutorial.EmIconSeen", MiaGuideKey = "Tutorial.MiaIconSeen";
+
+        // Where Jason meets Ruiz: in front of him.
+        private Vector3 MeetingStand() => Ground(data.meetingPosition) + Quaternion.Euler(0f, data.meetingYaw, 0f) * Vector3.forward * 1.6f;
+
+        // 0. Right after the boat job: the meeting marker is on the map already, and the map is opened on its "EM" icon.
+        private IEnumerator EmIconGuide()
+        {
+            meetingMarker = ShowMarker(meetingMarker, data.meetingMarkerPrefab, MeetingStand());
+            if (MapIconGuide.Seen(EmGuideKey)) yield break;
+            yield return new WaitForSeconds(afterMissionJustDone ? 6f : 2f);   // after MISSION PASSED
+            yield return MapGuide(MeetingStand(), "EM  -  DON EMELIO'S MISSIONS", "More jobs from the Don start at this icon", EmGuideKey);
+        }
+
+        // After Mia's ride: her "M" marker opens, and the map is opened on it.
+        private IEnumerator MiaIconGuide()
+        {
+            StoryProgress.SetMiaMissionsUnlocked(true);
+            MiaMissionMarker mia = MiaMissionMarker.Instance;
+            if (mia == null || MapIconGuide.Seen(MiaGuideKey)) yield break;
+            yield return new WaitForSeconds(1f);
+            // Side activities are off during the mission, her marker too: shown while the map points at it.
+            MiaMissionMarker.ShowForGuide = true;
+            try { yield return MapGuide(mia.Position, "M  -  MIA'S MISSIONS", "Drive to this icon after jobs to give Mia a ride", MiaGuideKey); }
+            finally { MiaMissionMarker.ShowForGuide = false; }
+        }
+
+        private IEnumerator MapGuide(Vector3 icon, string title, string text, string key)
+        {
+            var poll = new WaitForSeconds(0.5f);
+            while (!PlayerReady() || PhoneUI.InCall || MissionHud.PoliceHold || MapTutorial.Running) yield return poll;
+            MapIconGuide guide = MapIconGuide.Begin(gameObject, icon, title, text, key);
+            while (guide != null && !guide.Finished) yield return null;
+            if (guide != null) Destroy(guide);
+            yield return new WaitForSeconds(0.5f);
         }
 
         // 1. Mia calls (Hamza's ride with our lines). A missed call or a failed ride: she calls again a bit later.
@@ -209,6 +255,15 @@ namespace OpenworldCrime.Story.Missions
                 miaCall.Restore();
                 if (done) break;
                 delay = data.miaRetryDelay;
+            }
+            // She was dropped at a clothes store: the clothes stores open, with a few seconds on that store's door.
+            bool opened = !ShopStoryLock.IsOpen(ShopStoryLock.Kind.Clothing);
+            ShopStoryLock.Unlock(ShopStoryLock.Kind.Clothing);
+            MiaRideMission ride = MiaRideStoryCall.Ride;
+            if (opened && ride != null)
+            {
+                yield return new WaitForSeconds(0.5f);
+                yield return ShowDoor(ride.StoreDoor, ride.StoreStop - ride.StoreDoor, "CLOTHES SHOP UNLOCKED", 3f, 4f);
             }
             yield return new WaitForSeconds(3f);
         }
@@ -235,24 +290,10 @@ namespace OpenworldCrime.Story.Missions
             if (contact != null) contact.Play(MissionNpc.IdleState);
             Vector3 stand = (contact != null ? contact.transform.position + contact.transform.forward * 1.6f : data.meetingPosition);
             meetingMarker = ShowMarker(meetingMarker, data.meetingMarkerPrefab, stand);
-            // GPS route on the roads to where Ruiz waits.
-            if (WaypointSystem.Instance != null) waypointSet = WaypointSystem.Instance.SetMarker(stand) || waypointSet;
-            MissionHud.SetObjective(data.objectiveMeeting);
-
-            while (true)
-            {
-                if (!PlayerReady()) { yield return null; continue; }
-                Vector3 p = driver.transform.position;
-                Vector3 at = contact != null ? contact.transform.position : data.meetingPosition;
-                float distance = Flat(p - at);
-                if (distance <= data.contactRadius && driver.State == VehicleInteractionState.OnFoot) break;
-                MissionHud.SetObjective(distance < 9f && driver.State == VehicleInteractionState.InVehicle ? data.objectiveTalk : data.objectiveMeeting);
-                if (contact != null) contact.LookAt(distance < 12f ? Head(driver.transform) : null);
-                yield return null;
-            }
+            // Ruiz waits at the "EM" icon until Jason comes (no GPS route: he goes when he wants).
+            yield return DonJobMeeting.Wait(PlayerReady, () => driver != null ? Head(driver.transform) : null, contact != null ? contact.transform.position : data.meetingPosition, data.contactRadius,
+                data.objectiveMeeting, data.objectiveTalk, 9f, contact);
             HideMarker(meetingMarker);
-            ClearWaypoint();
-            MissionHud.SetObjective("");
 
             MissionLine[] lines = data.briefingLines;
             MoneyManager money = MoneyManager.Instance;
@@ -280,12 +321,14 @@ namespace OpenworldCrime.Story.Missions
             if (arsenal != null) arsenal.OnWeaponGranted += HandleWeaponGranted;
             ShopEntrance shop = NearestGunShop();
             if (!gunBought && shop != null) yield return ShowShop(shop);
-            if (!gunBought && shop != null && WaypointSystem.Instance != null) waypointSet = WaypointSystem.Instance.SetMarker(shop.transform.position);
             var interiors = InteriorTravelManager.Instance;
             while (failure == null && !gunBought)
             {
                 bool inside = interiors != null && interiors.IsInside;
                 MissionHud.SetObjective(inside ? data.objectiveBuy : data.objectiveGunShop);
+                // Out again without a gun: the way to the shop is shown again.
+                if (inside) ClearWaypoint();
+                else if (shop != null) KeepWaypoint(shop.transform.position);
                 yield return null;
             }
             if (arsenal != null) arsenal.OnWeaponGranted -= HandleWeaponGranted;
@@ -297,53 +340,95 @@ namespace OpenworldCrime.Story.Missions
                 yield return null;
             }
             MissionHud.SetObjective("");
+            // His first gun: where his weapons are kept on the phone (once).
+            if (failure == null)
+                yield return PhoneAppGuide.Show(gameObject, PhoneAppGuide.InventoryApp, "INVENTORY  -  YOUR WEAPONS",
+                    "Every gun you buy is here. Tap one to put it on your weapon circle (3 at most)", WeaponsGuideKey, () => failure != null);
         }
+
+        public const string WeaponsGuideKey = "Tutorial.WeaponsAppSeen";
 
         // The gun shop has just opened: a few seconds on its door from the street, with its blip now on the map.
         private IEnumerator ShowShop(ShopEntrance shop)
         {
-            if (data.shopShotSeconds <= 0f || !PlayerReady() || driver.State != VehicleInteractionState.OnFoot) yield break;
-            Vector3 door = shop.transform.position;
-            Vector3 street = shop.ExitPoint.position - door;
+            yield return MissionHud.WhilePolice();
+            if (!PlayerReady() || driver.State != VehicleInteractionState.OnFoot) yield break;
+            Vector3 street = shop.ExitPoint.position - shop.transform.position;
             street.y = 0f;
-            if (street.sqrMagnitude < 0.25f) { street = shop.ExitPoint.forward; street.y = 0f; }
-            if (street.sqrMagnitude < 0.01f) street = Vector3.forward;
-            street.Normalize();
-            Vector3 side = Vector3.Cross(Vector3.up, street);
-            Vector3 look = door + Vector3.up * 2.2f;
-            Vector3 from = ShopShotPosition(door, street, side, look);
-            playerManager.SetInputLocked(true);
-            if (playerManager.Combat != null) playerManager.Combat.SetCombatInputLocked(true);
+            if (street.sqrMagnitude < 0.25f) street = shop.ExitPoint.forward;
+            yield return ShowDoor(shop.transform.position, street, "GUN SHOP UNLOCKED", 2.2f, data.shopShotSeconds);
+        }
+
+        // A few seconds on a door that has just opened, from the street (a slow push in), on foot or in a car (held still).
+        private IEnumerator ShowDoor(Vector3 door, Vector3 street, string title, float lookHeight, float seconds)
+        {
+            yield return MissionHud.WhilePolice();
+            if (seconds <= 0f || !PlayerReady()) yield break;
+            street.y = 0f;
+            street = street.sqrMagnitude > 0.01f ? street.normalized : Vector3.forward;
+            Vector3 look = door + Vector3.up * lookHeight;
+            Vector3 from = MissionShotCamera.DoorPosition(door, street, look);
+
+            var vehicle = driver != null && driver.State == VehicleInteractionState.InVehicle ? driver.CurrentVehicle as Component : null;
+            var controller = vehicle != null ? vehicle.GetComponent<RCC_CarControllerV3>() : null;
+            var body = vehicle != null ? vehicle.GetComponent<Rigidbody>() : null;
+            bool wasKinematic = body != null && body.isKinematic;
+            if (vehicle != null)
+            {
+                PlayerVehicleInteraction.SetExitLock(this, true, "");
+                if (controller != null) controller.canControl = false;
+                if (body != null && !wasKinematic)
+                {
+                    body.linearVelocity = Vector3.zero;
+                    body.angularVelocity = Vector3.zero;
+                    body.isKinematic = true;
+                }
+                holdingCar = true;
+                heldCar = vehicle;
+                heldBody = body != null && !wasKinematic ? body : null;
+            }
+            else
+            {
+                playerManager.SetInputLocked(true);
+                if (playerManager.Combat != null) playerManager.Combat.SetCombatInputLocked(true);
+            }
             MissionHud.SetObjective("");
             MissionHud.SetCutscene(true);
             Camera cam = shots.Begin(45f);
-            MissionHud.ShowBanner("GUN SHOP UNLOCKED", "It's on your map now", data.shopShotSeconds);
+            MissionHud.ShowBanner(title, "It's on your map now", seconds);
             skipRequested = false;
             Vector3 end = Vector3.Lerp(from, look, 0.2f);
-            for (float t = 0f; t < data.shopShotSeconds && !skipRequested; t += Time.deltaTime)
+            for (float t = 0f; t < seconds && !skipRequested; t += Time.deltaTime)
             {
-                // A slow push in towards the door.
-                cam.transform.position = Vector3.Lerp(from, end, Mathf.SmoothStep(0f, 1f, t / data.shopShotSeconds));
+                cam.transform.position = Vector3.Lerp(from, end, Mathf.SmoothStep(0f, 1f, t / seconds));
                 cam.transform.rotation = Quaternion.LookRotation(look - cam.transform.position, Vector3.up);
                 yield return null;
             }
             shots.End();
             MissionHud.SetCutscene(false);
-            playerManager.SetInputLocked(false);
-            if (playerManager.Combat != null) playerManager.Combat.SetCombatInputLocked(false);
+            if (vehicle == null)
+            {
+                playerManager.SetInputLocked(false);
+                if (playerManager.Combat != null) playerManager.Combat.SetCombatInputLocked(false);
+            }
+            ReleaseHeldCar();
         }
 
-        // From across the street, a little to one side: the first spot with a clear view of the door (nothing solid between).
-        private static Vector3 ShopShotPosition(Vector3 door, Vector3 street, Vector3 side, Vector3 look)
+        // The car held still for a door shot (let go at its end, or when the mission is stopped during it).
+        private Component heldCar;
+        private Rigidbody heldBody;
+        private bool holdingCar;
+
+        private void ReleaseHeldCar()
         {
-            const int solid = ~((1 << 2) | (1 << 8) | (1 << 9) | (1 << 15) | (1 << 19));   // not triggers-only, traffic, player, body parts, cars
-            foreach (float d in new[] { 13f, 10f, 7f })
-                foreach (float s in new[] { 4f, -4f, 0f, 8f, -8f })
-                {
-                    Vector3 p = door + street * d + side * s + Vector3.up * 4.5f;
-                    if (!Physics.Linecast(p, look + street * 1.2f, solid, QueryTriggerInteraction.Ignore)) return p;
-                }
-            return door + street * 7f + Vector3.up * 4.5f;
+            if (!holdingCar) return;
+            holdingCar = false;
+            if (heldBody != null) heldBody.isKinematic = false;
+            var controller = heldCar != null ? heldCar.GetComponent<RCC_CarControllerV3>() : null;
+            if (controller != null) controller.canControl = true;
+            PlayerVehicleInteraction.SetExitLock(this, false);
+            heldCar = null;
+            heldBody = null;
         }
 
         private void HandleWeaponGranted(WeaponDefinition weapon) => gunBought = true;
@@ -365,8 +450,6 @@ namespace OpenworldCrime.Story.Missions
             MissionHud.SetObjective(data.objectiveTargets);
             MissionHud.SetCounter(Killed, data.targets.Length, data.counterLabel);
 
-            MissionHostile guided = null;
-            Vector3 guidedTo = Vector3.zero;
             float nextGuide = 0f;
             while (failure == null && Killed < data.targets.Length)
             {
@@ -375,12 +458,7 @@ namespace OpenworldCrime.Story.Missions
                 {
                     nextGuide = Time.time + 1f;
                     MissionHostile next = NextTarget();
-                    if (next != null && (next != guided || Flat(next.transform.position - guidedTo) > 25f) && WaypointSystem.Instance != null)
-                    {
-                        guided = next;
-                        guidedTo = next.transform.position;
-                        waypointSet = WaypointSystem.Instance.SetMarker(guidedTo) || waypointSet;
-                    }
+                    if (next != null) KeepWaypoint(next.transform.position, 15f);
                 }
                 if (driver != null)
                 {
@@ -400,6 +478,11 @@ namespace OpenworldCrime.Story.Missions
             }
             if (combat != null) combat.OnShot -= HandlePlayerShot;
             ClearWaypoint();
+            if (failure != null || !MissionHud.PoliceHold) yield break;
+            // All dead but the police are on him: passed once he has lost them. The job is done, so nothing fails it any more.
+            Unwatch();
+            MissionHud.SetCounter(0, 0);
+            yield return MissionHud.WhilePolice(PlayerReady);
         }
 
         // The first target on the list still alive.
@@ -647,6 +730,7 @@ namespace OpenworldCrime.Story.Missions
         private void Cleanup()
         {
             shots.End();
+            ReleaseHeldCar();
             if (combat != null) combat.OnShot -= HandlePlayerShot;
             if (arsenal != null) arsenal.OnWeaponGranted -= HandleWeaponGranted;
             ClearWaypoint();
@@ -673,9 +757,17 @@ namespace OpenworldCrime.Story.Missions
             IsRunning = false;
         }
 
+        // Pinned: the GPS does not drop it on arrival, so the arrows are there again when he goes away. Again only when it moved.
+        private void KeepWaypoint(Vector3 point, float moved = 6f)
+        {
+            if (WaypointSystem.Instance == null) return;
+            WaypointSystem.Instance.KeepPinned(point, moved);
+            waypointSet = true;
+        }
+
         private void ClearWaypoint()
         {
-            if (waypointSet && WaypointSystem.Instance != null) WaypointSystem.Instance.ClearMarker();
+            if (waypointSet && WaypointSystem.Instance != null) WaypointSystem.Instance.Unpin();
             waypointSet = false;
         }
 
@@ -730,6 +822,8 @@ namespace OpenworldCrime.Story.Missions
             if (!FindPlayer()) return false;
             if (PlayableCharacter.CurrentId != characterId || GamePlayer.MenuOpen) return false;
             if (playerManager.CurrentState == PlayerState.Dead) return false;
+            // Being arrested: the police still move him to the station.
+            if (OpenworldCrime.Police.WantedManager.Instance != null && OpenworldCrime.Police.WantedManager.Instance.IsBustInProgress) return false;
             return driver.State == VehicleInteractionState.OnFoot || driver.State == VehicleInteractionState.InVehicle;
         }
 

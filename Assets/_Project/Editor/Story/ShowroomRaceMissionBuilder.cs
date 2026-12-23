@@ -21,7 +21,7 @@ namespace OpenworldCrime.EditorTools.Story
     ///   taken out of the traffic, prewarmed and race-opponent pools of Resources/NewCarModelSet so they never drive or park
     ///   in the city;
     /// - the showroom catalog (which bay sells which drivable car) and the dealer (BUY button) in Resources/Shops;
-    /// - the drive-in paint shop (Resources/Shops/PaintSprayShop: bay marker, sign, map blip, mist, hiss, colour panel);
+    /// - what the petrol station garages paint cars with (Resources/Shops/GaragePaintKit: mist, hiss, colour panel);
     /// - data Assets/_Project/Data/Story/Missions/Chapter5_ShowroomRace.asset and Resources/Story/ShowroomRaceMission.prefab,
     ///   which StoryFinaleAddons puts under ///Manager/// at run time.
     /// </summary>
@@ -38,7 +38,7 @@ namespace OpenworldCrime.EditorTools.Story
         private const string CatalogPath = "Assets/_Project/Data/Shops/ShowroomCatalog.asset";
         private const string MissionPrefabPath = "Assets/_Project/Resources/" + ShowroomRaceMission.ResourcePath + ".prefab";
         private const string DealerPrefabPath = "Assets/_Project/Resources/" + ShowroomDealer.PrefabResource + ".prefab";
-        private const string PaintShopPrefabPath = "Assets/_Project/Resources/" + PaintSprayShop.PrefabResource + ".prefab";
+        private const string PaintKitPath = "Assets/_Project/Resources/" + GaragePaintKit.PrefabResource + ".prefab";
         private const string StoryPrefabs = "Assets/_Project/Prefabs/Story/Missions";
         private const string HudPath = StoryPrefabs + "/MissionHud.prefab";
         private const string ObjectiveMarkerPath = StoryPrefabs + "/MissionMarker_Objective.prefab";
@@ -53,9 +53,6 @@ namespace OpenworldCrime.EditorTools.Story
         private static readonly Color Magenta = new Color(0.95f, 0.25f, 0.65f, 1f);
         private static readonly Color PanelDark = new Color(0.06f, 0.06f, 0.08f, 0.92f);
 
-        // The drive-in bay in front of the blue garage by the Wolf club (forecourt off the east-west road), the car facing the shutter.
-        private static readonly Vector3 PaintBay = new Vector3(596f, 27.7f, -318f);
-        private const float PaintBayYaw = 180f;
         private static readonly Vector3 ShowroomDoor = new Vector3(745f, 28.9f, -423f);
 
         /// <summary>The showroom-only cars (never in traffic, parked or racing): file name in NewModels, the bay they take.</summary>
@@ -108,7 +105,7 @@ namespace OpenworldCrime.EditorTools.Story
             finally { Object.DestroyImmediate(dealerRoot); }
 
             PaintShopView paintView = PaintView(log);
-            PaintShop(paintView, log);
+            PaintKit(paintView, log);
 
             ShowroomRaceMissionData data = Data(catalog, log);
             var root = new GameObject("Showroom Race Mission");
@@ -121,6 +118,14 @@ namespace OpenworldCrime.EditorTools.Story
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
             return log.ToString();
+        }
+
+        [MenuItem("Tools/OpenworldCrime/Story/Chapter 5 (The Showroom)/Build The Garage Paint Kit Only")]
+        private static void PaintKitMenu()
+        {
+            var log = new StringBuilder("[ShowroomRaceMissionBuilder]\n");
+            PaintKit(AssetDatabase.LoadAssetAtPath<PaintShopView>(PrefabFolder + "/PaintShopView.prefab"), log);
+            Debug.Log(log);
         }
 
         // ---------------------------------------------------------------- the showroom's cars
@@ -380,7 +385,7 @@ namespace OpenworldCrime.EditorTools.Story
                 background.sprite = box;
                 background.type = Image.Type.Sliced;
                 background.color = PanelDark;
-                Text title = Label("Title", panel, new Vector2(0f, 180f), new Vector2(600f, 50f), 36, TextAnchor.MiddleCenter, "PAINT & SPRAY");
+                Text title = Label("Title", panel, new Vector2(0f, 180f), new Vector2(600f, 50f), 36, TextAnchor.MiddleCenter, "NEW PAINT");
                 title.color = Magenta;
                 Text price = Label("Price", panel, new Vector2(-170f, 136f), new Vector2(300f, 34f), 24, TextAnchor.MiddleLeft, "$500 A COAT");
                 Text current = Label("Colour", panel, new Vector2(170f, 136f), new Vector2(300f, 34f), 24, TextAnchor.MiddleRight, "NOW:");
@@ -426,30 +431,16 @@ namespace OpenworldCrime.EditorTools.Story
             return AssetDatabase.LoadAssetAtPath<Sprite>(path);
         }
 
-        // ---------------------------------------------------------------- the paint shop
+        // ---------------------------------------------------------------- the garages' paint kit
 
-        private static void PaintShop(PaintShopView view, StringBuilder log)
+        private static void PaintKit(PaintShopView view, StringBuilder log)
         {
-            Sprite blipIcon = PackageDropMissionBuilder.Glyph("Blip_PaintShop", SprayGlyph);
-            GameObject marker = PackageDropMissionBuilder.Marker("ShopMarker_PaintSpray", blipIcon, 30f, 1.6f, Magenta, "M_PaintSpray_", log);
-            var root = new GameObject("Paint & Spray");
+            var root = new GameObject("Garage Paint Kit");
             try
             {
-                root.transform.SetPositionAndRotation(PaintBay, Quaternion.Euler(0f, PaintBayYaw, 0f));
-                var open = new GameObject("Open");
-                open.transform.SetParent(root.transform, false);
-                if (marker != null)
-                {
-                    var m = (GameObject)PrefabUtility.InstantiatePrefab(marker);
-                    m.transform.SetParent(open.transform, false);
-                    m.name = "Bay Marker";
-                }
-                Sign(open.transform);
-
                 // The mist the spray leaves (one burst per coat).
                 var mistGo = new GameObject("Spray Mist");
                 mistGo.transform.SetParent(root.transform, false);
-                mistGo.transform.localPosition = new Vector3(0f, 1.2f, 0f);
                 var mist = mistGo.AddComponent<ParticleSystem>();
                 mist.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                 var main = mist.main;
@@ -487,42 +478,11 @@ namespace OpenworldCrime.EditorTools.Story
                 audio.spatialBlend = 0.6f;
                 audio.volume = 0.7f;
 
-                root.AddComponent<PaintSprayShop>().EditorSetup(open, mist, audio, view);
-                PrefabUtility.SaveAsPrefabAsset(root, PaintShopPrefabPath);
-                log.AppendLine("  " + PaintShopPrefabPath + " at " + PaintBay);
+                root.AddComponent<GaragePaintKit>().EditorSetup(mist, audio, view);
+                PrefabUtility.SaveAsPrefabAsset(root, PaintKitPath);
+                log.AppendLine("  " + PaintKitPath);
             }
             finally { Object.DestroyImmediate(root); }
-        }
-
-        // "PAINT & SPRAY" board over the shutter (the garage wall 6.5 m behind the bay), readable from the forecourt.
-        private static void Sign(Transform parent)
-        {
-            var board = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            board.name = "Sign Board";
-            Object.DestroyImmediate(board.GetComponent<Collider>());
-            board.transform.SetParent(parent, false);
-            // Local space: the car faces the shutter (local +z), so the wall is ahead.
-            board.transform.localPosition = new Vector3(0f, 4.6f, 6.2f);
-            board.transform.localScale = new Vector3(6.4f, 1.3f, 0.12f);
-            var mr = board.GetComponent<MeshRenderer>();
-            mr.sharedMaterial = ProceduralArt.Lit(MaterialFolder + "/M_PaintSign.mat", new Color(0.08f, 0.08f, 0.1f, 1f), null, 0.5f);
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-
-            var textGo = new GameObject("Sign Text");
-            textGo.transform.SetParent(parent, false);
-            textGo.transform.localPosition = new Vector3(0f, 4.6f, 6.12f);
-            // TextMesh reads along its local +x seen from -z: turned to face back towards the bay.
-            textGo.transform.localRotation = Quaternion.identity;
-            var text = textGo.AddComponent<TextMesh>();
-            text.text = "PAINT & SPRAY";
-            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            text.fontSize = 96;
-            text.characterSize = 0.075f;
-            text.anchor = TextAnchor.MiddleCenter;
-            text.alignment = TextAlignment.Center;
-            text.fontStyle = FontStyle.Bold;
-            text.color = Magenta;
-            textGo.GetComponent<MeshRenderer>().sharedMaterial = text.font.material;
         }
 
         // A soft hiss (filtered noise, rise and fall), saved as a 16-bit mono WAV asset.
@@ -635,9 +595,8 @@ namespace OpenworldCrime.EditorTools.Story
             data.sponsorName = "THE DON";
             data.boughtLines = new[]
             {
-                L("RUIZ", "Nice. The Don's paint shop is by the Wolf club. Tell them he sent you."),
+                L("RUIZ", "Nice. The garage at the petrol station paints cars. Tell them the Don sent you."),
             };
-            data.paintShopPosition = PaintBay;
             data.paintedLines = new[]
             {
                 L("DEX", "Pretty. The race is downtown. Try not to scratch it."),
@@ -716,15 +675,6 @@ namespace OpenworldCrime.EditorTools.Story
             float cabin = Box(x + 0.05f, y - 0.16f, 0.32f, 0.12f);
             float w1 = Disc(x + 0.36f, y + 0.22f, 0.13f), w2 = Disc(x - 0.36f, y + 0.22f, 0.13f);
             return Mathf.Max(Mathf.Max(body, cabin), Mathf.Max(w1, w2));
-        }
-
-        // A spray can with a puff.
-        private static float SprayGlyph(float x, float y)
-        {
-            float can = Box(x + 0.12f, y + 0.18f, 0.2f, 0.42f);
-            float cap = Box(x + 0.12f, y - 0.32f, 0.1f, 0.08f);
-            float puff = Mathf.Max(Disc(x - 0.32f, y - 0.42f, 0.09f), Mathf.Max(Disc(x - 0.5f, y - 0.26f, 0.07f), Disc(x - 0.5f, y - 0.56f, 0.07f)));
-            return Mathf.Max(Mathf.Max(can, cap), puff);
         }
 
         private static float CrossGlyph(float x, float y) =>

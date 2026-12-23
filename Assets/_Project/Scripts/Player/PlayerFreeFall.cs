@@ -78,6 +78,10 @@ namespace OpenworldCrime.Player
         /// </summary>
         public static event Action<PlayerFreeFall, Vector3, float> OnHardLanding;
 
+        /// <summary>Holds the stable fall (with the bag) to this speed (m/s) instead of the terminal speed: a mission that teaches
+        /// the parachute gives more time to open it. 0 = the normal fall.</summary>
+        public float SlowFall { get; set; }
+
         /// <summary>True when a parachute bag is on the back (the fall is then the stable pose).</summary>
         public bool HasParachuteBag => parachute != null && parachute.State == ParachuteState.Equipped;
 
@@ -136,6 +140,7 @@ namespace OpenworldCrime.Player
             StopScreams(true);
             airPeakFall = 0f;
             wasAirborne = false;
+            SlowFall = 0f;
         }
 
         private void OnDestroy() => DestroyGraph();
@@ -165,7 +170,8 @@ namespace OpenworldCrime.Player
         {
             if (weight < 0.5f || body == null || body.isKinematic) return;
             Vector3 v = body.linearVelocity;
-            if (v.y < -skydiveTerminalSpeed) body.linearVelocity = new Vector3(v.x, Mathf.MoveTowards(v.y, -skydiveTerminalSpeed, 30f * Time.fixedDeltaTime), v.z);
+            float limit = SlowFall > 0f ? Mathf.Min(SlowFall, skydiveTerminalSpeed) : skydiveTerminalSpeed;
+            if (v.y < -limit) body.linearVelocity = new Vector3(v.x, Mathf.MoveTowards(v.y, -limit, 30f * Time.fixedDeltaTime), v.z);
         }
 
         // After the Animator (and the parachute's hang pose): the spread pose, then the whole body pitched belly-down at the hips.

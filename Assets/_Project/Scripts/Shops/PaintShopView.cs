@@ -7,9 +7,9 @@ using UnityEngine.UI;
 namespace OpenworldCrime.Shops
 {
     /// <summary>
-    /// The paint shop's colour picker (local view on its own canvas): a panel with one round swatch button per colour the car
+    /// The garage's colour picker (local view on its own canvas): a panel with one round swatch button per colour the car
     /// can wear (its <see cref="VehiclePaintVariants"/>), the price, and a close button. Swatches are copies of one template
-    /// button, made once and reused. Reports the choice back to <see cref="PaintSprayShop"/>; it owns no shop state.
+    /// button, made once and reused. Reports the choice back to <see cref="GarageRepairShop"/>; it owns no shop state.
     /// </summary>
     [DisallowMultipleComponent]
     public class PaintShopView : MonoBehaviour

@@ -63,15 +63,39 @@ namespace OpenworldCrime.Story
                     break;
                 case IntroId:
                     StoryProgress.SetIntroMissionDone(completed);
+                    StoryProgress.SetFirstMealDone(completed);   // the food cart step after Mia's call is part of it
                     break;
                 default:
                     if (completed) StoryProgress.CompleteMission(id);
                     else StoryProgress.ResetMission(id);
-                    // Chapter 3 opens the gun shops on the way, so they follow its checkbox.
+                    // Chapter 3 opens the gun shops on the way, and Mia's "M" marker, so they follow its checkbox.
                     if (id == StoryProgress.GunShopMissionId)
                     {
                         if (completed) StoryProgress.UnlockGunShop();
                         else StoryProgress.ResetGunShopLock();
+                        StoryProgress.SetMiaMissionsUnlocked(completed);
+                        // Mia's ride in it ends at a clothes store, which opens the clothes shops.
+                        if (completed) ShopStoryLock.Unlock(ShopStoryLock.Kind.Clothing);
+                        else ShopStoryLock.Lock(ShopStoryLock.Kind.Clothing);
+                        // Unticked: the "EM" and "M" map guides at its start are shown again.
+                        if (!completed) { PlayerPrefs.DeleteKey("Tutorial.EmIconSeen"); PlayerPrefs.DeleteKey("Tutorial.MiaIconSeen"); }
+                        // ...and the phone guide to the weapons after the first gun.
+                        if (!completed) PlayerPrefs.DeleteKey(OpenworldCrime.Story.Missions.HitListMission.WeaponsGuideKey);
+                    }
+                    // Mia's ride to the night club opens the club.
+                    if (id == StoryProgress.MiaClubMissionId)
+                    {
+                        if (completed) ShopStoryLock.Unlock(ShopStoryLock.Kind.Club);
+                        else ShopStoryLock.Lock(ShopStoryLock.Kind.Club);
+                    }
+                    // The same for Chapter 5 with the car showroom and the garages.
+                    if (id == StoryProgress.ShowroomMissionId)
+                    {
+                        // Unticked: the phone guide to the Cars app after it is shown again.
+                        if (!completed) PlayerPrefs.DeleteKey(OpenworldCrime.Story.Missions.ShowroomRaceMission.CarsGuideKey);
+                        foreach (var kind in new[] { ShopStoryLock.Kind.Showroom, ShopStoryLock.Kind.Garage })
+                            if (completed) ShopStoryLock.Unlock(kind);
+                            else ShopStoryLock.Lock(kind);
                     }
                     break;
             }
@@ -82,15 +106,30 @@ namespace OpenworldCrime.Story
         public bool AddMissing()
         {
             bool added = Add(PrologueId, "Prologue: the interrogation");
-            added |= Add(IntroId, "Mission 1: Lose the cops");
+            added |= Add(IntroId, "Mission 1: Lose the cops (then eat at a food cart)");
             for (int i = 0; i < StoryProgress.MissionIds.Length; i++)
             {
                 string id = StoryProgress.MissionIds[i];
                 string title = id == "chapter2_package_drop" ? "The Drop (boat and packages)"
-                             : id == "chapter3_hit_list" ? "The List (Mia's ride, gun, three targets)"
+                             : id == "chapter3_hit_list" ? "The List (Mia's ride to the clothes shop, gun, three targets)"
                              : id == "chapter4_delivery" ? "The Delivery (Don Emelio's car to the docks)"
+                             : id == StoryProgress.ShowroomMissionId ? "The Showroom (new car, paint, race)"
+                             : id == StoryProgress.MiaClubMissionId ? "Mia's Night Out (ride to the club, opens it)"
+                             : id == "chapter6_betrayal" ? "The Betrayal (jet, helicopter, parachute escape)"
                              : id.Replace('_', ' ');
                 added |= Add(id, "Mission " + (i + 2) + ": " + title);
+            }
+            // In story order, and the numbers in the titles follow it (a mission added later goes in its place).
+            for (int i = 0; i < StoryProgress.MissionIds.Length; i++)
+            {
+                int at = missions.FindIndex(m => m.id == StoryProgress.MissionIds[i]);
+                int want = missions.FindIndex(m => m.id == IntroId) + 1 + i;
+                if (at < 0 || want <= 0 || want >= missions.Count) continue;
+                if (at != want) { var row = missions[at]; missions.RemoveAt(at); missions.Insert(want, row); added = true; }
+                string title = missions[want].title ?? "";
+                int colon = title.IndexOf(':');
+                string fixedTitle = "Mission " + (i + 2) + (colon >= 0 ? title.Substring(colon) : ": " + title);
+                if (title.StartsWith("Mission ") && fixedTitle != title) { missions[want].title = fixedTitle; added = true; }
             }
             return added;
         }

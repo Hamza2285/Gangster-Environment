@@ -1,6 +1,6 @@
 using UnityEditor;
 
-// Testing: open or shut the story-locked shops (clothing stores, car showroom) without playing the story.
+// Testing: open or shut the story-locked shops (clothing stores, car showroom, garages) without playing the story.
 static class ShopStoryLockMenu
 {
     [MenuItem("Tools/OpenworldCrime/Story/Unlock All Shops")]

@@ -383,6 +383,7 @@ public class IntroMission : MonoBehaviour
         StartCoroutine(EndInvulnerability(carHealth, TakeoverGrace));
         StartCoroutine(EndProtection(TakeoverGrace));
         StartCoroutine(MiaSplitsOff());
+        StartCoroutine(CoastDown());
 
         // 2. Lose the cops, then the drive.
         var wanted = WantedManager.Instance;
@@ -1572,6 +1573,8 @@ public class IntroMission : MonoBehaviour
         {
             var health = car.GetComponent<VehicleHealth>();
             if (health != null && health.IsDestroyed) why = "The car was wrecked";
+            // Driven into the sea (or swimming after jumping out): the chase cannot go on, it starts again on the road.
+            else if (phase == Phase.LoseCops && InTheSea()) why = "You drove into the sea";
             // Right after the takeover (the car is still invulnerable then) a hit from a cruiser could throw him out before he
             // has even touched the controls: he is put straight back behind the wheel. (Later, getting out is his call.)
             else if (phase == Phase.LoseCops && driver != null && Time.time - takeoverTime < TakeoverGrace
@@ -1579,6 +1582,37 @@ public class IntroMission : MonoBehaviour
                 driver.EnterInstant(vehicle);
         }
         return why != null;
+    }
+
+    // The player gets the car at speed. With no pedal pressed it rolled on for minutes (the car's own engine braking is very
+    // light), as if it drove itself: off the pedals it slows down like a real car and stops.
+    IEnumerator CoastDown()
+    {
+        var wait = new WaitForFixedUpdate();
+        while (phase == Phase.LoseCops && car != null)
+        {
+            yield return wait;
+            if (carRcc == null || carBody == null || carRcc.externalController || (tutorial != null && !tutorial.Finished)) continue;
+            if (driver == null || driver.State != VehicleInteractionState.InVehicle) continue;
+            if (Mathf.Abs(carRcc.throttleInput) > 0.05f || carRcc.brakeInput > 0.05f) continue;
+            Vector3 v = carBody.linearVelocity;
+            Vector3 flat = new Vector3(v.x, 0f, v.z);
+            float speed = flat.magnitude;
+            if (speed < 0.3f) continue;
+            float slow = Mathf.Min(speed, 3.5f * Time.fixedDeltaTime);   // about 3.5 m/s each second
+            carBody.linearVelocity = v - flat / speed * slow;
+        }
+    }
+
+    OpenworldCrime.Environment.WaterManager water;
+    bool InTheSea()
+    {
+        var swim = driver != null ? driver.GetComponent<PlayerSwimController>() : null;
+        if (swim != null && swim.IsInWater) return true;
+        if (water == null) water = FindFirstObjectByType<OpenworldCrime.Environment.WaterManager>();
+        if (water == null || car == null) return false;
+        Vector3 at = car.transform.position;
+        return water.TryGetSurface(at, out float surface) && at.y < surface - 0.4f;
     }
 
     // Failed: the banner, then everything is put back and the chase starts again (no cutscene).
@@ -1607,6 +1641,8 @@ public class IntroMission : MonoBehaviour
         }
         var health = driver != null ? driver.GetComponent<Invector.vCharacterController.vThirdPersonController>() : null;
         if (health != null && !health.isDead) health.ResetHealth();
+        var swim = driver != null ? driver.GetComponent<PlayerSwimController>() : null;
+        if (swim != null) swim.ForceDry();
         StartCoroutine(Run(false));
     }
 

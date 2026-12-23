@@ -48,6 +48,8 @@ namespace OpenworldCrime.Story.Missions
         public Checkpoint CurrentCheckpoint { get; private set; }
         /// <summary>True from the drive to the end (the part that can fail).</summary>
         public bool IsRunning { get; private set; }
+        /// <summary>The player has something of this chapter to do: the meeting too (it cannot fail, so IsRunning is still false).</summary>
+        public bool InProgress => IsRunning || (runRoutine != null && CurrentCheckpoint == Checkpoint.Meeting);
         /// <summary>True once the police were tipped off on this run.</summary>
         public bool TippedOff { get; private set; }
 
@@ -164,14 +166,15 @@ namespace OpenworldCrime.Story.Missions
 
         private IEnumerator Run(Checkpoint checkpoint)
         {
-            while (!PlayerReady()) yield return null;
+            yield return MissionHud.WhilePolice(PlayerReady);
             failure = null;
             TippedOff = false;
             Save(checkpoint);
 
             if (checkpoint == Checkpoint.Call)
             {
-                yield return RuizCall();
+                // No call: the job waits at the Don's place ("EM" on the map) from here on.
+                yield return FreeRoamSeconds(afterMissionJustDone ? 8f : 2f);
                 Save(Checkpoint.Meeting);
                 checkpoint = Checkpoint.Meeting;
             }
@@ -246,24 +249,8 @@ namespace OpenworldCrime.Story.Missions
             if (car != null) car.SetOccupied(true);   // reserved: nobody drives off with it before the Don has spoken
             StartCoroutine(SettleCar(true));
             meetingMarker = ShowMarker(meetingMarker, data.meetingMarkerPrefab, data.jasonStandPosition);
-            SetWaypoint(data.jasonStandPosition);
-            MissionHud.SetObjective(data.objectiveMeeting);
-
-            while (true)
-            {
-                if (!PlayerReady()) { yield return null; continue; }
-                float distance = Flat(driver.transform.position - data.emelioPosition);
-                if (distance <= data.meetingRadius && driver.State == VehicleInteractionState.OnFoot) break;
-                MissionHud.SetObjective(distance < 12f && driver.State == VehicleInteractionState.InVehicle ? data.objectiveTalk : data.objectiveMeeting);
-                Transform look = distance < 14f ? Head(driver.transform) : null;
-                if (emelio != null) emelio.LookAt(look);
-                if (dex != null) dex.LookAt(look);
-                if (ruiz != null) ruiz.LookAt(look);
-                yield return null;
-            }
+            yield return DonJobMeeting.Wait(PlayerReady, () => driver != null ? Head(driver.transform) : null, data.emelioPosition, data.meetingRadius, data.objectiveMeeting, data.objectiveTalk, 12f, emelio, dex, ruiz);
             HideMarker(meetingMarker);
-            ClearWaypoint();
-            MissionHud.SetObjective("");
             yield return MeetingCutscene();
         }
 
@@ -401,6 +388,7 @@ namespace OpenworldCrime.Story.Missions
                 if (!entered)
                 {
                     MissionHud.SetObjective(data.objectiveGetIn);
+                    if (!inCar) KeepWaypoint(car.transform.position);   // he may wander off before he ever gets in
                     if (inCar)
                     {
                         entered = true;
@@ -414,8 +402,9 @@ namespace OpenworldCrime.Story.Missions
                     continue;
                 }
 
-                // Out of the car: back in within the time (the marker moves over the car meanwhile).
-                bool outOnFoot = !inCar && driver.State == VehicleInteractionState.OnFoot;
+                // Out of the car (or off in another one): back in within the time; the marker and the GPS lead to the car meanwhile.
+                bool outOnFoot = !inCar && (driver.State == VehicleInteractionState.OnFoot || driver.State == VehicleInteractionState.InVehicle);
+                if (inCar || outOnFoot) KeepWaypoint(inCar ? data.dropOffPosition : car.transform.position);
                 if (outOnFoot != markerOnCar)
                 {
                     markerOnCar = outOnFoot;
@@ -425,17 +414,23 @@ namespace OpenworldCrime.Story.Missions
                 }
                 if (outOnFoot)
                 {
-                    outOfCar += dt;
+                    // (In another car the time stands still: he may be on his way back to this one.)
+                    bool walking = driver.State == VehicleInteractionState.OnFoot;
+                    if (walking) outOfCar += dt;
                     int left = Mathf.CeilToInt(data.abandonSeconds - outOfCar);
-                    MissionHud.SetWarning(data.warningGetBackIn + "  " + Mathf.Max(0, left));
+                    MissionHud.SetWarning(walking ? data.warningGetBackIn + "  " + Mathf.Max(0, left) : data.warningGetBackIn);
                     if (outOfCar > data.abandonSeconds) failure = "You abandoned the car";
                 }
                 else if (inCar) outOfCar = 0f;
 
+                bool near = Flat(car.transform.position - data.dropOffPosition) <= data.dropOffRadius;
                 bool wanted = WantedManager.IsPlayerWanted;
-                if (inCar) atWheel += dt;
-                if (!TippedOff && inCar && (Flat(car.transform.position - data.dropOffPosition) < startDistance * (1f - data.tipOffAtShare) || atWheel > data.tipOffMaxSeconds))
+                if (inCar && !wanted) atWheel += dt;
+                if (!TippedOff && inCar && !wanted && !near && (Flat(car.transform.position - data.dropOffPosition) < startDistance * (1f - data.tipOffAtShare) || atWheel > data.tipOffMaxSeconds))
+                {
                     TipOff();
+                    wanted = WantedManager.IsPlayerWanted;
+                }
                 // "Clean" once the stars the tip-off brought are gone again.
                 if (TippedOff && wanted) copsSeen = true;
                 if (copsSeen && !copsLostSaid && !wanted)
@@ -444,7 +439,6 @@ namespace OpenworldCrime.Story.Missions
                     Bark(data.lostCopsLines);
                 }
 
-                bool near = Flat(car.transform.position - data.dropOffPosition) <= data.dropOffRadius;
                 MissionHud.SetObjective(wanted ? data.objectiveLoseCops : data.objectiveDrive);
                 if (inCar)
                 {
@@ -603,7 +597,7 @@ namespace OpenworldCrime.Story.Missions
         {
             yield return new WaitForSeconds(data.passedCallDelay);
             float waited = 0f;
-            while ((PhoneUI.Instance == null || PhoneUI.InCall || !PlayerReady()) && waited < 60f) { waited += 1f; yield return new WaitForSeconds(1f); }
+            while ((PhoneUI.Instance == null || PhoneUI.InCall || MissionHud.PoliceHold || !PlayerReady()) && waited < 60f) { waited += 1f; yield return new WaitForSeconds(1f); }
             if (PhoneUI.Instance != null && data.passedCallLines.Length > 0)
             {
                 bool over = false, missed = false;
@@ -953,6 +947,14 @@ namespace OpenworldCrime.Story.Missions
             waypointSet = true;
         }
 
+        // SetWaypoint for every frame: again only when the place has changed or moved.
+        private void KeepWaypoint(Vector3 point)
+        {
+            if (WaypointSystem.Instance == null) return;
+            WaypointSystem.Instance.KeepPinned(point);
+            waypointSet = true;
+        }
+
         private void ClearWaypoint()
         {
             if (waypointSet && WaypointSystem.Instance != null) WaypointSystem.Instance.Unpin();
@@ -971,6 +973,8 @@ namespace OpenworldCrime.Story.Missions
             if (!FindPlayer()) return false;
             if (PlayableCharacter.CurrentId != characterId || GamePlayer.MenuOpen) return false;
             if (playerManager.CurrentState == PlayerState.Dead) return false;
+            // Being arrested: the police still move him to the station.
+            if (OpenworldCrime.Police.WantedManager.Instance != null && OpenworldCrime.Police.WantedManager.Instance.IsBustInProgress) return false;
             return driver.State == VehicleInteractionState.OnFoot || driver.State == VehicleInteractionState.InVehicle;
         }
 

@@ -18,11 +18,12 @@ namespace OpenworldCrime.Story.Missions
     /// 2. the meeting (letterbox cutscene, SKIP): Emelio gives him a car of his choice, wants it painted and a race won; Dex
     ///    sneers;
     /// 3. the car showroom opens for good (<see cref="ShopStoryLock"/>): pick a car, the Don pays (<see cref="ShowroomDealer"/>);
-    /// 4. the paint shop opens (<see cref="PaintSprayShop"/>): drive the new car in and pick a colour, the Don pays again;
+    /// 4. the petrol station garages open for good (<see cref="GarageRepairShop"/>): stop the new car at the nearest one and pick a
+    ///    colour, the Don pays again;
     /// 5. the race start: a short cutscene with Dex and the rival, then the street race (<see cref="RaceManager"/>);
     ///    1st place: MISSION PASSED, reward, Emelio calls.
     /// From the showroom on, dying, the new car destroyed or losing the race fail the mission (MISSION FAILED) and a retry
-    /// starts at the step's checkpoint; once bought, the car (and its colour) is given back on a retry.
+    /// starts at the step's checkpoint (dying or wrecking the car during the race only starts the race again); once bought, the car (and its colour) is given back on a retry.
     /// Installed at run time by <see cref="StoryFinaleAddons"/> from a Resources prefab.
     /// </summary>
     [DisallowMultipleComponent]
@@ -40,6 +41,8 @@ namespace OpenworldCrime.Story.Missions
         public static event Action<ShowroomRaceMission, string> OnMissionFailed;
 
         public Checkpoint CurrentCheckpoint { get; private set; }
+        /// <summary>The player has something of this chapter to do: the meeting too (it cannot fail, so IsRunning is still false).</summary>
+        public bool InProgress => IsRunning || (runRoutine != null && CurrentCheckpoint == Checkpoint.Meeting);
         /// <summary>The car Jason bought for the Don (null before the showroom).</summary>
         public RCCVehicleAdapter Car => car;
 
@@ -55,6 +58,7 @@ namespace OpenworldCrime.Story.Missions
         private float lastMeter = -2f;
         // Race result of the current race (set by RaceManager's events).
         private bool raceFinished, raceEnded;
+        private bool raceRun, raceRetry;   // the race was on when he failed: the retry starts on the start line again
         private int racePosition;
 
         // ------------------------------------------------------------------ start-up
@@ -76,7 +80,7 @@ namespace OpenworldCrime.Story.Missions
             base.OnEnable();
             StoryProgress.OnMissionCompleted += HandleStoryMissionCompleted;
             ShowroomDealer.OnCarBought += HandleCarBought;
-            PaintSprayShop.OnCarPainted += HandleCarPainted;
+            GarageRepairShop.OnCarPainted += HandleCarPainted;
         }
 
         protected override void OnDisable()
@@ -84,7 +88,7 @@ namespace OpenworldCrime.Story.Missions
             base.OnDisable();
             StoryProgress.OnMissionCompleted -= HandleStoryMissionCompleted;
             ShowroomDealer.OnCarBought -= HandleCarBought;
-            PaintSprayShop.OnCarPainted -= HandleCarPainted;
+            GarageRepairShop.OnCarPainted -= HandleCarPainted;
             WatchRace(false);
         }
 
@@ -100,9 +104,18 @@ namespace OpenworldCrime.Story.Missions
             if (data != null && missionId == data.afterMissionId) afterMissionJustDone = true;
         }
 
+        public const string CarsGuideKey = "Tutorial.CarsAppSeen";
+
         private IEnumerator WaitForStart()
         {
-            if (StoryProgress.IsMissionDone(data.missionId)) yield break;
+            if (StoryProgress.IsMissionDone(data.missionId))
+            {
+                // A save from before the garages had a lock.
+                ShopStoryLock.Unlock(ShopStoryLock.Kind.Garage);
+                // ...or from before the phone's Cars app: the car of this mission is on its list.
+                if (CarName(CarIndex) != null) OwnedCars.Bought(CarIndex, CarName(CarIndex), null, CarColour);
+                yield break;
+            }
             var poll = new WaitForSecondsRealtime(1f);
             while (!StoryProgress.IsMissionDone(data.afterMissionId)) yield return poll;
             while (OpenworldCrime.UI.Menu.LoadingScreen.CoversGame) yield return poll;
@@ -132,13 +145,14 @@ namespace OpenworldCrime.Story.Missions
 
         private IEnumerator Run(Checkpoint checkpoint)
         {
-            while (!PlayerReady()) yield return null;
+            yield return MissionHud.WhilePolice(PlayerReady);
             failure = null;
             Save(checkpoint);
 
             if (checkpoint == Checkpoint.Call)
             {
-                yield return PhoneCall(data.callerName, data.callLines, afterMissionJustDone ? data.callDelay : Mathf.Min(6f, data.callDelay), data.ringSeconds, data.callRetryDelay);
+                // No call: the job waits at the Don's place ("EM" on the map) from here on.
+                yield return FreeRoamSeconds(afterMissionJustDone ? 8f : 2f);
                 checkpoint = Checkpoint.Meeting;
                 Save(checkpoint);
             }
@@ -173,11 +187,23 @@ namespace OpenworldCrime.Story.Missions
             }
             yield return EnsureCar(data.raceCarPosition);
             if (failure != null) { yield return Fail(); yield break; }
-            yield return DriveToRace();
-            if (failure != null) { yield return Fail(); yield break; }
-            yield return RaceStartCutscene();
+            bool again = raceRetry && !WantedManager.IsPlayerWanted && (driver.State == VehicleInteractionState.OnFoot || InMissionCar());
+            raceRetry = false;
+            if (again) yield return BackToStartLine();
+            else
+            {
+                yield return DriveToRace();
+                if (failure != null) { yield return Fail(); yield break; }
+                yield return RaceStartCutscene();
+            }
             yield return Race();
             if (failure != null) { yield return Fail(); yield break; }
+            if (MissionHud.PoliceHold)
+            {
+                // Won, but the police are on him: passed once he has lost them. Nothing fails it any more.
+                Unwatch();
+                yield return MissionHud.WhilePolice(PlayerReady);
+            }
             Complete();
         }
 
@@ -188,22 +214,10 @@ namespace OpenworldCrime.Story.Missions
             if (emelio == null) emelio = SpawnNpc(data.emelioPrefab, data.emelioPosition, data.emelioYaw, "Mission Don Emelio");
             if (dex == null) dex = SpawnNpc(data.dexPrefab, data.dexPosition, data.dexYaw, "Mission Dex");
             if (ruiz == null) ruiz = SpawnNpc(data.ruizPrefab, data.ruizPosition, data.ruizYaw, "Mission Contact (Ruiz)");
+            KeepCrowdAway(emelio);
             meetingMarker = ShowMarker(meetingMarker, data.meetingMarkerPrefab, data.jasonStandPosition);
-            SetWaypoint(data.jasonStandPosition);
-            MissionHud.SetObjective(data.objectiveMeeting);
-            while (true)
-            {
-                if (!PlayerReady()) { yield return null; continue; }
-                float distance = Flat(driver.transform.position - data.emelioPosition);
-                if (distance <= data.meetingRadius && driver.State == VehicleInteractionState.OnFoot) break;
-                MissionHud.SetObjective(distance < 12f && driver.State == VehicleInteractionState.InVehicle ? data.objectiveTalk : data.objectiveMeeting);
-                Transform look = distance < 14f ? Head(driver.transform) : null;
-                foreach (MissionNpc npc in Crew) if (npc != null) npc.LookAt(look);
-                yield return null;
-            }
+            yield return WaitAtMeeting(data.emelioPosition, data.meetingRadius, data.objectiveMeeting, data.objectiveTalk, 12f, Crew);
             HideMarker(meetingMarker);
-            ClearWaypoint();
-            MissionHud.SetObjective("");
 
             Vector3 stand = Ground(data.jasonStandPosition);
             GamePlayer.Current.Teleport(stand, Yaw(stand, data.emelioPosition));
@@ -227,11 +241,20 @@ namespace OpenworldCrime.Story.Missions
         // 3. The showroom opens; the Don pays for one car.
         private IEnumerator Showroom()
         {
+            bool opened = !ShopStoryLock.IsOpen(ShopStoryLock.Kind.Showroom);
             ShopStoryLock.Unlock(ShopStoryLock.Kind.Showroom);
             ShowroomDealer.SetSponsor(data.sponsorName);
             carBought = false;
-            objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, data.showroomDoor);
-            SetWaypoint(data.showroomDoor);
+            Vector3 door = Ground(data.showroomDoor);   // (authored at the middle of the doorway)
+            objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, door);
+            var entrance = opened ? FindFirstObjectByType<ShowroomEntrance>() : null;
+            if (entrance != null)
+            {
+                Vector3 street = entrance.exitPoint != null ? entrance.exitPoint.position - entrance.transform.position : Vector3.zero;
+                if (Flat(street) < 0.5f && entrance.exitPoint != null) street = entrance.exitPoint.forward;
+                yield return ShowUnlocked("CAR SHOWROOM UNLOCKED", door, street, data.unlockShotSeconds);
+            }
+            SetWaypoint(door);
             bool wasInside = false;
             while (failure == null && !carBought)
             {
@@ -242,7 +265,7 @@ namespace OpenworldCrime.Story.Missions
                     wasInside = inside;
                     MissionHud.SetObjective(inside ? data.objectivePickCar : data.objectiveShowroom);
                     if (inside) { HideMarker(objectiveMarker); ClearWaypoint(); }
-                    else { objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, data.showroomDoor); SetWaypoint(data.showroomDoor); }
+                    else { objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, door); SetWaypoint(door); }
                 }
                 else if (!inside) MissionHud.SetObjective(data.objectiveShowroom);
                 yield return null;
@@ -266,33 +289,36 @@ namespace OpenworldCrime.Story.Missions
             carBought = true;
         }
 
-        // 4. The paint shop: drive in, pick a colour, the Don pays.
+        // 4. The garage: stop in its ring, pick a colour, the Don pays.
         private IEnumerator Paint()
         {
-            PaintSprayShop.RefreshAll();
-            PaintSprayShop.SetSponsor(data.sponsorName);
+            GarageRepairShop garage = GarageRepairShop.Nearest(car.transform.position);
+            if (garage == null)
+            {
+                Debug.LogWarning($"[{nameof(ShowroomRaceMission)}] No garage in this city: the car keeps its colour.", this);
+                yield break;
+            }
+            Vector3 bay = garage.MarkerCenter;
+            objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, bay);
+            if (!ShopStoryLock.IsOpen(ShopStoryLock.Kind.Garage))
+            {
+                ShopStoryLock.Unlock(ShopStoryLock.Kind.Garage);
+                yield return ShowUnlocked("GARAGE UNLOCKED", garage.DoorCenter, garage.Outward, data.unlockShotSeconds);
+            }
+            GarageRepairShop.SetPaintSponsor(data.sponsorName, car);
             carPainted = false;
-            bool markerAtShop = true;
-            objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, data.paintShopPosition);
-            SetWaypoint(data.paintShopPosition);
-            float outOfCar = 0f;
+            bool markerAtGarage = true;
             while (failure == null && !carPainted)
             {
+                bool working = GarageRepairShop.Busy;   // the car is in the garage's hands
                 bool inCar = InMissionCar();
-                bool atShop = inCar && Flat(car.transform.position - data.paintShopPosition) < 9f;
-                MissionHud.SetObjective(!inCar ? data.objectiveBackInCar : atShop ? data.objectivePaintPick : data.objectivePaint);
+                MissionHud.SetObjective(working ? "" : !inCar ? data.objectiveBackInCar : garage.Choosing ? data.objectivePaintPick : data.objectivePaint);
                 MissionHud.SetWarning(!inCar && PlayerVehicle != null ? data.warningOwnCar : null);
-                // The marker shows the car while he is out of it.
-                if (inCar != markerAtShop)
-                {
-                    markerAtShop = inCar;
-                    objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, inCar ? data.paintShopPosition : car.transform.position);
-                    if (!inCar) objectiveMarker.transform.SetParent(car.transform, true);
-                }
-                outOfCar = inCar ? 0f : outOfCar + Time.deltaTime;
+                if (working) { HideMarker(objectiveMarker); ClearWaypoint(); }
+                else GuideTo(ref markerAtGarage, inCar, ref objectiveMarker, data.objectiveMarkerPrefab, bay, car != null ? car.transform : null);
                 yield return null;
             }
-            PaintSprayShop.SetSponsor(null);
+            GarageRepairShop.SetPaintSponsor(null, null);
             MissionHud.SetWarning(null);
             if (objectiveMarker != null) objectiveMarker.transform.SetParent(null, true);
             HideMarker(objectiveMarker);
@@ -305,6 +331,7 @@ namespace OpenworldCrime.Story.Missions
         {
             if (CurrentCheckpoint != Checkpoint.Paint || !IsRunning || painted == null || painted != car) return;
             SaveCar(CarIndex, colour);
+            if (CarName(CarIndex) != null) OwnedCars.Bought(CarIndex, CarName(CarIndex), null, colour);   // the phone brings it painted
             carPainted = true;
         }
 
@@ -313,9 +340,11 @@ namespace OpenworldCrime.Story.Missions
         {
             objectiveMarker = ShowMarker(objectiveMarker, data.objectiveMarkerPrefab, data.raceCarPosition);
             SetWaypoint(data.raceCarPosition);
+            bool markerAtStart = true;
             while (failure == null)
             {
                 bool inCar = InMissionCar();
+                GuideTo(ref markerAtStart, inCar, ref objectiveMarker, data.objectiveMarkerPrefab, data.raceCarPosition, car != null ? car.transform : null);
                 bool wanted = WantedManager.IsPlayerWanted;
                 bool near = inCar && Flat(car.transform.position - data.raceCarPosition) <= data.raceArriveRadius;
                 MissionHud.SetObjective(!inCar ? data.objectiveBackInCar : data.objectiveRace);
@@ -324,9 +353,30 @@ namespace OpenworldCrime.Story.Missions
                 yield return null;
             }
             MissionHud.SetWarning(null);
+            if (objectiveMarker != null) objectiveMarker.transform.SetParent(null, true);
             HideMarker(objectiveMarker);
             ClearWaypoint();
             MissionHud.SetObjective("");
+        }
+
+        // A lost race is run again at once: repaired, at the wheel on the start line (no drive back, no scene).
+        private IEnumerator BackToStartLine()
+        {
+            MissionHud.Fade(1f, 0.45f);
+            yield return new WaitForSeconds(0.5f);
+            EmptyStreets(true);
+            if (carHealth != null) carHealth.Repair();
+            UpdateMeter();
+            PlaceCar(data.raceCarPosition, data.raceCarYaw);
+            yield return new WaitForFixedUpdate();
+            if (driver.State == VehicleInteractionState.OnFoot) driver.EnterInstant(car);
+            yield return new WaitForSeconds(0.3f);
+            MissionHud.Fade(0f, 0.4f);
+        }
+
+        private static void EmptyStreets(bool empty)
+        {
+            if (RaceManager.Instance != null) RaceManager.Instance.HoldTraffic(empty);
         }
 
         // 5b. Dex and the rival at the start line; the Don's money is on Jason.
@@ -334,12 +384,13 @@ namespace OpenworldCrime.Story.Missions
         {
             MissionHud.Fade(1f, 0.45f);
             yield return new WaitForSeconds(0.5f);
-            ClearTraffic(data.raceCarPosition, 12f);
+            EmptyStreets(true);   // nothing drives through the scene and into the new car
             PlaceCar(data.raceCarPosition, data.raceCarYaw);
             Vector3 feet = Ground(data.raceJasonPosition);
             yield return GetOutAt(feet, Yaw(feet, data.raceDexPosition));
             dex = SpawnNpc(data.dexPrefab, data.raceDexPosition, data.raceDexYaw, "Mission Dex");
             rival = SpawnNpc(data.rivalPrefab, data.raceRivalPosition, data.raceRivalYaw, "Mission Rival Racer");
+            KeepCrowdAway(dex);
             Camera cam = BeginCutscene();
             Transform jason = driver.transform;
             foreach (MissionNpc npc in Crew) if (npc != null) npc.LookAt(Head(jason));
@@ -367,7 +418,7 @@ namespace OpenworldCrime.Story.Missions
         {
             RaceManager races = RaceManager.Instance;
             if (races == null) { FailWith("No race in this city"); yield break; }
-            raceFinished = raceEnded = false;
+            raceFinished = raceEnded = raceRun = false;
             racePosition = 0;
             WatchRace(true);
             MissionHud.SetObjective(data.objectiveWin);
@@ -387,6 +438,7 @@ namespace OpenworldCrime.Story.Missions
                 FailWith("The race did not start");
                 yield break;
             }
+            raceRun = races.State != RaceState.Idle;
             while (failure == null && !raceEnded && !raceFinished) yield return null;
             if (raceFinished)
             {
@@ -403,6 +455,7 @@ namespace OpenworldCrime.Story.Missions
 
         private void WatchRace(bool on)
         {
+            SideActivityLock.MissionRace = on ? data.raceId : null;   // the one race that can be started during the mission
             RaceManager races = RaceManager.Instance;
             if (races == null) return;
             races.OnFinished -= HandleRaceFinished;
@@ -429,7 +482,6 @@ namespace OpenworldCrime.Story.Missions
         {
             ClearHud();
             StoryProgress.CompleteMission(data.missionId);
-            PaintSprayShop.RefreshAll();
             MoneyManager money = MoneyManager.Instance;
             if (money != null) money.Add(data.reward);
             MissionHud.ShowBanner("MISSION PASSED", data.title + "   +$" + data.reward.ToString("N0"), 4.5f);
@@ -449,16 +501,22 @@ namespace OpenworldCrime.Story.Missions
                 MissionHud.ShowNotification(data.notificationCaller, data.passedText);
             }
             Cleanup(true);
+            // The car is his now: how to call it with the phone (once).
+            yield return new WaitForSeconds(3f);
+            yield return PhoneAppGuide.Show(gameObject, PhoneAppGuide.CarsApp, "CARS  -  YOUR OWN CARS",
+                "Tap CALL and your car is parked by the nearest road. One car out at a time", CarsGuideKey);
             runRoutine = null;
         }
 
         private IEnumerator Fail()
         {
             string reason = failure;
+            raceRetry = raceRun;
+            raceRun = false;
             OnMissionFailed?.Invoke(this, reason);
             WatchRace(false);
             ShowroomDealer.SetSponsor(null);
-            PaintSprayShop.SetSponsor(null);
+            GarageRepairShop.SetPaintSponsor(null, null);
             shots.End();
             LockPlayer(false);
             ClearWaypoint();
@@ -481,6 +539,13 @@ namespace OpenworldCrime.Story.Missions
 
         private int CarIndex => (StoryProgress.GetMissionFlags(data.missionId) & 0xFF) - 1;
         private int CarColour => ((StoryProgress.GetMissionFlags(data.missionId) >> 8) & 0xFF) - 1;
+
+        // The bought car's name as the showroom shows it (null: no car bought yet).
+        private string CarName(int index)
+        {
+            ShowroomCatalog.Entry entry = index >= 0 && data.catalog != null ? data.catalog.Get(index) : null;
+            return entry != null && !string.IsNullOrEmpty(entry.displayName) ? entry.displayName : null;
+        }
 
         private void SaveCar(int index, int colour)
         {
@@ -528,7 +593,7 @@ namespace OpenworldCrime.Story.Missions
             if (entry == null && (car == null || car.IsWrecked)) { failure = "No car was bought"; yield break; }
             MissionHud.Fade(1f, 0.45f);
             yield return new WaitForSeconds(0.5f);
-            ShowroomDealer.KerbSpot(near, out Vector3 at, out float yaw);
+            ShowroomDealer.FreeKerbSpot(near, car, out Vector3 at, out float yaw);
             if (car == null || car.IsWrecked)
             {
                 if (car != null) { RCCVehicleAdapter old = car; ReleaseCar(); Destroy(old.gameObject); }
@@ -536,6 +601,8 @@ namespace OpenworldCrime.Story.Missions
                 TakeCar(ShowroomDealer.SpawnCar(entry, at, yaw));
                 var paint = car != null ? car.GetComponent<VehiclePaintVariants>() : null;
                 if (paint != null && CarColour >= 0) paint.ApplyVariant(CarColour);
+                // The phone's Cars app: this one is his car out now (the old one is gone).
+                if (car != null) OwnedCars.Bought(CarIndex, CarName(CarIndex) ?? entry.displayName, car, CarColour);
             }
             else
             {
@@ -577,10 +644,15 @@ namespace OpenworldCrime.Story.Missions
 
         private void HandleCarStage(VehicleDamageStage stage)
         {
-            if (stage >= VehicleDamageStage.Burning) FailWith("Your new car is wrecked");
+            UpdateMeter();   // (also as good as new from the garage)
+            // In the race it just starts again, with the car repaired.
+            if (stage >= VehicleDamageStage.Burning && !RaceManager.HandlesDeath) FailWith("Your new car is wrecked");
         }
 
-        private void HandleCarWrecked() => FailWith("Your new car was destroyed");
+        private void HandleCarWrecked()
+        {
+            if (!RaceManager.HandlesDeath) FailWith("Your new car was destroyed");
+        }
 
         // The car's health on the mission screen: full down to the point where it catches fire.
         private void UpdateMeter()
@@ -606,7 +678,7 @@ namespace OpenworldCrime.Story.Missions
                 MissionLine line = lines[i];
                 MissionNpc speaker = NpcFor(line.speaker);
                 foreach (MissionNpc npc in cast) if (npc != null) npc.Play(npc == speaker ? MissionNpc.TalkState : MissionNpc.ListenState);
-                if (i == 0) Frame(cam, wideCamera, wideLookAt);
+                if (i == 0) FrameWide(cam, wideCamera, wideLookAt, jason, At(emelio), At(dex), At(ruiz), At(rival));
                 else if (speaker != null) MissionShotCamera.FrameOverShoulder(cam, jason, speaker.transform, Head(speaker.transform));
                 else if (anchor != null) MissionShotCamera.FrameOverShoulder(cam, anchor.transform, jason, jasonHead);
                 yield return ShowLine(line);
@@ -639,8 +711,9 @@ namespace OpenworldCrime.Story.Missions
         {
             ReleaseCommon();
             WatchRace(false);
+            EmptyStreets(false);
             ShowroomDealer.SetSponsor(null);
-            PaintSprayShop.SetSponsor(null);
+            GarageRepairShop.SetPaintSponsor(null, null);
             foreach (MissionNpc npc in new[] { emelio, dex, ruiz, rival }) if (npc != null) Destroy(npc.gameObject);
             emelio = dex = ruiz = rival = null;
             if (objectiveMarker != null) objectiveMarker.transform.SetParent(null, true);
@@ -660,7 +733,6 @@ namespace OpenworldCrime.Story.Missions
         {
             CurrentCheckpoint = checkpoint;
             StoryProgress.SetMissionCheckpoint(data.missionId, (int)checkpoint);
-            PaintSprayShop.RefreshAll();
         }
 
 #if UNITY_EDITOR

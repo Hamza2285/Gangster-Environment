@@ -189,6 +189,9 @@ namespace OpenworldCrime.Police
             body.rotation = rotation;
             body.linearVelocity = velocity;
             body.angularVelocity = Vector3.zero;
+            // A cruiser chases (and rams) at high speed: with discrete collision detection it drove partly into the player's car
+            // before the hit was solved, and the two cars stayed inside each other. Continuous detection stops it at the body.
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;   // (also valid if it turns kinematic later)
 
             chase = gameObject.AddComponent<ChaseDriver>();
             chase.topSpeed = settings.carTopSpeed;

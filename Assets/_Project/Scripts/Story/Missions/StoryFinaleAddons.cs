@@ -9,9 +9,8 @@ namespace OpenworldCrime.Story.Missions
     /// Adds the later story chapters and the shops they open to the gameplay scene at run time (the scene is shared and is not
     /// re-saved), the same way <see cref="OpenworldCrime.Gameplay.GameplayRuntimeAddons"/> adds Chapters 2-4: one "Story Finale
     /// Addons" object under ///Manager/// holding, from Resources, the Chapter 5 mission (<see cref="ShowroomRaceMission"/>),
-    /// the Chapter 6 mission (<see cref="BetrayalMission"/>) and the showroom's sales desk (<see cref="ShowroomDealer"/>), plus
-    /// the paint shop (<see cref="PaintSprayShop"/>, a city object at its own place). The car showroom's lock itself is
-    /// Hamza's <c>ShopStoryLock</c>; Chapter 5 opens it. Placing any of these in the scene by hand makes this skip it.
+    /// the Chapter 6 mission (<see cref="BetrayalMission"/>) and the showroom's sales desk (<see cref="ShowroomDealer"/>).
+    /// The locks of the car showroom and the garages are Hamza's <c>ShopStoryLock</c>; Chapter 5 opens them. Placing any of these in the scene by hand makes this skip it.
     /// </summary>
     public static class StoryFinaleAddons
     {
@@ -54,12 +53,14 @@ namespace OpenworldCrime.Story.Missions
             if (Object.FindFirstObjectByType<ShowroomRaceMission>(FindObjectsInactive.Include) == null) Add(ManagerPrefabs[0], host.transform, "Chapter 5");
             if (Object.FindFirstObjectByType<BetrayalMission>(FindObjectsInactive.Include) == null) Add(ManagerPrefabs[1], host.transform, "Chapter 6");
             if (Object.FindFirstObjectByType<ShowroomDealer>(FindObjectsInactive.Include) == null) Add(ManagerPrefabs[2], host.transform, "the showroom sales desk");
-            // The paint shop is a place in the city (its prefab carries its own position), not a manager.
-            if (Object.FindFirstObjectByType<PaintSprayShop>(FindObjectsInactive.Include) == null)
-            {
-                GameObject shop = Add(PaintSprayShop.PrefabResource, null, "the paint shop");
-                if (shop != null) SceneManager.MoveGameObjectToScene(shop, scene);
-            }
+            // Mia's ride to the night club (no prefab: its settings are in code).
+            if (Object.FindFirstObjectByType<MiaClubMission>(FindObjectsInactive.Include) == null) host.AddComponent<MiaClubMission>();
+            // After Mia's first call: eat at a food cart (before the boat mission).
+            if (Object.FindFirstObjectByType<FirstMealStep>(FindObjectsInactive.Include) == null) host.AddComponent<FirstMealStep>();
+            // Helicopters, rooftop helipads and parachutes: shut until the last mission is passed.
+            if (Object.FindFirstObjectByType<AirUnlock>(FindObjectsInactive.Include) == null) host.AddComponent<AirUnlock>();
+            // Mia's "M" marker (rides with her), opened in Chapter 3.
+            if (Object.FindFirstObjectByType<MiaMissionMarker>(FindObjectsInactive.Include) == null) Add(MiaMissionMarker.ResourcePath, host.transform, "Mia's marker");
         }
 
         private static GameObject Add(string resourcePath, Transform parent, string label)

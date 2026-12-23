@@ -34,12 +34,18 @@ public class WaypointSystem : MonoBehaviour
     public event Action RouteChanged;
 
     readonly List<Vector3> route = new List<Vector3>();
+    readonly List<Vector3> otherWay = new List<Vector3>();
+    readonly List<float> toEnd = new List<float>();   // metres from each route point to the end of the route
+    float closest = float.MaxValue;                   // fewest metres to go since the route was worked out
+    Vector3 routedFrom;
+    float nextReroute;
     LineRenderer line;
     Material arrowMaterial;
     GameObject beam;
     MeshRenderer beamView;
     float nextUpdate;
     Vector3[] linePoints = new Vector3[0];
+    bool flyingRoute;   // the route was worked out in the air: straight there, on the minimap only
 
     void Awake()
     {
@@ -85,6 +91,13 @@ public class WaypointSystem : MonoBehaviour
     {
         Pinned = true;
         Place(world);
+    }
+
+    /// <summary>Pin for every frame: pins again only when the place has moved by this much (or nothing is pinned).</summary>
+    public void KeepPinned(Vector3 world, float moved = 6f)
+    {
+        if (Pinned && HasMarker && Horizontal(world - MarkerPosition) < moved) return;
+        Pin(world);
     }
 
     public void Unpin()
@@ -140,6 +153,7 @@ public class WaypointSystem : MonoBehaviour
         if (Pinned) { MissionHoldsMarker(); return; }
         HasMarker = false;
         route.Clear();
+        toEnd.Clear();
         RouteIndex = 0;
         line.positionCount = 0;
         beam.SetActive(false);
@@ -151,9 +165,13 @@ public class WaypointSystem : MonoBehaviour
     {
         route.Clear();
         route.AddRange(newRoute);
-        RouteIndex = 0;
-        RefreshLine();
-        RouteChanged?.Invoke();
+        ShowNewRoute();
+    }
+
+    /// <summary>Out of the taxi: the marker was for the trip, unless a mission holds it (then the way goes on from here).</summary>
+    public void EndTrip()
+    {
+        if (Pinned) Recalculate(); else ClearMarker();
     }
 
     void Recalculate()
@@ -161,20 +179,229 @@ public class WaypointSystem : MonoBehaviour
         var player = GamePlayer.Current;
         var network = RoadNetwork.Instance;
         if (player == null || network == null || !HasMarker) return;
-        if (!network.TryFindRoute(player.transform.position, MarkerPosition, route))
+        Vector3 from = routedFrom = player.transform.position;
+        nextReroute = Time.time + 0.6f;
+        // In a helicopter or a plane: no road arrows (they would lead up the side of a building to a roof), just the straight
+        // way there on the minimap.
+        flyingRoute = Flying(player);
+        if (flyingRoute)
         {
             route.Clear();
+            route.Add(from);
+            route.Add(MarkerPosition);
+            ShowNewRoute();
+            return;
         }
+        bool level = Mathf.Abs(from.y - MarkerPosition.y) < 6f;   // (not from a helicopter or up to a roof)
+        // The pier, the airport: the roads end where the way there begins.
+        OffRoadWay wayIn = null, wayOut = null;
+        if (level)
+            foreach (var way in OffRoadWays)
+                if (way.Leads(MarkerPosition)) wayIn = way;
+                else if (way.IsOn(from) && network.TryFindNearest(from, out RoadNetwork.RoadPoint road, true) && Horizontal(road.position - from) > 30f) wayOut = way;
+        // Just beside it, on the way to it already, or no road between: no roads.
+        bool straight = level && (wayIn != null && wayIn.IsOn(from) || Horizontal(from - MarkerPosition) < StraightDistance && ClearWay(from, MarkerPosition));
+        if (!straight && !RouteOnRoads(network, player, wayOut != null ? wayOut.points[0] : from, wayIn != null ? wayIn.points[0] : MarkerPosition))
+        {
+            route.Clear();
+            straight = level;
+        }
+        if (straight)
+        {
+            route.Clear();
+            route.Add(from);
+            AddStraight(MarkerPosition);
+            ShowNewRoute();
+            return;
+        }
+        LeadIn(from, wayOut);
         // Off-road marker: the roads end near it, the last stretch goes straight to it.
         if (route.Count > 0)
         {
             Vector3 end = route[route.Count - 1] - MarkerPosition;
+            // Up on a roof (the helipad on the tower): the arrows stop in the street below, not climb the wall.
+            bool high = end.y < -6f;
             end.y = 0f;
-            if (end.magnitude > 3f) route.Add(MarkerPosition);
+            if (end.magnitude > 3f && !high)
+            {
+                // Already past the end of the roads (on the beach): no way back to the road, straight on.
+                if (wayIn == null && wayOut == null && end.magnitude > OffRoadDistance && Horizontal(from - MarkerPosition) < end.magnitude)
+                {
+                    route.Clear();
+                    route.Add(from);
+                }
+                AddStraight(MarkerPosition);
+            }
         }
+        ShowNewRoute();
+    }
+
+    // From where he stands to where the route starts on the road, so the arrows begin at him (when he can walk or drive there).
+    void LeadIn(Vector3 from, OffRoadWay way)
+    {
+        if (route.Count == 0) return;
+        Vector3 start = route[0];
+        float gap = Horizontal(start - from);
+        leadIn.Clear();
+        leadIn.Add(from);
+        if (way != null)
+        {
+            // Back along the way to the road.
+            for (int i = NextOnWay(way.points, from); i >= 0; i--)
+                if (i == 0 || !way.Behind(i, from)) AddSteps(leadIn, way.points[i]);
+        }
+        else if (gap < 5f || gap > 90f || Mathf.Abs(start.y - from.y) > 4f || !ClearWay(from, start)) return;
+        AddSteps(leadIn, start);
+        leadIn.RemoveAt(leadIn.Count - 1);
+        route.InsertRange(0, leadIn);
+    }
+
+    readonly List<Vector3> leadIn = new List<Vector3>();
+
+    void ShowNewRoute()
+    {
+        toEnd.Clear();
+        for (int i = 0; i < route.Count; i++) toEnd.Add(0f);
+        for (int i = route.Count - 2; i >= 0; i--) toEnd[i] = toEnd[i + 1] + Vector3.Distance(route[i], route[i + 1]);
+        closest = float.MaxValue;
         RouteIndex = 0;
         RefreshLine();
         RouteChanged?.Invoke();
+    }
+
+    const float StraightDistance = 30f;
+    // This many metres farther from the destination than he already was (he passed it, or went back): new arrows from where he is.
+    const float LeaveDistance = 7f;
+
+    // The way along the roads. The roads know one direction per lane: a few steps past the destination that could mean once
+    // round the block. Then the way back along the same road is taken (always on foot; close by in a car).
+    bool RouteOnRoads(RoadNetwork network, IGamePlayer player, Vector3 from, Vector3 to)
+    {
+        bool found = network.TryFindRoute(from, to, route);
+        float length = found ? Length(route) : float.MaxValue;
+        float direct = Horizontal(from - to);
+        if (length < direct * 1.5f + 30f) return true;
+        if (riddenBy != player.transform) { riddenBy = player.transform; vehicles = riddenBy.GetComponent<OpenworldCrime.Player.PlayerVehicleInteraction>(); }
+        bool driving = vehicles != null && vehicles.IsInVehicle;
+        if (found && driving && direct > 150f) return true;
+        if (!network.TryFindRoute(to, from, otherWay)) return found;
+        if (Length(otherWay) > (driving ? length - 100f : length * 0.8f)) return found;
+        route.Clear();
+        for (int i = otherWay.Count - 1; i >= 0; i--) route.Add(otherWay[i]);
+        return true;
+    }
+
+    Transform riddenBy;
+    OpenworldCrime.Player.PlayerVehicleInteraction vehicles;
+
+    bool Flying(IGamePlayer player)
+    {
+        if (riddenBy != player.transform) { riddenBy = player.transform; vehicles = riddenBy.GetComponent<OpenworldCrime.Player.PlayerVehicleInteraction>(); }
+        return vehicles != null && vehicles.IsInVehicle && vehicles.CurrentVehicle is OpenworldCrime.Vehicles.IFlyingVehicle;
+    }
+
+    static float Length(List<Vector3> path)
+    {
+        float length = 0f;
+        for (int i = 1; i < path.Count; i++) length += Vector3.Distance(path[i - 1], path[i]);
+        return length;
+    }
+
+    static readonly RaycastHit[] hits = new RaycastHit[24];
+
+    // People and cars are no obstacle (and no ground).
+    static bool Still(RaycastHit hit) => hit.rigidbody == null && !(hit.collider is CapsuleCollider) && !(hit.collider is CharacterController);
+
+    static bool ClearWay(Vector3 a, Vector3 b)
+    {
+        a.y += 1f;
+        b.y += 1f;
+        Vector3 d = b - a;
+        int count = Physics.RaycastNonAlloc(a, d.normalized, hits, d.magnitude, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++) if (Still(hits[i])) return false;
+        return true;
+    }
+
+    // The arrows lie on the ground there (kerbs, slopes), not in it.
+    static Vector3 OnGround(Vector3 p)
+    {
+        int count = Physics.RaycastNonAlloc(p + Vector3.up * 2.5f, Vector3.down, hits, 6f, ~(1 << 2), QueryTriggerInteraction.Ignore);
+        float best = float.MaxValue;
+        for (int i = 0; i < count; i++)
+            if (hits[i].distance < best && Still(hits[i])) { best = hits[i].distance; p.y = hits[i].point.y; }
+        return p;
+    }
+
+    // The stretch without a road in short steps, as the road part has them: the guide line follows the player along it (as one
+    // long step, he was "off the route" in the middle of it and was sent back round the block).
+    void AddStraight(Vector3 to)
+    {
+        foreach (var way in OffRoadWays)
+        {
+            Vector3 from = route[route.Count - 1];
+            if (!way.Leads(to) || way.Leads(from)) continue;
+            for (int i = NextOnWay(way.points, from); i < way.points.Length; i++) AddSteps(route, way.points[i]);
+            break;
+        }
+        AddSteps(route, to);
+    }
+
+    // A way off the roads where straight on would be across the water: from the road to the area it leads to.
+    class OffRoadWay
+    {
+        public Vector3[] points;
+        public Rect area;   // x, z
+        public bool Leads(Vector3 to) => area.Contains(new Vector2(to.x, to.z));
+        // In the area, or on (right beside) the way to it.
+        public bool IsOn(Vector3 p)
+        {
+            if (Leads(p)) return true;
+            for (int i = 1; i < points.Length; i++)
+            {
+                Vector3 a = points[i - 1], d = points[i] - a, e = p - a;
+                d.y = e.y = 0f;
+                if (Horizontal(e - d * Mathf.Clamp01(Vector3.Dot(e, d) / d.sqrMagnitude)) < 20f) return true;
+            }
+            return false;
+        }
+        // Going back to the road from here, this point is already behind him.
+        public bool Behind(int i, Vector3 p) => Vector3.Dot(points[i - 1] - points[i], p - points[i]) > 0f;
+    }
+
+    static readonly OffRoadWay[] OffRoadWays =
+    {
+        // The port: over the sand onto the pier, past its building and along the jetty to the boat.
+        new OffRoadWay
+        {
+            area = Rect.MinMaxRect(-260f, -860f, -235f, -838f),
+            points = new[]
+            {
+                new Vector3(-223f, 28f, -713f), new Vector3(-237f, 28f, -740f), new Vector3(-252f, 28f, -769f), new Vector3(-263f, 28f, -796f),
+                new Vector3(-270f, 28f, -816f), new Vector3(-271f, 28f, -826f), new Vector3(-262f, 28f, -842f), new Vector3(-247f, 28f, -848f),
+            },
+        },
+        // The airport: over the bridge.
+        new OffRoadWay
+        {
+            area = Rect.MinMaxRect(-2000f, -1000f, -455f, 1000f),
+            points = new[] { new Vector3(-320f, 28f, -134f), new Vector3(-338f, 28f, -134f), new Vector3(-458f, 28f, -134f) },
+        },
+    };
+
+    // The point of the way to go to next from here: the nearest one, or the one after it when that is already behind him.
+    static int NextOnWay(Vector3[] way, Vector3 from)
+    {
+        int nearest = 0;
+        for (int i = 1; i < way.Length; i++) if (Horizontal(way[i] - from) < Horizontal(way[nearest] - from)) nearest = i;
+        if (nearest + 1 < way.Length && Vector3.Dot(way[nearest + 1] - way[nearest], from - way[nearest]) > 0f) nearest++;
+        return nearest;
+    }
+
+    static void AddSteps(List<Vector3> path, Vector3 to)
+    {
+        Vector3 from = path[path.Count - 1];
+        int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, to) / 4f));
+        for (int i = 1; i <= steps; i++) path.Add(OnGround(Vector3.Lerp(from, to, i / (float)steps)));
     }
 
     // Seen from inside, the beam would tint the whole screen: not drawn while the camera is in (or right at) it.
@@ -205,9 +432,13 @@ public class WaypointSystem : MonoBehaviour
             GameMapUI.Instance?.ShowMessage("You have reached your destination", 3.5f, "GPS");
             return;
         }
+        // A new way only once he has moved on from where the last one was worked out (a moment later when there was none).
+        bool mayReroute = !riding && Time.time >= nextReroute && (Horizontal(position - routedFrom) > 4f || Time.time >= nextReroute + 4f);
+        // Into or out of a helicopter: the other kind of route at once.
+        if (!riding && Flying(player) != flyingRoute) { Recalculate(); return; }
         if (route.Count < 2)
         {
-            if (!riding) Recalculate();
+            if (mayReroute) Recalculate();
             return;
         }
 
@@ -220,10 +451,13 @@ public class WaypointSystem : MonoBehaviour
             float d = Horizontal(route[i] - position);
             if (d < best) { best = d; bestIndex = i; }
         }
-        if (best > rerouteDistance)
+        // Off the route; or he was there (or nearly) and went away again: the arrows come back and lead him from where he is.
+        float left = best + toEnd[bestIndex];
+        closest = Mathf.Min(closest, left);
+        if (best > rerouteDistance || left > closest + LeaveDistance)
         {
-            if (!riding) Recalculate();
-            return;
+            if (mayReroute) { Recalculate(); return; }
+            if (best > rerouteDistance) return;
         }
         if (bestIndex != RouteIndex)
         {
@@ -242,7 +476,7 @@ public class WaypointSystem : MonoBehaviour
     void RefreshLine()
     {
         int count = Mathf.Min(route.Count - RouteIndex, maxVisiblePoints);
-        if (count < 2)
+        if (count < 2 || flyingRoute)
         {
             line.positionCount = 0;
             return;
@@ -253,8 +487,7 @@ public class WaypointSystem : MonoBehaviour
         line.SetPositions(linePoints);
 
         // The line gets shorter from its start as the player advances; this keeps the arrows painted in place.
-        float passed = 0f;
-        for (int i = 1; i <= RouteIndex; i++) passed += Vector3.Distance(route[i - 1], route[i]);
+        float passed = toEnd[0] - toEnd[RouteIndex];
         arrowMaterial.SetTextureOffset("_BaseMap", new Vector2(passed / arrowSpacing, 0f));
     }
 

@@ -83,6 +83,31 @@ namespace OpenworldCrime.UI.Menu
             loadingScreen.OnCovered += HandleLoadingCovered;
         }
 
+        // The volume slider only answered on its 12 px bar, and its knob had no height (anchored to a point, 0 px tall), so it
+        // could neither be seen nor grabbed: the knob is stretched to the slider's height and an invisible touch area as tall
+        // as a finger is laid over the whole slider.
+        private static void MakeEasyToTouch(Slider slider)
+        {
+            RectTransform handle = slider.handleRect;
+            if (handle != null && handle.rect.height < 20f)
+            {
+                handle.anchorMin = new Vector2(handle.anchorMin.x, 0f);
+                handle.anchorMax = new Vector2(handle.anchorMax.x, 1f);
+                handle.sizeDelta = new Vector2(handle.sizeDelta.x, 0f);
+            }
+            var root = (RectTransform)slider.transform;
+            if (root.Find("Touch Area") != null) return;
+            var touch = new GameObject("Touch Area", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            touch.rectTransform.SetParent(root, false);
+            touch.rectTransform.SetAsFirstSibling();
+            touch.rectTransform.anchorMin = Vector2.zero;
+            touch.rectTransform.anchorMax = Vector2.one;
+            float extra = Mathf.Max(0f, (110f - root.rect.height) * 0.5f);
+            touch.rectTransform.offsetMin = new Vector2(-20f, -extra);
+            touch.rectTransform.offsetMax = new Vector2(20f, extra);
+            touch.color = new Color(1f, 1f, 1f, 0f);
+        }
+
         private void OnDisable()
         {
             enterGameButton.onClick.RemoveListener(EnterGame);
@@ -99,6 +124,7 @@ namespace OpenworldCrime.UI.Menu
         private IEnumerator Start()
         {
             if (musicSlider != null) musicSlider.SetValueWithoutNotify(musicVolume);
+            if (musicSlider != null) MakeEasyToTouch(musicSlider);
             if (music != null)
             {
                 music.loop = true;

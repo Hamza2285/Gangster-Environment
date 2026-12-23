@@ -1,4 +1,7 @@
 using System;
+using System.Collections;
+using OpenworldCrime.Police;
+using OpenworldCrime.Racing;
 using UnityEngine;
 
 namespace OpenworldCrime.Story.Missions
@@ -7,7 +10,8 @@ namespace OpenworldCrime.Story.Missions
     /// Event channel between story missions and their screen (<see cref="MissionHudView"/>): a mission says what to show
     /// (objective, counter, banner, phone notification, subtitles, cutscene bars, fades, warnings, a meter bar) and the view shows it;
     /// the view reports the player's taps back (SKIP, tap to advance). Neither holds a reference to the other. Stateless
-    /// apart from the subscriptions and the cutscene flag (cleared on play-mode start).
+    /// apart from the subscriptions, the cutscene flag and the objective (cleared on play-mode start).
+    /// The police rule of every mission lives here too: while the police chase the player the missions wait (<see cref="PoliceHold"/>).
     /// </summary>
     public static class MissionHud
     {
@@ -38,7 +42,70 @@ namespace OpenworldCrime.Story.Missions
         public static event Action OnSkipPressed;
         public static event Action OnTapPressed;
 
-        public static void SetObjective(string text) => OnObjective?.Invoke(text);
+        // ---- The police rule -----------------------------------------------------------------------------------------
+
+        public const string LoseCopsObjective = "Lose the cops.";
+        private static string objectiveText;
+        private static bool policeInMission;
+
+        /// <summary>Set by a mission while the police are part of it (a fight with them): it does not wait for the stars then.</summary>
+        public static bool PoliceInMission
+        {
+            get => policeInMission;
+            set
+            {
+                if (policeInMission == value) return;
+                policeInMission = value;
+                ShowObjective();
+            }
+        }
+
+        /// <summary>The police are after the player: no mission step and no cutscene may start until the stars are gone.</summary>
+        public static bool PoliceHold => WantedManager.IsPlayerWanted && !policeInMission;
+
+        /// <summary>Waits until the police have lost the player (and <paramref name="ready"/> is true), with "Lose the cops." up meanwhile.</summary>
+        public static IEnumerator WhilePolice(Func<bool> ready = null)
+        {
+            bool shown = false;
+            while (PoliceHold || (ready != null && !ready()))
+            {
+                if (PoliceHold != shown)
+                {
+                    shown = !shown;
+                    SetObjective(shown ? LoseCopsObjective : "");
+                }
+                yield return null;
+            }
+            if (shown) SetObjective("");
+        }
+
+        /// <summary>The mission's objective. While the police hold the mission up, "Lose the cops." is shown in its place.</summary>
+        public static void SetObjective(string text)
+        {
+            objectiveText = text;
+            ShowObjective();
+        }
+
+        private static void ShowObjective()
+        {
+            bool loseCops = !string.IsNullOrEmpty(objectiveText) && PoliceHold && !RaceManager.IsRaceActive && !IntroMission.Active;
+            OnObjective?.Invoke(loseCops ? LoseCopsObjective : objectiveText);
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void WatchPolice()
+        {
+            WantedManager.OnWantedChanged -= HandleWanted;
+            WantedManager.OnWantedChanged += HandleWanted;
+        }
+
+        private static void HandleWanted(int stars, WantedState state)
+        {
+            if (!string.IsNullOrEmpty(objectiveText)) ShowObjective();
+        }
+
+        // ---- The screen ------------------------------------------------------------------------------------------------
+
         public static void SetCounter(int current, int total, string label = null) => OnCounter?.Invoke(current, total, label);
         public static void ShowBanner(string title, string subtitle, float seconds) => OnBanner?.Invoke(title, subtitle, seconds);
         public static void ShowNotification(string caller, string text) => OnNotification?.Invoke(caller, text);
@@ -66,6 +133,8 @@ namespace OpenworldCrime.Story.Missions
             OnObjective = null; OnCounter = null; OnBanner = null; OnNotification = null; OnNotice = null; OnLine = null;
             OnCutscene = null; OnFade = null; OnWarning = null; OnMeter = null; OnSkipPressed = null; OnTapPressed = null;
             IsCutsceneOn = false;
+            objectiveText = null;
+            policeInMission = false;
         }
     }
 }

@@ -15,6 +15,7 @@ namespace OpenworldCrime.EditorTools
     public class JasonAnimationPreviewEditor : Editor
     {
         static JasonAnimationPreview active;
+        static JasonSecondaryMotion secondary;
         static AnimationClip clip;
         static int index;
         static float time, speed = 1;
@@ -73,7 +74,7 @@ namespace OpenworldCrime.EditorTools
                 EditorGUILayout.LabelField(Labels[index]+"  |  "+time.ToString("0.00")+" / "+clip.length.ToString("0.00")+" s");
                 EditorGUI.BeginChangeCheck();
                 float t=EditorGUILayout.Slider("Timeline",time,0,clip.length);
-                if(EditorGUI.EndChangeCheck()){time=t;paused=true;Sample();}
+                if(EditorGUI.EndChangeCheck()){time=t;paused=true;Scrub();}
             }
             speed=EditorGUILayout.Slider("Preview Speed",speed,.25f,2f);
             if(Application.isPlaying && !paused) preview.Animator.speed=speed;
@@ -153,6 +154,22 @@ namespace OpenworldCrime.EditorTools
                 return;
             }
             preview.GetComponentsInChildren(true, renderers);
+            var hairFit=preview.GetComponent<JasonHairCapFit>();
+            if(hairFit && hairFit.HasClassic)
+            {
+                var selected=hairFit.CurrentStyle;
+                var next=(JasonHairCapFit.HairStyle)EditorGUILayout.EnumPopup("Hair Style",selected);
+                if(next!=selected)
+                {
+                    var objects=new UnityEngine.Object[]{hairFit.hair.gameObject,hairFit.classicHair.gameObject,hairFit.classicScalp.gameObject};
+                    Undo.RecordObjects(objects,"Change Jason hair style");
+                    hairFit.SetStyle(next);
+                    foreach(var obj in objects) if(PrefabUtility.IsPartOfPrefabInstance(obj))
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(obj);
+                    if(!Application.isPlaying)EditorSceneManager.MarkSceneDirty(preview.gameObject.scene);
+                    SceneView.RepaintAll();
+                }
+            }
             visible.Clear();
             foreach (var r in renderers) if (r.gameObject.activeSelf) visible.Add(r.name);
             foreach (var group in Groups)
@@ -192,27 +209,57 @@ namespace OpenworldCrime.EditorTools
             if(!p || !p.Clip(i))return;
             if(AnimationMode.InAnimationMode()) { Debug.LogWarning("Close other Animation preview windows first.");return; }
             active=p; index=i;clip=p.Clip(i);time=0;paused=i==4;last=EditorApplication.timeSinceStartup;
+            secondary=p.GetComponent<JasonSecondaryMotion>();
             AnimationMode.StartAnimationMode();
-            Sample();
+            Sample(0);
         }
         static void Tick()
         {
             if(!active || !clip || !AnimationMode.InAnimationMode()){if(active)Stop();return;}
             double now=EditorApplication.timeSinceStartup;
-            if(!paused){time=Mathf.Repeat(time+(float)Math.Min(now-last,.1)*speed,Mathf.Max(.01f,clip.length));Sample();}
+            if(!paused)
+            {
+                float dt=(float)Math.Min(now-last,.1)*speed;
+                time=Mathf.Repeat(time+dt,Mathf.Max(.01f,clip.length));
+                Sample(dt);
+            }
             last=now;
         }
-        static void Sample()
+        // Reconstruct the spring as well as the skeleton during timeline scrubs.
+        static void Scrub()
         {
-            if(!active||!clip)return;
-            AnimationMode.BeginSampling();
-            try { AnimationMode.SampleAnimationClip(active.gameObject,clip,time); }
-            finally { AnimationMode.EndSampling(); }
+            if(!active || !clip)return;
+            if(index==4 || !secondary || time<=0){ Sample(0); return; }
+            secondary.ResetMotion();
+            int count=Mathf.Clamp(Mathf.CeilToInt(time*30f),1,96);
+            float dt=time/count;
+            for(int k=0;k<=count;k++)
+                SamplePose(active,clip,secondary,k*dt,dt,false);
             SceneView.RepaintAll();
             EditorApplication.QueuePlayerLoopUpdate();
         }
+        internal static void SamplePose(JasonAnimationPreview preview, AnimationClip motion,
+            JasonSecondaryMotion driver, float position, float dt, bool rest)
+        {
+            AnimationMode.BeginSampling();
+            try { AnimationMode.SampleAnimationClip(preview.gameObject,motion,position); }
+            finally { AnimationMode.EndSampling(); }
+            if(!driver)return;
+            if(dt<=0 || rest)driver.ResetMotion();
+            else driver.Step(dt,false,0);
+        }
+        static void Sample(float dt)
+        {
+            if(!active||!clip)return;
+            SamplePose(active,clip,secondary,time,dt,index==4);
+            SceneView.RepaintAll();
+            EditorApplication.QueuePlayerLoopUpdate();
+        }
+
         static void Stop()
         {
+            if(secondary)secondary.ResetMotion();
+            secondary=null;
             if(active && AnimationMode.InAnimationMode()) AnimationMode.StopAnimationMode();
             active=null;clip=null;paused=false;SceneView.RepaintAll();
         }

@@ -6,9 +6,8 @@ namespace OpenworldCrime.Story.Missions
     /// <summary>
     /// Plays Hamza's side mission "Mia's ride" (MiaRideMission, his file, not edited) as a story beat: the story's own lines
     /// replace the ride's call / pick-up / chat / drop-off lines for this one ride (their voice clips are dropped, subtitles only;
-    /// the failure lines keep their recordings), then everything is put back. The ride has no completion event, so a ride counts
-    /// as done when it pays out (its reward plus at most its quick bonus) while it runs; any other ending (missed call, failed
-    /// ride) counts as not done. Plain object owned by the mission that uses it (<see cref="HitListMission"/>).
+    /// the failure lines keep their recordings), then everything is put back. A ride counts as done when it reports Mia dropped
+    /// off (<see cref="MiaRideMission.OnRideCompleted"/>); any other ending (missed call, failed ride) counts as not done. Plain object owned by the mission that uses it (<see cref="HitListMission"/>).
     /// </summary>
     public sealed class MiaRideStoryCall
     {
@@ -28,7 +27,11 @@ namespace OpenworldCrime.Story.Missions
         /// <summary>True from the ring until the ride is over (passed or not).</summary>
         public static bool Running => MiaRideMission.Running;
 
-        /// <summary>True once the ride that was started last has paid out (i.e. Mia was dropped off).</summary>
+        /// <summary>Where this ride ends instead of a clothes store: a door, the point outside it, and its name ("the night club").</summary>
+        public Transform DestinationDoor, DestinationExit;
+        public string DestinationName;
+
+        /// <summary>True once the ride that was started last has ended with Mia dropped off.</summary>
         public bool Completed => paid;
 
         /// <summary>
@@ -42,8 +45,9 @@ namespace OpenworldCrime.Story.Missions
             if (MiaRideMission.Running) return false;
             SwapLines();
             paid = false;
-            Economy.MoneyManager.OnMoneyChanged -= HandleMoney;
-            Economy.MoneyManager.OnMoneyChanged += HandleMoney;
+            MiaRideMission.OnRideCompleted -= HandleDone;
+            MiaRideMission.OnRideCompleted += HandleDone;
+            if (DestinationDoor != null) ride.SetDestination(DestinationDoor, DestinationExit, DestinationName);
             ride.CallNow();
             if (MiaRideMission.Running) return true;
             Restore();
@@ -53,7 +57,8 @@ namespace OpenworldCrime.Story.Missions
         /// <summary>Puts the ride's own lines and voices back and stops listening (call when the ride is over, or on teardown).</summary>
         public void Restore()
         {
-            Economy.MoneyManager.OnMoneyChanged -= HandleMoney;
+            MiaRideMission.OnRideCompleted -= HandleDone;
+            if (DestinationDoor != null && ride != null) ride.ClearDestination();
             if (!linesSwapped) return;
             for (int i = 0; i < savedLines.Length; i++) MiaRideMission.Lines[i] = savedLines[i];
             if (ride != null) ride.voices = savedVoices;
@@ -74,10 +79,6 @@ namespace OpenworldCrime.Story.Missions
             linesSwapped = true;
         }
 
-        private void HandleMoney(int balance, int delta)
-        {
-            if (ride == null || !MiaRideMission.Running || delta <= 0) return;
-            if (delta >= ride.reward && delta <= ride.reward + ride.quickBonus) paid = true;
-        }
+        private void HandleDone() => paid = true;
     }
 }

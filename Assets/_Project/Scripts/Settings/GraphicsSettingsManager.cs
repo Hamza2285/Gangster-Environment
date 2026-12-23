@@ -231,6 +231,20 @@ namespace OpenworldCrime.Settings
                 data.antialiasingQuality = p.AntialiasingQuality;
             }
 
+            // The list above was left empty in the scene, so no camera ever got the profile's anti-aliasing: every view (on
+            // foot, the car, helicopter and jet cameras) drew raw jagged edges that shimmered and flickered as the camera moved.
+            // Every camera that draws to the screen gets it now (render-texture cameras such as the inventory preview and the
+            // sun-shadow mask are left alone).
+            foreach (Camera cam in FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (cam.targetTexture != null || cam.cameraType != CameraType.Game) continue;
+                UniversalAdditionalCameraData data = cam.GetUniversalAdditionalCameraData();
+                if (data.renderType != CameraRenderType.Base) continue;
+                data.renderPostProcessing = p.PostProcessing;
+                data.antialiasing = p.Antialiasing;
+                data.antialiasingQuality = p.AntialiasingQuality;
+            }
+
             ApplyTraffic(p);
             if (trafficViewRadius != null) trafficViewRadius.SetVisibleRadius(p.TrafficVisibleRadius, p.TrafficHideMargin);
             if (trafficSimulationLOD != null) trafficSimulationLOD.SetDistances(p.TrafficPhysicsDistance, p.TrafficBehindPhysicsDistance);

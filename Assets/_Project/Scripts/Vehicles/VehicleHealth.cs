@@ -205,6 +205,14 @@ namespace OpenworldCrime.Vehicles
             OnStageChanged?.Invoke(Stage);
         }
 
+        /// <summary>As new, also from a wreck (a race that starts again). Only with nobody in it.</summary>
+        public void Restore()
+        {
+            if (!valid) return;
+            ResetState();
+            OnStageChanged?.Invoke(Stage);
+        }
+
         /// <summary>Carries a taken-over car's damage to the drivable car that replaces it.</summary>
         public void CopyDamageFrom(VehicleHealth other)
         {
@@ -471,6 +479,9 @@ namespace OpenworldCrime.Vehicles
             lastCrashTime = -100f;
             nextDebrisTime = 0f;
             LastAttacker = null;
+            // Neither the fire nor the wreck's clean-up goes on in a repaired car.
+            if (burnRoutine != null) { StopCoroutine(burnRoutine); burnRoutine = null; }
+            if (wreckRoutine != null) { StopCoroutine(wreckRoutine); wreckRoutine = null; }
             SetBurningCounted(false);
             ReleaseEffect(ref smokeEffect);
             ReleaseEffect(ref fireEffect);

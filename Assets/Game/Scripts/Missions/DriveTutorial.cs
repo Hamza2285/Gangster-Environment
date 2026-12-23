@@ -169,7 +169,57 @@ public class DriveTutorial : MonoBehaviour
     {
         // Eased in and out, and never over a pause (time scale 0 belongs to the pause menu).
         if (!restored && Time.timeScale > 0f && !Mathf.Approximately(Time.timeScale, timeScaleTarget))
-            Time.timeScale = Mathf.MoveTowards(Time.timeScale, timeScaleTarget, Time.unscaledDeltaTime * 4f);
+            Time.timeScale = Mathf.MoveTowards(Time.timeScale, timeScaleTarget, Time.unscaledDeltaTime * 2.5f);
+        UpdateSlowMotionLook();
+    }
+
+    // ---------- The slow-motion moment ----------
+    // It used to be only a slower clock: the physics still stepped at its normal rate in game time, so in slow motion the
+    // traffic, the police and anything not interpolated moved in visible jumps, and the picture looked the same as at full
+    // speed. Now the physics steps shrink with the clock (smooth motion), and the screen takes a film look while time is
+    // slowed: darker edges, softer colours, a touch of colour fringing. All of it eases with the time scale.
+    float baseFixedDelta = -1f;
+    UnityEngine.Rendering.Volume slowVolume;
+    UnityEngine.Rendering.VolumeProfile slowProfile;
+
+    void UpdateSlowMotionLook()
+    {
+        if (Time.timeScale <= 0f) return;   // paused: leave everything as it is
+        if (baseFixedDelta < 0f) baseFixedDelta = Mathf.Approximately(Time.timeScale, 1f) ? Time.fixedDeltaTime : 1f / 60f;
+        float slow = restored ? 0f : Mathf.Clamp01(Mathf.InverseLerp(1f, SlowMotion, Time.timeScale));
+        Time.fixedDeltaTime = baseFixedDelta * Mathf.Lerp(1f, SlowMotion, slow);
+        if (slow > 0.001f && slowVolume == null) CreateSlowVolume();
+        if (slowVolume != null) slowVolume.weight = Mathf.SmoothStep(0f, 1f, slow);
+    }
+
+    void CreateSlowVolume()
+    {
+        slowProfile = ScriptableObject.CreateInstance<UnityEngine.Rendering.VolumeProfile>();
+        var vignette = slowProfile.Add<UnityEngine.Rendering.Universal.Vignette>(true);
+        vignette.intensity.Override(0.38f);
+        vignette.smoothness.Override(0.55f);
+        vignette.color.Override(new Color(0.03f, 0.02f, 0.06f));
+        var colour = slowProfile.Add<UnityEngine.Rendering.Universal.ColorAdjustments>(true);
+        colour.saturation.Override(-8f);     // the day grade runs at about +18: this takes most of that colour out
+        var fringe = slowProfile.Add<UnityEngine.Rendering.Universal.ChromaticAberration>(true);
+        fringe.intensity.Override(0.22f);
+
+        var go = new GameObject("Drive Tutorial Slow Motion Look");
+        go.transform.SetParent(transform, false);
+        slowVolume = go.AddComponent<UnityEngine.Rendering.Volume>();
+        slowVolume.isGlobal = true;
+        slowVolume.priority = 300f;          // above the day / night grades (110 / 120), under the drunk effect (500)
+        slowVolume.weight = 0f;
+        slowVolume.sharedProfile = slowProfile;
+    }
+
+    void EndSlowMotionLook()
+    {
+        if (baseFixedDelta > 0f) Time.fixedDeltaTime = baseFixedDelta;
+        if (slowVolume != null) Destroy(slowVolume.gameObject);
+        if (slowProfile != null) Destroy(slowProfile);
+        slowVolume = null;
+        slowProfile = null;
     }
 
     void LateUpdate()
@@ -192,6 +242,7 @@ public class DriveTutorial : MonoBehaviour
         ObjectivePanel.ClearInstruction(this);
         RestoreAll();
         if (Time.timeScale > 0f) Time.timeScale = 1f;
+        EndSlowMotionLook();
         if (car != null && !PlayerSteers) car.externalController = false;
         if (canvas != null) Destroy(canvas.gameObject);
     }

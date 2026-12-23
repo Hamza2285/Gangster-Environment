@@ -987,6 +987,29 @@ public class RCC_CarControllerV3 : RCC_Core {
 
 	}
 
+	// Touch steering went from centre to full lock in a fifth of a second at any speed, so the car darted at speed. The
+	// player's steering now eases towards the button / stick: quick when slow (parking), gentler as speed rises, and it
+	// comes back to centre faster than it turns in. AI, external (scripted) and counter-steer values are not touched.
+	private float smoothedSteer;
+	private bool? aiDriven;
+	private void SmoothPlayerSteering(){
+
+		if (aiDriven == null)
+			aiDriven = GetComponent<RCC_AICarController>() != null;
+
+		if (externalController || aiDriven.Value || !canControl) {
+			smoothedSteer = steerInput;
+			return;
+		}
+
+		float speed01 = Mathf.Clamp01(Mathf.Abs(speed) / 120f);
+		bool returning = Mathf.Abs(steerInput) < Mathf.Abs(smoothedSteer) || Mathf.Sign(steerInput) != Mathf.Sign(smoothedSteer);
+		float rate = returning ? 7f : Mathf.Lerp(5f, 2.2f, speed01);
+		smoothedSteer = Mathf.MoveTowards(smoothedSteer, steerInput, rate * Time.deltaTime);
+		steerInput = smoothedSteer;
+
+	}
+
 	private void Inputs() {
 
 		if (canControl) {
@@ -1052,6 +1075,7 @@ public class RCC_CarControllerV3 : RCC_Core {
 		throttleInput = Mathf.Clamp01(throttleInput);
 		brakeInput = Mathf.Clamp01(brakeInput);
 		steerInput = Mathf.Clamp(steerInput, -1f, 1f);
+		SmoothPlayerSteering();
 		boostInput = Mathf.Clamp01(boostInput);
 		handbrakeInput = Mathf.Clamp01(handbrakeInput);
 

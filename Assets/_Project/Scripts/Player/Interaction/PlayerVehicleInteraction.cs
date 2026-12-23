@@ -1362,8 +1362,21 @@ namespace OpenworldCrime.Player
                 return false;
             }
 
-            bool animated = TryGetClearExit(vehicle, vehicle.GetExitPoint(), out Vector3 exitPosition, out Quaternion exitRotation);
-            if (!animated && !TryGetClearExit(vehicle, vehicle.GetAlternateExitPoint(), out exitPosition, out exitRotation))
+            // On its side or on its roof the door animation played upside down with the car: he climbs straight out instead
+            // and stands up beside it.
+            bool overturned = !vehicle.UsesQuickMount && Vector3.Dot(vehicle.transform.up, Vector3.up) < 0.5f;
+            Vector3 exitPosition = default;
+            Quaternion exitRotation = default;
+            bool animated = !overturned && TryGetClearExit(vehicle, vehicle.GetExitPoint(), out exitPosition, out exitRotation);
+            if (overturned)
+            {
+                if (!TryGetOverturnedExit(vehicle, out exitPosition, out exitRotation))
+                {
+                    OnExitBlocked?.Invoke(VehicleExitBlockReason.NoClearExit);
+                    return false;
+                }
+            }
+            else if (!animated && !TryGetClearExit(vehicle, vehicle.GetAlternateExitPoint(), out exitPosition, out exitRotation))
             {
                 OnExitBlocked?.Invoke(VehicleExitBlockReason.NoClearExit);
                 return false;
@@ -2500,6 +2513,18 @@ namespace OpenworldCrime.Player
             PlaceOnFoot(exitPosition, exitRotation);
             yield return null;
             CompleteExit(vehicle);
+            // Taken out of a moving car (a car sinking in the sea at speed): he kept the car's speed and shot across the water.
+            // He starts from standing still, now and once the physics has taken him back.
+            StopBody();
+            yield return new WaitForFixedUpdate();
+            StopBody();
+        }
+
+        private void StopBody()
+        {
+            if (body == null || body.isKinematic) return;
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
         }
 
         private void PlaceOnFoot(Vector3 position, Quaternion rotation)
@@ -2901,6 +2926,33 @@ namespace OpenworldCrime.Player
                 return false;
             }
             return true;
+        }
+
+        // A clear standing spot beside an overturned car: its two exit points first, then all round it (flat, facing away).
+        private bool TryGetOverturnedExit(IVehicleController vehicle, out Vector3 position, out Quaternion rotation)
+        {
+            if (TryGetClearExit(vehicle, vehicle.GetExitPoint(), out position, out rotation)) return true;
+            if (TryGetClearExit(vehicle, vehicle.GetAlternateExitPoint(), out position, out rotation)) return true;
+            Transform car = vehicle.transform;
+            Vector3 centre = car.position;
+            var probe = new GameObject("Overturned Exit Probe").transform;
+            try
+            {
+                for (int i = 0; i < 12; i++)
+                {
+                    Vector3 away = Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward;
+                    foreach (float reach in new[] { 2.6f, 3.6f })
+                    {
+                        probe.position = centre + away * reach;
+                        probe.rotation = Quaternion.LookRotation(away, Vector3.up);
+                        if (TryGetClearExit(vehicle, probe, out position, out rotation)) return true;
+                    }
+                }
+            }
+            finally { Destroy(probe.gameObject); }
+            position = default;
+            rotation = default;
+            return false;
         }
 
         private Vector3 GetGroundedPosition(Vector3 point)

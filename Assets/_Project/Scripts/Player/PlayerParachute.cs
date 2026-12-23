@@ -275,6 +275,15 @@ namespace OpenworldCrime.Player
             return true;
         }
 
+        /// <summary>Takes an unopened parachute off again (a mission retry that hands out a new one).</summary>
+        public void TakeOff()
+        {
+            if (State != ParachuteState.Equipped) return;
+            SetDeployAvailable(false);
+            ShowBag(false);
+            SetState(ParachuteState.None);
+        }
+
         /// <summary>Opens the parachute when it is available (the touch button and the key call this).</summary>
         public void Deploy()
         {

@@ -469,7 +469,7 @@ public class TaxiService : MonoBehaviour
         }
         player.Teleport(FindFootpath(destination), Quaternion.LookRotation(destination.direction).eulerAngles.y);
         player.ResetLook();
-        waypoints.ClearMarker();
+        waypoints.EndTrip();
         map.TrackedTaxi = null;
 
         var leaving = taxi;
@@ -657,6 +657,7 @@ public class TaxiService : MonoBehaviour
         }
         if (kerb < 0f) yield break; // no kerb in reach (open road edge): stay where it stopped
         float shift = Mathf.Clamp(kerb - taxiHalfWidth - curbGap, -2f, 2f);
+        shift = ShiftClearOfPlayer(car, left, shift);
         if (Mathf.Abs(shift) < 0.1f) yield break;
         Vector3 from = car.position, to = car.position + left * shift;
         Quaternion fromRotation = car.rotation;
@@ -680,8 +681,31 @@ public class TaxiService : MonoBehaviour
             if (hit.attachedRigidbody != null && hit.GetComponentInParent<TSTrafficAI>() != null) return true;
             if (hit.GetComponentInParent<PedestrianWalker>() != null) return true;
             if (hit is CharacterController) return true;
+            // The player (Invector: a capsule on a rigidbody, no CharacterController): the taxi drove into him.
+            if (IsPlayer(hit)) return true;
         }
         return false;
+    }
+
+    static bool IsPlayer(Collider hit)
+    {
+        var player = GamePlayer.Current;
+        return player != null && hit.transform.IsChildOf(player.transform);
+    }
+
+    // The player standing in the spot the taxi is about to ease into (beside the kerb): how far it may still move sideways.
+    float ShiftClearOfPlayer(Transform car, Vector3 left, float shift)
+    {
+        var player = GamePlayer.Current;
+        if (player == null || Mathf.Abs(shift) < 0.01f) return shift;
+        Vector3 to = player.transform.position - car.position;
+        if (Mathf.Abs(to.y) > 2.5f) return shift;
+        Vector3 forward = Vector3.ProjectOnPlane(car.forward, Vector3.up).normalized;
+        if (Mathf.Abs(Vector3.Dot(to, forward)) > 3f) return shift;   // in front of or behind the car
+        float side = Vector3.Dot(to, left);                        // + : on the kerb side
+        float room = Mathf.Abs(side) - taxiHalfWidth - 0.6f;       // free space between the car's side and him
+        if (Mathf.Sign(side) != Mathf.Sign(shift) || room >= Mathf.Abs(shift)) return shift;
+        return Mathf.Sign(shift) * Mathf.Max(0f, room);
     }
 
     static Vector3 SampleFrom(List<Vector3> path, float[] distance, float at, int segment)

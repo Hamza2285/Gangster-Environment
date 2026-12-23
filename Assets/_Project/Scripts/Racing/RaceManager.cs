@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using Invector.vCharacterController;
 using OpenworldCrime.Economy;
 using OpenworldCrime.Player;
 using OpenworldCrime.Police;
@@ -31,7 +32,8 @@ namespace OpenworldCrime.Racing
     ///   race is over; parked cars stay), player's car and 3-5 AI opponents on the grid, fade in, 3-2-1-GO with the cars held
     ///   until GO.
     /// - Race: checkpoints in order (next one bright, the one after dim, next one on the map), position, lap, time, missed
-    ///   checkpoint and wrong way warnings, respawn at the last checkpoint, quit. Leaving or wrecking the car fails the race.
+    ///   checkpoint and wrong way warnings, respawn at the last checkpoint, quit. Leaving the car fails the race; dying or
+    ///   wrecking the car starts it again from the grid (no hospital: HospitalRespawn brings him back on the spot).
     /// - Finish: results, best time (SaveManager), cash by position (MoneyManager); opponents and markers are cleaned up and the
     ///   traffic comes back (also after a failed or abandoned race).
     /// The HUD (<see cref="RaceHudView"/>) follows the events and properties here and sends the player's requests.
@@ -42,6 +44,11 @@ namespace OpenworldCrime.Racing
         public static RaceManager Instance { get; private set; }
         /// <summary>True from the start fade until the race is cleaned up (other systems, e.g. character switching, stay out).</summary>
         public static bool IsRaceActive => Instance != null && Instance.State != RaceState.Idle;
+
+        /// <summary>Dying now does not mean the hospital: the race starts again.</summary>
+        public static bool HandlesDeath => Instance != null && (Instance.restarting || Instance.State == RaceState.Countdown || Instance.State == RaceState.Racing);
+        /// <summary>The race is being set up again after a death or a wreck (screen black until he is at the wheel).</summary>
+        public static bool Restarting => Instance != null && Instance.restarting;
 
         [Header("Scene")]
         [SerializeField] private RaceStartPoint[] startPoints = new RaceStartPoint[0];
@@ -79,6 +86,9 @@ namespace OpenworldCrime.Racing
         [SerializeField] private float waitGap = 90f;
         [SerializeField, Range(1f, 1.3f)] private float catchUpScale = 1.12f;
         [SerializeField, Range(0.7f, 1f)] private float waitScale = 0.9f;
+        [Tooltip("The same in a story mission's race, which has to be won to go on: they wait sooner and more, so one crash does not lose it.")]
+        [SerializeField] private float storyWaitGap = 40f;
+        [SerializeField, Range(0.5f, 1f)] private float storyWaitScale = 0.72f;
         [SerializeField, Min(1f)] private float resultsSeconds = 12f;
         [SerializeField, Min(0.5f)] private float respawnCooldown = 2f;
         [Header("Start Grid")]
@@ -125,6 +135,7 @@ namespace OpenworldCrime.Racing
         private bool lastNight;
         private bool nightKnown;
         private Coroutine flow;
+        private bool restarting;
         private bool trafficSuspended;
         private int savedTrafficAmount;
 
@@ -167,6 +178,7 @@ namespace OpenworldCrime.Racing
             }
             if (State == RaceState.Countdown || State == RaceState.Racing)
             {
+                if (playerCar != null && (playerCar.IsWrecked || playerHealth != null && playerHealth.IsDead)) { StartAgain(); return; }
                 string failure = CheckFailure();
                 if (failure != null) { Fail(failure); return; }
             }
@@ -189,6 +201,14 @@ namespace OpenworldCrime.Racing
             savedTrafficAmount = trafficSpawner.Amount;
             trafficSpawner.UpdateCarAmountInstantly(0);
             trafficSuspended = true;
+        }
+
+        /// <summary>Empties the streets before a mission's own race (its scene on the start line). The race itself brings the traffic
+        /// back when it ends; let go of it here when the race never starts.</summary>
+        public void HoldTraffic(bool hold)
+        {
+            if (hold) SuspendTraffic();
+            else if (State == RaceState.Idle) ResumeTraffic();
         }
 
         private void ResumeTraffic()
@@ -214,13 +234,13 @@ namespace OpenworldCrime.Racing
         {
             RaceStartPoint near = null;
             string blocked = null;
-            // No race is offered while a mission is on.
-            if (!SideActivityLock.Locked && vehicleInteraction != null && vehicleInteraction.IsInVehicle && vehicleInteraction.CurrentVehicle != null)
+            if (vehicleInteraction != null && vehicleInteraction.IsInVehicle && vehicleInteraction.CurrentVehicle != null)
             {
                 Vector3 p = vehicleInteraction.CurrentVehicle.transform.position;
                 foreach (RaceStartPoint point in startPoints)
                 {
                     if (point == null || point.Race == null) continue;
+                    if (!SideActivityLock.AllowsRace(point.Race)) continue;   // a mission is on: only its own race
                     if ((point.Position - p).sqrMagnitude > point.TriggerRadius * point.TriggerRadius) continue;
                     near = point;
                     break;
@@ -424,8 +444,7 @@ namespace OpenworldCrime.Racing
 
         private string CheckFailure()
         {
-            if (playerCar == null || playerCar.IsWrecked) return "Your car was wrecked";
-            if (playerHealth != null && playerHealth.IsDead) return "Wasted";
+            if (playerCar == null) return "Your car is gone";
             if (vehicleInteraction == null || vehicleInteraction.State != VehicleInteractionState.InVehicle
                 || !ReferenceEquals(vehicleInteraction.CurrentVehicle, playerCar)) return "You left your car";
             return null;
@@ -482,6 +501,7 @@ namespace OpenworldCrime.Racing
             // Opponents: finish, rubber-banding, positions.
             float playerProgress = PlayerProgress();
             float total = race.LapLength * race.Laps;
+            bool story = SideActivityLock.MissionRace == race.RaceId;
             int ahead1 = 0;
             for (int i = opponents.Count - 1; i >= 0; i--)
             {
@@ -493,7 +513,7 @@ namespace OpenworldCrime.Racing
                 if (d.Finished && d.FinishTime >= 0f) { ahead1++; continue; }
                 if (d.Finished) continue; // wrecked: out of the race
                 float gap = d.Progress - playerProgress;
-                d.SetSpeedScale(gap < -catchUpGap ? catchUpScale : gap > waitGap ? waitScale : 1f);
+                d.SetSpeedScale(gap < -catchUpGap ? catchUpScale : gap > (story ? storyWaitGap : waitGap) ? (story ? storyWaitScale : waitScale) : 1f);
                 if (d.Progress > playerProgress) ahead1++;
             }
             PlayerPosition = ahead1 + 1;
@@ -603,6 +623,63 @@ namespace OpenworldCrime.Racing
             return d.sqrMagnitude > 0.001f ? d.normalized : Vector3.forward;
         }
 
+        // ---------------------------------------------------------------- again after a death or a wreck
+
+        private void StartAgain()
+        {
+            if (flow != null) StopCoroutine(flow);
+            restarting = true;
+            flow = StartCoroutine(StartAgainRoutine(CurrentRace, playerCar));
+        }
+
+        private IEnumerator StartAgainRoutine(RaceDefinition race, RCCVehicleAdapter car)
+        {
+            OnMessage?.Invoke(playerHealth != null && playerHealth.IsDead ? "You died - the race starts again" : "Car wrecked - the race starts again");
+            SetState(RaceState.Starting);
+            HideRaceObjects();
+            if (playerController != null) playerController.SetCanControl(false);
+            foreach (RaceOpponentDriver d in opponents) if (d != null) d.SetDriving(false);
+
+            // A moment to see what happened. Dead: HospitalRespawn darkens the screen, gets him out and back on his feet.
+            // Alive (thrown out of the wreck): dark here, and he gets up behind it.
+            var body = vehicleInteraction != null ? vehicleInteraction.GetComponent<vThirdPersonController>() : null;
+            yield return new WaitForSeconds(1.2f);
+            if (playerHealth == null || !playerHealth.IsDead) yield return fader.FadeTo(1f, 0.5f, race.DisplayName.ToUpperInvariant());
+            float waited = 0f;
+            while (waited < 15f && !(body != null && !playerHealth.IsDead && !body.ragdolled && vehicleInteraction.State == VehicleInteractionState.OnFoot))
+            {
+                waited += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            yield return fader.FadeTo(1f, 0f, race.DisplayName.ToUpperInvariant());
+
+            foreach (RaceOpponentDriver d in opponents) if (d != null) Destroy(d.gameObject);
+            opponents.Clear();
+            bool ready = car != null && body != null && !playerHealth.IsDead && vehicleInteraction.State == VehicleInteractionState.OnFoot;
+            if (ready)
+            {
+                body.ResetHealth();
+                RepairCar(car);
+                PlaceOnGrid(playerBody, 0);
+                yield return new WaitForFixedUpdate();
+                ready = vehicleInteraction.EnterInstant(car);
+                yield return new WaitForSeconds(0.3f);
+            }
+            restarting = false;
+            if (!ready) { Fail("You could not go on"); yield break; }
+            yield return StartRoutine(race, car);
+        }
+
+        private static void RepairCar(RCCVehicleAdapter car)
+        {
+            var health = car.GetComponent<VehicleHealth>();
+            if (health != null) health.Restore();
+            foreach (VehicleDamageDeformer deformer in car.GetComponentsInChildren<VehicleDamageDeformer>(true)) deformer.ResetDamage();
+            var controller = car.GetComponent<RCC_CarControllerV3>();
+            if (controller != null && controller.useDamage) controller.repairNow = true;
+            car.SetDormant(false);   // a wreck goes to sleep
+        }
+
         // ---------------------------------------------------------------- end
 
         private void Finish()
@@ -651,12 +728,13 @@ namespace OpenworldCrime.Racing
         private void EndRace()
         {
             if (flow != null) { StopCoroutine(flow); flow = null; }
-            if (playerController != null && State == RaceState.Countdown) playerController.SetCanControl(true);
+            restarting = false;
+            if (playerController != null && (State == RaceState.Countdown || State == RaceState.Starting)) playerController.SetCanControl(true);
             foreach (RaceOpponentDriver d in opponents) if (d != null) Destroy(d.gameObject);
             opponents.Clear();
             HideRaceObjects();
             ResumeTraffic();
-            foreach (RaceStartPoint point in startPoints) if (point != null) point.SetMarkerShown(true);
+            foreach (RaceStartPoint point in startPoints) if (point != null) point.SetMarkerShown(!SideActivityLock.Locked);
             CurrentRace = null;
             playerCar = null;
             playerController = null;

@@ -160,7 +160,7 @@ namespace OpenworldCrime.EditorTools.Story
             data.tipOffStars = 3;
             data.ambushCars = 2;
             data.ambushDistance = 220f;
-            data.abandonSeconds = 10f;
+            data.abandonSeconds = 30f;
             data.tipOffLines = new[]
             {
                 L("RUIZ (PHONE)", "Jason! Somebody talked. The cops know about the car."),

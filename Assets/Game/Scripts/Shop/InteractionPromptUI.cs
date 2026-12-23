@@ -74,6 +74,8 @@ public class InteractionPromptUI : MonoBehaviour
         box.SetActive(show);
         if (show)
         {
+            // Under the objective panel when that is up, not on top of it.
+            ((RectTransform)box.transform).anchoredPosition = new Vector2(36f, -96f - ObjectivePanel.ReservedHeight);
             shown += Time.unscaledDeltaTime;
             group.alpha = Mathf.Clamp01(shown / 0.15f);
         }

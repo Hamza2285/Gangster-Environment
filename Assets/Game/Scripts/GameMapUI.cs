@@ -250,7 +250,7 @@ public class GameMapUI : MonoBehaviour
     /// <summary>Is this blip a place (hidden while ShowPlaceIcons is off)? Mission markers, race gates, police and areas are not.</summary>
     public static bool IsPlaceBlip(OpenworldCrime.UI.MapBlip blip)
     {
-        if (blip == null || blip.Icon == null || blip.WorldRadius > 0f) return false;
+        if (blip == null || blip.Icon == null || blip.WorldRadius > 0f || blip.StoryUnlocked) return false;
         if (blip.name.StartsWith("MissionMarker") || blip.name == "Checkpoint Blip") return false;
         for (var t = blip.transform; t != null; t = t.parent) if (t.name.Contains("Police")) return false;
         return true;
@@ -296,7 +296,11 @@ public class GameMapUI : MonoBehaviour
     {
         LayOutMinimap(MobileControls());
         var player = GamePlayer.Current;
-        if (player != null && GameInput.MapDown && (IsMapOpen || player.ControlEnabled)) ToggleMap();
+        // A loading screen or a cutscene starting while the map is open closes it: the map has no say over them and its close
+        // button can be hidden under them (phones: a tap on the minimap as the loading screen lifted left the game stuck).
+        if (IsMapOpen && !chooseDestinationMode && OpeningBlocked()) ToggleMap();
+        else if (!IsMapOpen && OpeningBlocked()) { }
+        else if (player != null && GameInput.MapDown && (IsMapOpen || player.ControlEnabled)) ToggleMap();
         else if (IsMapOpen && GameInput.CancelDown) ToggleMap();
         // Phones: a finger landing on the minimap opens the full map, read straight from the touch screen (any finger, even with
         // one on the stick), so no canvas in front of the minimap can swallow the tap. The touch button over it does the same.
@@ -361,8 +365,13 @@ public class GameMapUI : MonoBehaviour
     /// <summary>Opens the full map (the touch minimap's tap calls this directly, not through the M input and its checks).</summary>
     public void OpenFullMap()
     {
-        if (!IsMapOpen && fullPanel != null) ToggleMap();
+        if (!IsMapOpen && fullPanel != null && !OpeningBlocked()) ToggleMap();
     }
+
+    // The loading screen, the opening mission's cutscene or a story cutscene own the screen: no map over them.
+    static bool OpeningBlocked() =>
+        OpenworldCrime.UI.Menu.LoadingScreen.CoversGame || OpenworldCrime.Story.Missions.MissionHud.IsCutsceneOn
+        || IntroMission.InCutscene || IntroMission.Restarting;
 
     // Opened from inside the taxi: closing it (Esc or M) is how the player confirms the destination.
     public void OpenToChooseDestination()
@@ -682,26 +691,30 @@ public class GameMapUI : MonoBehaviour
         return (mapData.WorldToUV(world) - new Vector2(0.5f, 0.5f)) * fullMap.rect.width;
     }
 
+    // A race's route, drawn like the GPS line in place of the way to the marker (null: none).
+    IReadOnlyList<Vector3> fixedRoute;
+
+    /// <summary>Draws this way on both maps, in the GPS line's colour, instead of the way to the marker. Null: the GPS again.</summary>
+    public void SetFixedRoute(IReadOnlyList<Vector3> points)
+    {
+        fixedRoute = points;
+        routeDirty = true;
+    }
+
     void RebuildRoutes()
     {
         routeDirty = false;
         var waypoints = WaypointSystem.Instance;
+        IReadOnlyList<Vector3> route = fixedRoute ?? (waypoints != null && waypoints.HasMarker ? waypoints.Route : null);
+        int from = fixedRoute == null && route != null ? waypoints.RouteIndex : 0;
         linePoints.Clear();
-        if (waypoints != null && waypoints.HasMarker)
-        {
-            var route = waypoints.Route;
-            for (int i = waypoints.RouteIndex; i < route.Count; i++) linePoints.Add(MiniLocal(route[i]));
-        }
+        for (int i = from; route != null && i < route.Count; i++) linePoints.Add(MiniLocal(route[i]));
         miniRoute.SetPoints(linePoints);
 
         if (IsMapOpen)
         {
             linePoints.Clear();
-            if (waypoints != null && waypoints.HasMarker)
-            {
-                var route = waypoints.Route;
-                for (int i = waypoints.RouteIndex; i < route.Count; i++) linePoints.Add(FullLocal(route[i]));
-            }
+            for (int i = from; route != null && i < route.Count; i++) linePoints.Add(FullLocal(route[i]));
             fullRoute.SetPoints(linePoints);
         }
     }

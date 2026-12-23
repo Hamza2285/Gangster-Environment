@@ -60,6 +60,9 @@ namespace OpenworldCrime.Vehicles
         [SerializeField, Min(0.1f)] private float turnRatePerSpeed = 14f;
         [Tooltip("How fast (per second) a far car settles to the lane height and slope.")]
         [SerializeField, Min(0.1f)] private float heightFollow = 6f;
+        [Tooltip("Far cars sit on the road surface found on these layers (lane points can be under the road on slopes and " +
+                 "bridges; a car left in the road falls through it when its physics come back on).")]
+        [SerializeField] private LayerMask farGroundLayers = 1;
 
         [Header("Far Car Extras")]
         [Tooltip("Trigger colliders on these layers are switched off while a car is far (the player's enter-vehicle zone: " +
@@ -108,6 +111,9 @@ namespace OpenworldCrime.Vehicles
             public float Steering;
             public float WheelAngle;
             public float Slope;
+            public float GroundFix;      // road surface height minus lane height, where the road was last looked up
+            public Vector3 GroundAt;
+            public float NextGround;
             public Func<Vector3> FarSpeed;
             public Func<Vector3> SavedSpeed;
             public TSTrafficAI.OnUpdateAIDelegate AiHandler;
@@ -388,6 +394,16 @@ namespace OpenworldCrime.Vehicles
             }
             if (car.Body != null)
             {
+                // Never hand physics a car that sits in the road: its wheels would start under the surface and it falls through.
+                Vector3 at = car.Body.position;
+                car.NextGround = 0f;
+                float road = RoadHeight(car, at, at.y - car.RestHeight) + car.RestHeight;
+                if (road > at.y + 0.02f)
+                {
+                    at.y = road;
+                    car.Body.position = at;
+                    car.Transform.position = at;
+                }
                 car.Body.isKinematic = false;
                 car.Body.collisionDetectionMode = car.Detection;
                 if (car.Body.gameObject.activeInHierarchy)
@@ -534,12 +550,39 @@ namespace OpenworldCrime.Vehicles
             // Only height and slope are smoothed. The heading is used exactly as steered above: smoothing it as well cut the car's
             // turn rate to a fraction, so far cars overshot every corner, circled their waypoint and drove off the road.
             float follow = 1f - Mathf.Exp(-heightFollow * dt);
-            position.y = Mathf.Lerp(position.y, laneY + car.RestHeight, follow);
+            // Smoothed, but held close to the road: lagging behind on a slope would put the car into it (or above it).
+            float onRoad = RoadHeight(car, position, laneY) + car.RestHeight;
+            position.y = Mathf.Clamp(Mathf.Lerp(position.y, onRoad, follow), onRoad - 0.04f, onRoad + 0.12f);
             car.Slope = Mathf.Lerp(car.Slope, Mathf.Clamp(slope, -0.4f, 0.4f), follow);
             Quaternion rotation = Quaternion.LookRotation(new Vector3(forward.x, car.Slope, forward.z), Vector3.up);
 
             car.Body.MovePosition(position);
             car.Body.MoveRotation(rotation);
+        }
+
+        private static readonly RaycastHit[] GroundHits = new RaycastHit[8];
+
+        // The road surface under a far car (the lane height when there is none near it). Looked up again after 0.6 m or 0.3 s.
+        private float RoadHeight(Car car, Vector3 position, float laneY)
+        {
+            float dx = position.x - car.GroundAt.x, dz = position.z - car.GroundAt.z;
+            if (Time.time < car.NextGround && dx * dx + dz * dz < 0.36f) return laneY + car.GroundFix;
+            car.GroundAt = position;
+            car.NextGround = Time.time + 0.3f;
+
+            const float above = 2.5f, below = 1.5f;
+            Vector3 origin = new Vector3(position.x, laneY + above, position.z);
+            int count = Physics.RaycastNonAlloc(origin, Vector3.down, GroundHits, above + below, farGroundLayers, QueryTriggerInteraction.Ignore);
+            float best = float.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit hit = GroundHits[i];
+                if (hit.collider.attachedRigidbody != null) continue;   // cars, people, props: not the road
+                if (hit.point.y > laneY + 1.2f) continue;               // a bridge or sign over the lane
+                if (hit.point.y > best) best = hit.point.y;
+            }
+            car.GroundFix = best > float.NegativeInfinity ? best - laneY : 0f;
+            return laneY + car.GroundFix;
         }
 
         // Wheel spin and brake lights for far cars that are on screen (transform writes only).

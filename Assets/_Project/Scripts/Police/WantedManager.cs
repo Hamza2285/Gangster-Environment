@@ -197,6 +197,8 @@ namespace OpenworldCrime.Police
         {
             if (IsBustInProgress || playerManager.Health.IsDead) return;
             if (InteriorTravelManager.Instance != null && InteriorTravelManager.Instance.IsInside) return;
+            // A chase never starts over a mission's cutscene (the player cannot move in it) or inside the showroom.
+            if (OpenworldCrime.Story.Missions.MissionHud.IsCutsceneOn || (ShowroomTravel.Instance != null && ShowroomTravel.Instance.Inside)) return;
             if (!settings.TryGetRule(report.Type, out PoliceSettings.CrimeRule rule)) return;
             int stars = Stars > 0 ? Mathf.Max(Stars + rule.addStarsWhileWanted, rule.minStars) : rule.minStars;
             stars = Mathf.Clamp(Mathf.Max(stars, Stars), 1, MaxStars);

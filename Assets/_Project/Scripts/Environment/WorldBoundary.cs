@@ -96,7 +96,7 @@ namespace OpenworldCrime.Environment
             Transform tracked = player.transform;
             bool flying = false;
             if (player.transform.TryGetComponent(out PlayerVehicleInteraction interaction) && interaction.CurrentVehicle != null
-                && interaction.State != VehicleInteractionState.OnFoot && interaction.CurrentVehicle is Component vehicle)
+                && interaction.State != VehicleInteractionState.OnFoot && interaction.CurrentVehicle is Component vehicle && vehicle != null)
             {
                 tracked = vehicle.transform;
                 flying = interaction.CurrentVehicle is IFlyingVehicle;

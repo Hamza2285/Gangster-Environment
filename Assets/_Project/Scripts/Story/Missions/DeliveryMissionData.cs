@@ -90,7 +90,7 @@ namespace OpenworldCrime.Story.Missions
         [Tooltip("How far ahead along the route (m) the ambush cars appear.")]
         [Min(60f)] public float ambushDistance = 220f;
         [Tooltip("Seconds out of the car before the mission fails.")]
-        [Min(3f)] public float abandonSeconds = 10f;
+        [Min(3f)] public float abandonSeconds = 30f;
         public MissionLine[] tipOffLines = new MissionLine[0];
         public MissionLine[] lostCopsLines = new MissionLine[0];
 
