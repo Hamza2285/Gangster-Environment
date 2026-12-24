@@ -19,8 +19,6 @@ namespace OpenworldCrime.EditorTools
         private const string SettingsPath = "Assets/_Project/Resources/VehicleLampDamageSettings.asset";
         private const string PrefabPath = "Assets/_Project/Prefabs/Vehicles/Effects/VFX_LampGlassShards.prefab";
         private const string EffectMaterials = "Assets/_Project/Materials/Vehicles/Effects/";
-        // Invector's vase shatter (read only): a short, bright ceramic / glass break.
-        private const string GlassClipPath = "Assets/Invector-3rdPersonController/Melee Combat/3DModels/Other/Vases/Sounds/Vase Breaks Sound.wav";
 
         [MenuItem(Menu + "Build")]
         public static void BuildMenu() => Debug.Log(Build());
@@ -42,8 +40,9 @@ namespace OpenworldCrime.EditorTools
                 Pair("Car01/Mobile Atlas", "OpenworldCrime/Vehicles/Broken Lamp Atlas 01"),
                 Pair("Car02/Mobile Atlas", "OpenworldCrime/Vehicles/Broken Lamp Atlas 02"),
             };
-            var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(GlassClipPath);
-            settings.EditorSetup(shaders, prefab, clip != null ? new[] { clip } : null);
+            // A lamp breaking sounds like the crash that broke it: RCC's own crash clips, never a separate glass shatter.
+            AudioClip[] crashClips = RCC_Settings.Instance != null ? RCC_Settings.Instance.crashClips : null;
+            settings.EditorSetup(shaders, prefab, crashClips);
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
 
@@ -52,7 +51,7 @@ namespace OpenworldCrime.EditorTools
             {
                 if (pair.source == null || pair.broken == null) missing += " (a shader pair is missing)";
             }
-            if (clip == null) missing += $" (glass clip not found: {GlassClipPath})";
+            if (crashClips == null || crashClips.Length == 0) missing += " (RCC crash clips not found)";
             return $"[LampDamage] {PrefabPath} and {SettingsPath} built{missing}";
         }
 

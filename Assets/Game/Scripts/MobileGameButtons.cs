@@ -128,7 +128,7 @@ public class MobileGameButtons : MonoBehaviour
         actionButton = Add("ACTION", "M_Interact", new Vector2(0.5f, 0f), new Vector2(0f, 330f), 160f, new Color(0.85f, 0.45f, 0.1f, 0.8f), 22,
             () => Free() && !MapOpen() && !GamePlayer.InVehicle && FocusPrompt() != null && !GamePromptShown());
         // On foot, beside the minimap (top left; tapping the minimap opens the full map).
-        besideMinimap.Add(Add("TAXI", "M_Taxi", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20, () => Free() && !MapOpen() && !GamePlayer.InVehicle && TaxiIdle()));
+        besideMinimap.Add(Add("TAXI", "M_Taxi", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20, () => Free() && !MapOpen() && !GamePlayer.InVehicle && TaxiIdle() && !SideActivityLock.Locked));
         besideMinimap.Add(Add("HORN", "M_Horn", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20,
             () => Free() && !MapOpen() && GamePlayer.InVehicle));
         // Hold SWITCH: the character wheel opens; drag onto a character and let go to switch.

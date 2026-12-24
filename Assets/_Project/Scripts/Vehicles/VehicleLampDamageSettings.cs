@@ -61,7 +61,7 @@ namespace OpenworldCrime.Vehicles
         [Header("Glass Burst (pooled, see VehicleEffectPool)")]
         [Tooltip("Small glass shards and glints (VehicleHitDebrisBurst + PooledVehicleEffect with a one-shot AudioSource).")]
         [SerializeField] private GameObject shardEffect;
-        [Tooltip("Glass break sounds, one picked per hit.")]
+        [Tooltip("Sound of a lamp breaking, one picked per hit. The project uses RCC's crash clips, not a glass shatter.")]
         [SerializeField] private AudioClip[] glassClips = new AudioClip[0];
         [Tooltip("Seconds a burst stays out before it goes back to the pool (longest particle life).")]
         [SerializeField, Min(0.2f)] private float shardLifetime = 1.4f;
