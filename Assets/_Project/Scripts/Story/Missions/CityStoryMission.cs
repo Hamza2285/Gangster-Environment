@@ -28,6 +28,9 @@ namespace OpenworldCrime.Story.Missions
         /// <summary>True from the first step that can fail to the end.</summary>
         public bool IsRunning { get; protected set; }
 
+        /// <summary>A recorded line starts on this source (the lip sync follows its loudness).</summary>
+        public static event Action<AudioSource> OnVoiceStarted;
+
         protected readonly MissionShotCamera shots = new MissionShotCamera();
         protected PlayerVehicleInteraction driver;
         protected PlayerManager playerManager;
@@ -275,7 +278,11 @@ namespace OpenworldCrime.Story.Missions
             if (line.voice == null) return;
             voiceSource.clip = line.voice;
             voiceSource.Play();
+            OnVoiceStarted?.Invoke(voiceSource);
         }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetVoiceEvent() => OnVoiceStarted = null;
 
         protected void StopVoice()
         {
