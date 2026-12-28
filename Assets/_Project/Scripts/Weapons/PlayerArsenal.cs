@@ -23,6 +23,8 @@ namespace OpenworldCrime.Weapons
         [Tooltip("A new game (no saved arsenal yet) starts without the inventory's start weapons (ammo is kept); guns are bought in " +
                  "the gun shop. Weapons owned in an existing save are unaffected.")]
         [SerializeField] private bool newGameWithoutWeapons = true;
+        [Tooltip("Old saves: a weapon that replaces a retired one comes with at least this many magazines of reserve ammo.")]
+        [SerializeField, Min(0)] private int replacementMagazines = 2;
 
         /// <summary>Raised after the saved arsenal has been applied to the inventory (the wheel / shop can refresh).</summary>
         public event Action OnArsenalReady;
@@ -126,15 +128,19 @@ namespace OpenworldCrime.Weapons
 
         private void RestoreFromSave()
         {
+            MigrateWeaponCircle();
             SaveManager save = SaveManager.Instance;
+            GameSaveData data = save != null ? save.Data : null;
+            ReplaceRetiredStartWeapons(!newGameWithoutWeapons && (data == null || !data.hasArsenal));
             if (save == null) return;
-            GameSaveData data = save.Data;
             if (!data.hasArsenal)
             {
                 if (newGameWithoutWeapons) RemoveWeaponsNotIn(null);
                 WriteSnapshot();
                 return;
             }
+
+            if (MigrateRetiredWeapons(data)) snapshotPending = true;
 
             for (int i = 0; i < data.ownedWeapons.Count; i++)
             {
@@ -160,6 +166,90 @@ namespace OpenworldCrime.Weapons
                 if (attribute != null) attribute.value = data.clipAmmo[i].value;
             }
             shooterManager.UpdateTotalAmmo();
+        }
+
+        // ---------------------------------------------------------------- retired weapons (catalog.RetiredWeapons)
+
+        // Old saves: an owned weapon that left the game becomes the weapon that replaced it. Its loaded rounds are kept (up
+        // to the new clip), the replacement gets a few magazines when the reserve of its ammo type is lower, and ammo no
+        // weapon of the game uses any more is dropped. Returns true when the save was changed.
+        private bool MigrateRetiredWeapons(GameSaveData data)
+        {
+            bool changed = false;
+            for (int i = data.ownedWeapons.Count - 1; i >= 0; i--)
+            {
+                int retiredItemId = data.ownedWeapons[i];
+                WeaponDefinition replacement = catalog.FindReplacement(retiredItemId);
+                if (replacement == null) continue;
+                changed = true;
+                data.ownedWeapons.RemoveAt(i);
+                int loaded = replacement.clipSize;
+                int clipIndex = IndexOfKey(data.clipAmmo, retiredItemId);
+                if (clipIndex >= 0)
+                {
+                    loaded = Mathf.Clamp(data.clipAmmo[clipIndex].value, 0, replacement.clipSize);
+                    data.clipAmmo.RemoveAt(clipIndex);
+                }
+                if (data.ownedWeapons.Contains(replacement.itemId)) continue; // already owned, or two old guns became one
+                data.ownedWeapons.Add(replacement.itemId);
+                if (IndexOfKey(data.clipAmmo, replacement.itemId) < 0) data.clipAmmo.Add(new IntPair(replacement.itemId, loaded));
+                if (!replacement.UsesAmmo) continue;
+                int minimum = Mathf.Min(replacement.maxReserveAmmo, replacement.AmmoPerPurchase * replacementMagazines);
+                int reserveIndex = IndexOfKey(data.reserveAmmo, replacement.ammoItemId);
+                if (reserveIndex < 0) data.reserveAmmo.Add(new IntPair(replacement.ammoItemId, minimum));
+                else if (data.reserveAmmo[reserveIndex].value < minimum) data.reserveAmmo[reserveIndex] = new IntPair(replacement.ammoItemId, minimum);
+            }
+            if (!changed) return false;
+
+            for (int i = data.reserveAmmo.Count - 1; i >= 0; i--)
+                if (!IsAmmoOfCatalogWeapon(data.reserveAmmo[i].key)) data.reserveAmmo.RemoveAt(i);
+            Debug.Log($"[{nameof(PlayerArsenal)}] Saved weapons that left the game were replaced by their successors.", this);
+            return true;
+        }
+
+        // The inventory's start items can still be retired weapons: they are taken out, and (only when the game starts with
+        // weapons) their replacements are put in.
+        private void ReplaceRetiredStartWeapons(bool grantReplacements)
+        {
+            IReadOnlyList<RetiredWeapon> retired = catalog.RetiredWeapons;
+            List<vItem> items = itemManager.items;
+            for (int r = 0; r < retired.Count; r++)
+            {
+                bool had = false;
+                for (int i = items.Count - 1; i >= 0; i--)
+                {
+                    if (items[i] == null || items[i].id != retired[r].itemId) continue;
+                    itemManager.DestroyItem(items[i], items[i].amount);
+                    had = true;
+                }
+                WeaponDefinition replacement = had && grantReplacements ? catalog.FindById(retired[r].replacementId) : null;
+                if (replacement != null && !itemManager.ContainItem(replacement.itemId))
+                    itemManager.AddItem(new ItemReference(replacement.itemId) { amount = 1, addToEquipArea = false }, true);
+            }
+        }
+
+        // Weapon-circle picks (WeaponLoadout, kept by weapon id) of retired weapons move to the replacement.
+        private void MigrateWeaponCircle()
+        {
+            for (int i = 0; i < WeaponLoadout.Size; i++)
+            {
+                RetiredWeapon retired = catalog.FindRetired(WeaponLoadout.Get(i));
+                if (retired == null) continue;
+                WeaponLoadout.Set(i, WeaponLoadout.Contains(retired.replacementId) ? string.Empty : retired.replacementId);
+            }
+        }
+
+        private bool IsAmmoOfCatalogWeapon(int ammoItemId)
+        {
+            IReadOnlyList<WeaponDefinition> weapons = catalog.Weapons;
+            for (int i = 0; i < weapons.Count; i++) if (weapons[i].ammoItemId == ammoItemId) return true;
+            return false;
+        }
+
+        private static int IndexOfKey(List<IntPair> list, int key)
+        {
+            for (int i = 0; i < list.Count; i++) if (list[i].key == key) return i;
+            return -1;
         }
 
         // Catalog weapons in the inventory that are not in <paramref name="owned"/> (null: none are owned) are taken out.

@@ -20,6 +20,9 @@ namespace OpenworldCrime.DevTools
         public string outputFolder = "Captures/GunShop/hands_v2";
         public List<string> weaponIds = new List<string>();
         public bool captureExtraStates = true;
+        [Tooltip("Size of one view in the capture sheets (pixels).")]
+        public int cellWidth = 320;
+        public int cellHeight = 360;
         public bool IsDone { get; private set; }
         public string Report => report.ToString();
 
@@ -175,19 +178,20 @@ namespace OpenworldCrime.DevTools
             Transform lh = animator.GetBoneTransform(HumanBodyBones.LeftHand);
             Transform t = controller.transform;
             Vector3 center = (rh.position + lh.position) * 0.5f;
-            var tex = new Texture2D(allViews ? 1280 : 960, 360, TextureFormat.RGB24, false);
+            int wide = cellWidth * 3 / 2;
+            var tex = new Texture2D(allViews ? cellWidth * 4 : wide * 2, cellHeight, TextureFormat.RGB24, false);
             int x = 0;
             if (allViews)
             {
-                RenderView(tex, ref x, 320, center + t.right * 1.1f + t.forward * 0.2f + Vector3.up * 0.1f, center + t.forward * 0.15f, 40f);
-                RenderView(tex, ref x, 320, center - t.right * 0.9f + t.forward * 0.8f + Vector3.up * 0.15f, center + t.forward * 0.15f, 40f);
-                RenderView(tex, ref x, 320, rh.position + t.right * 0.45f - t.up * 0.05f, rh.position + t.forward * 0.05f, 30f); // macro grip
+                RenderView(tex, ref x, cellWidth, center + t.right * 1.1f + t.forward * 0.2f + Vector3.up * 0.1f, center + t.forward * 0.15f, 40f);
+                RenderView(tex, ref x, cellWidth, center - t.right * 0.9f + t.forward * 0.8f + Vector3.up * 0.15f, center + t.forward * 0.15f, 40f);
+                RenderView(tex, ref x, cellWidth, rh.position + t.right * 0.45f - t.up * 0.05f, rh.position + t.forward * 0.05f, 30f); // macro grip
             }
             else
             {
-                RenderView(tex, ref x, 480, center + t.right * 1.4f + t.forward * 0.3f + Vector3.up * 0.1f, center + t.forward * 0.15f, 45f);
+                RenderView(tex, ref x, wide, center + t.right * 1.4f + t.forward * 0.3f + Vector3.up * 0.1f, center + t.forward * 0.15f, 45f);
             }
-            RenderCamera(tex, ref x, allViews ? 320 : 480);
+            RenderCamera(tex, ref x, allViews ? cellWidth : wide);
             tex.Apply();
             File.WriteAllBytes(Path.Combine(outputFolder, id + "_" + state + ".png"), tex.EncodeToPNG());
             Destroy(tex);
@@ -215,11 +219,11 @@ namespace OpenworldCrime.DevTools
 
         private static void Grab(Camera cam, Texture2D target, ref int x, int width)
         {
-            var rt = RenderTexture.GetTemporary(width, 360, 24);
+            var rt = RenderTexture.GetTemporary(width, target.height, 24);
             cam.targetTexture = rt;
             cam.Render();
             RenderTexture.active = rt;
-            target.ReadPixels(new Rect(0, 0, width, 360), x, 0);
+            target.ReadPixels(new Rect(0, 0, width, target.height), x, 0);
             RenderTexture.active = null;
             cam.targetTexture = null;
             RenderTexture.ReleaseTemporary(rt);

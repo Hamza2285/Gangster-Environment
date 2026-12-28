@@ -41,6 +41,7 @@ namespace OpenworldCrime.Vehicles
         private bool cornersPlaced;
         private VehicleHealth health;
         private TrafficVehicleAdapter trafficAdapter;
+        private RCC_CarControllerV3 rcc;
         private float lastHitTime = -100f;
         private float lastHitSpeed;
         private bool valid;
@@ -63,6 +64,7 @@ namespace OpenworldCrime.Vehicles
             }
             health = GetComponent<VehicleHealth>();
             trafficAdapter = GetComponent<TrafficVehicleAdapter>();
+            rcc = GetComponent<RCC_CarControllerV3>();
             VehicleEffectPool.Prewarm(settings.ShardEffect, settings.PrewarmCount);
         }
 
@@ -122,14 +124,23 @@ namespace OpenworldCrime.Vehicles
                 if (nearness > 0f && UnityEngine.Random.value < chance * nearness) hit |= Corners[i];
             }
             VehicleLampCorner broken = lights.BreakLamps(hit);
-            if (broken != VehicleLampCorner.None) PlayBreak(broken, strength);
+            if (broken != VehicleLampCorner.None) PlayBreak(broken, strength, !RccPlaysCrash(impactSpeed));
             return broken;
         }
 
-        // One glass burst per broken lamp, the sound once.
-        private void PlayBreak(VehicleLampCorner broken, float strength)
+        // RCC's weakest hit that still plays its crash sound (its Minimum Collision Force, m/s).
+        private const float RccCrashSoundSpeed = 5f;
+
+        // An RCC car with damage on plays its own crash sound for this hit (driven or parked: Unity sends collisions to a
+        // disabled controller too), so the lamp burst stays silent and the two do not stack. Cars without RCC damage
+        // (iTS traffic) have no crash sound of their own: the burst plays it.
+        private bool RccPlaysCrash(float impactSpeed) =>
+            rcc != null && rcc.useDamage && impactSpeed >= RccCrashSoundSpeed;
+
+        // One glass burst per broken lamp, the crash sound once (only when the car's controller does not already play it).
+        private void PlayBreak(VehicleLampCorner broken, float strength, bool withSound)
         {
-            bool soundPlayed = false;
+            bool soundPlayed = !withSound;
             for (int i = 0; i < CornerCount; i++)
             {
                 if ((broken & Corners[i]) == 0) continue;

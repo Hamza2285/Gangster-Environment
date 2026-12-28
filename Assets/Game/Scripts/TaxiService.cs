@@ -120,6 +120,12 @@ public class TaxiService : MonoBehaviour
         switch (CurrentState)
         {
             case State.Idle:
+                // During a mission the taxi is off like every other side activity: no whistle, and no hint offering it.
+                if (SideActivityLock.Locked)
+                {
+                    map.SetHint("M: map" + GamePlayer.ExtraKeysHint);
+                    break;
+                }
                 map.SetHint("T: whistle for a taxi     M: map" + GamePlayer.ExtraKeysHint);
                 if (GameInput.WhistleDown && !map.IsMapOpen && !GamePlayer.MenuOpen && !GamePlayer.InVehicle) StartCoroutine(CallTaxi());
                 break;

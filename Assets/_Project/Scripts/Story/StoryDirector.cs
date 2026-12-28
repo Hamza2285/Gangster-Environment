@@ -53,6 +53,10 @@ namespace OpenworldCrime.Story
         public bool IsPlaying { get; private set; }
         public int ShotIndex { get; private set; } = -1;
         public StoryScene Scene => storyScene;
+        /// <summary>Plays the shots' recorded lines (the lip sync follows it). Null when the room has none.</summary>
+        public AudioSource VoiceSource => voiceSource;
+        /// <summary>The actors and props of the room.</summary>
+        public IReadOnlyList<StoryCueTarget> Cast => cast;
 
         private readonly Dictionary<string, Transform> anchors = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, StoryCueTarget> targets = new Dictionary<string, StoryCueTarget>(StringComparer.OrdinalIgnoreCase);

@@ -51,6 +51,8 @@ namespace OpenworldCrime.Story
         public override Transform FocusPoint => head != null ? head : transform;
         public Transform RightHand => rightHand != null ? rightHand : transform;
         public bool IsWalking => pathIndex >= 0;
+        /// <summary>True while a LookAt cue holds the head on something (the scene's own direction; nothing else should turn it).</summary>
+        public bool HasAuthoredLook => lookTarget != null && lookWeightGoal > 0f;
 
         private void Reset() => animator = GetComponent<Animator>();
 

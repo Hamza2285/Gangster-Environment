@@ -73,14 +73,56 @@ namespace OpenworldCrime.Weapons
         public float RangeBar => Mathf.Clamp01(range / 150f);
     }
 
+    /// <summary>
+    /// A weapon that was taken out of the game. Its ids stay known so a save, a weapon-circle pick or a lookup by its old
+    /// id ends up on the weapon that replaced it (<see cref="PlayerArsenal"/> converts saves on load).
+    /// </summary>
+    [Serializable]
+    public class RetiredWeapon
+    {
+        [Tooltip("The retired weapon's catalog id (as stored in saves and weapon-circle picks).")]
+        public string id;
+        [Tooltip("The retired weapon's item ID in the vItemListData (as stored in saves).")]
+        public int itemId = -1;
+        [Tooltip("Catalog id of the weapon the player gets instead.")]
+        public string replacementId;
+    }
+
     [CreateAssetMenu(fileName = "WeaponCatalog", menuName = "OpenworldCrime/Weapons/Weapon Catalog")]
     public class WeaponCatalog : ScriptableObject
     {
         [SerializeField] private List<WeaponDefinition> weapons = new List<WeaponDefinition>();
+        [Tooltip("Weapons that left the game and the weapon each one is replaced by (old saves are converted on load).")]
+        [SerializeField] private List<RetiredWeapon> retiredWeapons = new List<RetiredWeapon>();
 
         public IReadOnlyList<WeaponDefinition> Weapons => weapons;
+        public IReadOnlyList<RetiredWeapon> RetiredWeapons => retiredWeapons;
 
+        /// <summary>The weapon with this id. The id of a retired weapon gives the weapon that replaced it.</summary>
         public WeaponDefinition FindById(string id)
+        {
+            for (int i = 0; i < weapons.Count; i++) if (weapons[i].id == id) return weapons[i];
+            RetiredWeapon retired = FindRetired(id);
+            return retired != null ? FindCurrent(retired.replacementId) : null;
+        }
+
+        /// <summary>The retired entry with this catalog id (null for a current or unknown weapon).</summary>
+        public RetiredWeapon FindRetired(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            for (int i = 0; i < retiredWeapons.Count; i++) if (retiredWeapons[i].id == id) return retiredWeapons[i];
+            return null;
+        }
+
+        /// <summary>The weapon that replaced the retired weapon with this item ID (null when the item is not a retired weapon).</summary>
+        public WeaponDefinition FindReplacement(int retiredItemId)
+        {
+            for (int i = 0; i < retiredWeapons.Count; i++)
+                if (retiredWeapons[i].itemId == retiredItemId) return FindCurrent(retiredWeapons[i].replacementId);
+            return null;
+        }
+
+        private WeaponDefinition FindCurrent(string id)
         {
             for (int i = 0; i < weapons.Count; i++) if (weapons[i].id == id) return weapons[i];
             return null;
@@ -101,6 +143,7 @@ namespace OpenworldCrime.Weapons
 
 #if UNITY_EDITOR
         public List<WeaponDefinition> EditorWeapons => weapons;
+        public List<RetiredWeapon> EditorRetiredWeapons => retiredWeapons;
 #endif
     }
 }

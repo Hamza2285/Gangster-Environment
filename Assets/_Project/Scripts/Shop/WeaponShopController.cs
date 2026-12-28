@@ -112,11 +112,22 @@ namespace OpenworldCrime.Shop
             }
         }
 
-        private void OnEnable() => ShopCounter.OnBrowseRequested += Open;
+        private void OnEnable()
+        {
+            ShopCounter.OnBrowseRequested += Open;
+            ShopCounter.OnCounterLoaded += HandleCounterLoaded;
+        }
+
+        // The interior's displays are saved in its scene; the counter swaps them when the catalog sells other weapons now.
+        private void HandleCounterLoaded(ShopCounter shopCounter)
+        {
+            if (shopCounter != null && Catalog != null) shopCounter.Restock(Catalog);
+        }
 
         private void OnDisable()
         {
             ShopCounter.OnBrowseRequested -= Open;
+            ShopCounter.OnCounterLoaded -= HandleCounterLoaded;
             if (IsOpen || closing) FinishClose();
         }
 

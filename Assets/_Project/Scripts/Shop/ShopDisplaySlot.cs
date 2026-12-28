@@ -41,6 +41,14 @@ namespace OpenworldCrime.Shop
         private Bounds bounds;
         private bool boundsCached;
 
+        /// <summary>Sets up a slot made by <see cref="ShopShowroomLayout"/> (call before the slot wakes up).</summary>
+        public void Configure(string id, Transform displayModel, Vector3 localViewDirection)
+        {
+            weaponId = id;
+            model = displayModel;
+            viewDirection = localViewDirection;
+        }
+
         private void Awake()
         {
             if (model == null) Debug.LogWarning($"[{nameof(ShopDisplaySlot)}] '{name}' has no model assigned.", this);

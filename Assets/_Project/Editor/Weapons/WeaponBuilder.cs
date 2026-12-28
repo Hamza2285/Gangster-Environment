@@ -19,6 +19,9 @@ namespace OpenworldCrime.EditorTools
     /// the Invector item list, the display prefabs and the icons in sync.
     /// The FBX files and the templates are never modified. Re-running is safe: assets are updated in place, materials are
     /// only created once (so textures assigned to them later are kept).
+    /// A spec can also name a model anywhere in the project together with a painted skin (<c>modelPath</c> / <c>skin</c>):
+    /// the current arsenal is built that way from "WeaponsToTexturize" and "Guns texture 1". Specs with <c>retiredTo</c> are
+    /// weapons that left the game: they are not built, and the catalog records which weapon replaces them in old saves.
     /// </summary>
     public static class WeaponBuilder
     {
@@ -72,6 +75,25 @@ namespace OpenworldCrime.EditorTools
             public Vector3 supportOffset;   // per-model left-hand IK target correction (weapon space)
             public WeaponDefinition stats;
             public string existingPrefab;   // starter weapons: use this prefab as-is (no FBX)
+
+            // Skinned models (any folder), see NewSkinnedModel.
+            public string modelPath;        // asset path of the model; used instead of fbx
+            public string skin;             // asset path of the gun's colour texture
+            public int skinMaxSize = 1024;  // import size of the skin
+            public Vector3? modelEuler;     // model rotation that puts the barrel on +Z and up on +Y (null: as imported)
+            public SlotRule[] slots;        // material slots that do not show the skin
+            public float supportZ = -1f;    // left hand's place along the gun, metres ahead of the grip (-1: the template's reach on the handguard)
+            public Vector2? supportGrip;    // where the left palm holds a gun without a handguard, as fractions of the bounds (from the rear / from the bottom)
+
+            public string retiredTo;        // left the game: not built or sold; saves that own it get this weapon id instead
+        }
+
+        /// <summary>What one material slot of a skinned model shows, found by the model's own material name.</summary>
+        private class SlotRule
+        {
+            public string material;         // material name in the model
+            public string texture;          // its own colour texture (asset path)...
+            public bool scopeGlass;         // ...or the shared dark scope glass
         }
 
         private static WeaponDefinition Stats(int price, int ammoPrice, int perBuy, int maxReserve, int minDmg, int maxDmg, float interval, bool auto, int clip, int pellets, float spread, float recoilUp, float recoilSide, float range)
@@ -91,64 +113,121 @@ namespace OpenworldCrime.EditorTools
             var list = new List<Spec>
             {
                 // Starters (existing project prefabs, kept as they are).
-                new Spec { id = "pistol", name = "Pistol", category = WeaponCategory.Pistol, itemId = 10, ammoItemId = PistolAmmo, existingPrefab = Templates[Template.Pistol].prefabPath,
+                new Spec { id = "pistol", retiredTo = "mark23", name = "Pistol", category = WeaponCategory.Pistol, itemId = 10, ammoItemId = PistolAmmo, existingPrefab = Templates[Template.Pistol].prefabPath,
                     stats = Stats(500, 30, 12, 240, 15, 36, 0.25f, false, 12, 1, 0f, 2f, 0.5f, 50f) },
-                new Spec { id = "assault_rifle", name = "Assault Rifle", category = WeaponCategory.AssaultRifle, itemId = 11, ammoItemId = RifleAmmo, existingPrefab = Templates[Template.Rifle].prefabPath,
+                new Spec { id = "assault_rifle", retiredTo = "m4", name = "Assault Rifle", category = WeaponCategory.AssaultRifle, itemId = 11, ammoItemId = RifleAmmo, existingPrefab = Templates[Template.Rifle].prefabPath,
                     stats = Stats(3000, 60, 30, 450, 15, 25, 0.125f, true, 30, 1, 0f, 1f, 0.02f, 50f) },
 
                 // Pistols
-                new Spec { id = "loyal69", name = "Loyal 69", fbx = "Loyal 69_0", category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Polymer, itemId = 100, ammoItemId = PistolAmmo,
+                new Spec { id = "loyal69", retiredTo = "mark23", name = "Loyal 69", fbx = "Loyal 69_0", category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Polymer, itemId = 100, ammoItemId = PistolAmmo,
                     gripZ = 0.229f, gripY = 0.457f, length = 0.23f, stats = Stats(800, 30, 15, 240, 18, 32, 0.2f, false, 15, 1, 0.5f, 1.5f, 0.6f, 45f) },
-                new Spec { id = "deagle_chrome", name = "Deagle Chrome", fbx = "Deagle Chrome", exclude = new[] { "Barrel" }, category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Chrome, itemId = 101, ammoItemId = PistolAmmo,
+                new Spec { id = "deagle_chrome", retiredTo = "mark23", name = "Deagle Chrome", fbx = "Deagle Chrome", exclude = new[] { "Barrel" }, category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Chrome, itemId = 101, ammoItemId = PistolAmmo,
                     gripZ = 0.252f, gripY = 0.476f, length = 0.27f, stats = Stats(1500, 40, 7, 240, 30, 55, 0.32f, false, 7, 1, 0.3f, 3f, 1f, 60f) },
-                new Spec { id = "deagle_golden", name = "Golden Deagle", fbx = "Deagle Golden", category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Golden, itemId = 102, ammoItemId = PistolAmmo,
+                new Spec { id = "deagle_golden", retiredTo = "mark23", name = "Golden Deagle", fbx = "Deagle Golden", category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Golden, itemId = 102, ammoItemId = PistolAmmo,
                     gripZ = 0.255f, gripY = 0.457f, length = 0.27f, stats = Stats(4500, 40, 7, 240, 35, 60, 0.32f, false, 7, 1, 0.3f, 3f, 1f, 60f) },
-                new Spec { id = "m500", name = "M-500 Revolver", fbx = "M-500_0", category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Chrome, itemId = 103, ammoItemId = PistolAmmo,
+                new Spec { id = "m500", retiredTo = "mark23", name = "M-500 Revolver", fbx = "M-500_0", category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Chrome, itemId = 103, ammoItemId = PistolAmmo,
                     gripZ = 0.15f, gripY = 0.443f, length = 0.36f, stats = Stats(2200, 50, 5, 240, 45, 80, 0.6f, false, 5, 1, 0.2f, 5f, 1.5f, 70f) },
-                new Spec { id = "revolver_golden", name = "Golden Revolver", fbx = "Revolver Golden", category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Golden, itemId = 104, ammoItemId = PistolAmmo,
+                new Spec { id = "revolver_golden", retiredTo = "mark23", name = "Golden Revolver", fbx = "Revolver Golden", category = WeaponCategory.Pistol, template = Template.Pistol, finish = Finish.Golden, itemId = 104, ammoItemId = PistolAmmo,
                     gripZ = 0.136f, gripY = 0.462f, length = 0.36f, stats = Stats(6000, 50, 6, 240, 50, 85, 0.6f, false, 6, 1, 0.2f, 5f, 1.5f, 70f) },
 
                 // SMGs
-                new Spec { id = "carbine", name = "Carbine SMG", fbx = "Carbine", category = WeaponCategory.SMG, template = Template.Rifle, finish = Finish.Polymer, itemId = 110, ammoItemId = RifleAmmo,
+                new Spec { id = "carbine", retiredTo = "smg45", name = "Carbine SMG", fbx = "Carbine", category = WeaponCategory.SMG, template = Template.Rifle, finish = Finish.Polymer, itemId = 110, ammoItemId = RifleAmmo,
                     gripZ = 0.405f, gripY = 0.347f, length = 0.74f, stats = Stats(2500, 50, 30, 450, 14, 22, 0.075f, true, 30, 1, 1.2f, 0.8f, 0.4f, 45f) },
-                new Spec { id = "g36c", name = "G36C", fbx = "G36C_0", category = WeaponCategory.SMG, template = Template.Rifle, finish = Finish.Polymer, itemId = 111, ammoItemId = RifleAmmo,
+                new Spec { id = "g36c", retiredTo = "smg45", name = "G36C", fbx = "G36C_0", category = WeaponCategory.SMG, template = Template.Rifle, finish = Finish.Polymer, itemId = 111, ammoItemId = RifleAmmo,
                     gripZ = 0.364f, gripY = 0.406f, length = 0.72f, stats = Stats(3200, 50, 30, 450, 16, 24, 0.085f, true, 30, 1, 1f, 0.9f, 0.4f, 55f) },
 
                 // Assault rifles
-                new Spec { id = "ak47", name = "AK-47", fbx = "AK47", exclude = new[] { "Barrel" }, category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Wood, itemId = 120, ammoItemId = RifleAmmo,
+                new Spec { id = "ak47", retiredTo = "fal", name = "AK-47", fbx = "AK47", exclude = new[] { "Barrel" }, category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Wood, itemId = 120, ammoItemId = RifleAmmo,
                     gripZ = 0.324f, gripY = 0.457f, length = 0.88f, stats = Stats(3500, 60, 30, 450, 22, 32, 0.11f, true, 30, 1, 0.9f, 1.4f, 0.5f, 80f) },
-                new Spec { id = "m16a4", name = "M16A4", fbx = "M16A4_0", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Gunmetal, itemId = 121, ammoItemId = RifleAmmo,
+                new Spec { id = "m16a4", retiredTo = "m4", name = "M16A4", fbx = "M16A4_0", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Gunmetal, itemId = 121, ammoItemId = RifleAmmo,
                     gripZ = 0.256f, gripY = 0.406f, length = 0.98f, stats = Stats(4000, 60, 30, 450, 20, 30, 0.1f, true, 30, 1, 0.6f, 1f, 0.3f, 90f) },
-                new Spec { id = "scarl", name = "SCAR-L", fbx = "Scar L_1", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Polymer, itemId = 122, ammoItemId = RifleAmmo,
+                new Spec { id = "scarl", retiredTo = "scar_l", name = "SCAR-L", fbx = "Scar L_1", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Polymer, itemId = 122, ammoItemId = RifleAmmo,
                     gripZ = 0.35f, gripY = 0.368f, length = 0.9f, stats = Stats(4800, 60, 30, 450, 24, 34, 0.105f, true, 30, 1, 0.6f, 1.1f, 0.35f, 90f) },
-                new Spec { id = "famas", name = "FAMAS", fbx = "Famas_0", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Gunmetal, itemId = 123, ammoItemId = RifleAmmo,
+                new Spec { id = "famas", retiredTo = "m4", name = "FAMAS", fbx = "Famas_0", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Gunmetal, itemId = 123, ammoItemId = RifleAmmo,
                     gripZ = 0.439f, gripY = 0.316f, length = 0.78f, stats = Stats(4200, 60, 25, 450, 18, 28, 0.075f, true, 25, 1, 0.8f, 1f, 0.4f, 75f) },
-                new Spec { id = "f2000", name = "F2000", fbx = "F2000", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Polymer, itemId = 124, ammoItemId = RifleAmmo,
+                new Spec { id = "f2000", retiredTo = "m4", name = "F2000", fbx = "F2000", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Polymer, itemId = 124, ammoItemId = RifleAmmo,
                     gripZ = 0.487f, gripY = 0.383f, length = 0.72f, stats = Stats(5200, 60, 30, 450, 20, 30, 0.08f, true, 30, 1, 0.7f, 0.9f, 0.3f, 80f) },
-                new Spec { id = "golden_ak", name = "Golden AK", fbx = "Barrel Golden", exclude = new[] { "Barrel" }, category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Golden, itemId = 125, ammoItemId = RifleAmmo,
+                new Spec { id = "golden_ak", retiredTo = "fal", name = "Golden AK", fbx = "Barrel Golden", exclude = new[] { "Barrel" }, category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Golden, itemId = 125, ammoItemId = RifleAmmo,
                     gripZ = 0.302f, gripY = 0.596f, length = 1.0f, stats = Stats(12000, 60, 35, 450, 28, 38, 0.1f, true, 35, 1, 0.6f, 1.2f, 0.4f, 90f) },
-                new Spec { id = "dollar_gun", name = "Dollar Gun", fbx = "Dollar Gun", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Golden, itemId = 126, ammoItemId = RifleAmmo,
+                new Spec { id = "dollar_gun", retiredTo = "fal", name = "Dollar Gun", fbx = "Dollar Gun", category = WeaponCategory.AssaultRifle, template = Template.Rifle, finish = Finish.Golden, itemId = 126, ammoItemId = RifleAmmo,
                     gripZ = 0.302f, gripY = 0.418f, length = 0.95f, stats = Stats(25000, 60, 40, 450, 30, 42, 0.09f, true, 40, 1, 0.5f, 1f, 0.3f, 100f) },
 
                 // Shotguns
-                new Spec { id = "double_barrel", name = "Double Barrel", fbx = "Double Barrel_0", category = WeaponCategory.Shotgun, template = Template.Shotgun, finish = Finish.Gunmetal, itemId = 130, ammoItemId = ShotgunAmmo,
+                new Spec { id = "double_barrel", retiredTo = "vector", name = "Double Barrel", fbx = "Double Barrel_0", category = WeaponCategory.Shotgun, template = Template.Shotgun, finish = Finish.Gunmetal, itemId = 130, ammoItemId = ShotgunAmmo,
                     gripZ = 0.081f, gripY = 0.446f, length = 0.86f, stats = Stats(2000, 40, 8, 120, 8, 20, 0.9f, false, 8, 8, 4f, 4f, 2f, 25f) },
-                new Spec { id = "golden_shotgun", name = "Golden Shotgun", fbx = "Double Barrel Golden", category = WeaponCategory.Shotgun, template = Template.Shotgun, finish = Finish.Golden, itemId = 131, ammoItemId = ShotgunAmmo,
+                new Spec { id = "golden_shotgun", retiredTo = "vector", name = "Golden Shotgun", fbx = "Double Barrel Golden", category = WeaponCategory.Shotgun, template = Template.Shotgun, finish = Finish.Golden, itemId = 131, ammoItemId = ShotgunAmmo,
                     gripZ = 0.116f, gripY = 0.264f, length = 0.86f, euler = new Vector3(12f, 0f, 0f), stats = Stats(7500, 40, 8, 120, 10, 24, 0.9f, false, 8, 8, 4f, 4f, 2f, 28f) },
-                new Spec { id = "high_caliber", name = "High Caliber", fbx = "High Caliber", category = WeaponCategory.Shotgun, template = Template.Shotgun, finish = Finish.Gunmetal, itemId = 132, ammoItemId = ShotgunAmmo,
+                new Spec { id = "high_caliber", retiredTo = "vector", name = "High Caliber", fbx = "High Caliber", category = WeaponCategory.Shotgun, template = Template.Shotgun, finish = Finish.Gunmetal, itemId = 132, ammoItemId = ShotgunAmmo,
                     gripZ = 0.302f, gripY = 0.429f, length = 0.8f, stats = Stats(5500, 40, 10, 120, 10, 22, 0.45f, false, 10, 8, 3.5f, 3f, 1.5f, 30f) },
 
                 // Sniper
-                new Spec { id = "awm", name = "AWM Sniper", fbx = "AWP_0", category = WeaponCategory.Sniper, template = Template.Sniper, finish = Finish.Polymer, itemId = 140, ammoItemId = SniperAmmo,
+                new Spec { id = "awm", retiredTo = "sniper", name = "AWM Sniper", fbx = "AWP_0", category = WeaponCategory.Sniper, template = Template.Sniper, finish = Finish.Polymer, itemId = 140, ammoItemId = SniperAmmo,
                     gripZ = 0.244f, gripY = 0.277f, length = 1.15f, stats = Stats(9000, 120, 5, 60, 90, 150, 1.2f, false, 5, 1, 0f, 6f, 1f, 150f) },
 
                 // Heavy
-                new Spec { id = "rpg", name = "RPG", fbx = "RPG", category = WeaponCategory.Heavy, template = Template.Rpg, finish = Finish.Polymer, itemId = 150, ammoItemId = RpgAmmo,
+                new Spec { id = "rpg", retiredTo = "minigun", name = "RPG", fbx = "RPG", category = WeaponCategory.Heavy, template = Template.Rpg, finish = Finish.Polymer, itemId = 150, ammoItemId = RpgAmmo,
                     gripZ = 0.56f, gripY = 0.396f, secondGripZ = 0.44f, length = 1.1f, stats = Stats(15000, 500, 1, 10, 900, 1400, 1f, false, 1, 1, 0f, 8f, 8f, 120f) },
 
                 // No melee weapons are sold (the axe was removed; Template.Axe stays available for future melee specs).
             };
+            list.AddRange(SkinnedSpecs());
             return list;
+        }
+
+        private const string ModelFolder = "Assets/WeaponsToTexturize/";
+        private const string SkinFolder = "Assets/Guns texture 1/";
+
+        /// <summary>
+        /// The arsenal the game sells: the eight skinned models. Every spec above is retired to one of these.
+        /// Grip fractions were read off side views of each model (Captures/Guns/probe_*.png): the point of the grip the
+        /// three gripping fingers close on (see SkinnedGripAnchor).
+        /// </summary>
+        private static List<Spec> SkinnedSpecs()
+        {
+            return new List<Spec>
+            {
+                // Pistol
+                new Spec { id = "mark23", name = "Mark 23", modelPath = ModelFolder + "Mark23/Mark23.fbx", skin = SkinFolder + "Mark23.jpg", skinMaxSize = 2048, exclude = new[] { "Hand_Mesh" },
+                    category = WeaponCategory.Pistol, template = Template.Pistol, itemId = 200, ammoItemId = PistolAmmo,
+                    gripZ = 0.17f, gripY = 0.26f, length = 0.245f, stats = Stats(1200, 30, 12, 240, 22, 38, 0.2f, false, 12, 1, 0.4f, 1.8f, 0.6f, 55f) },
+
+                // SMGs
+                new Spec { id = "smg45", name = "SMG-45", modelPath = ModelFolder + "SMG45/smg45.fbx", skin = SkinFolder + "SMG45.jpeg",
+                    category = WeaponCategory.SMG, template = Template.Rifle, itemId = 210, ammoItemId = RifleAmmo,
+                    gripZ = 0.44f, gripY = 0.42f, length = 0.7f, stats = Stats(2800, 50, 25, 450, 16, 24, 0.09f, true, 25, 1, 1f, 0.9f, 0.4f, 50f) },
+                new Spec { id = "vector", name = "Vector", modelPath = ModelFolder + "Vector/Vector.fbx", skin = SkinFolder + "Vector.jpeg", exclude = new[] { "Hand_Mesh" },
+                    category = WeaponCategory.SMG, template = Template.Rifle, itemId = 211, ammoItemId = RifleAmmo,
+                    gripZ = 0.385f, gripY = 0.47f, length = 0.62f, stats = Stats(3600, 50, 33, 450, 13, 20, 0.055f, true, 33, 1, 1.3f, 0.7f, 0.45f, 40f) },
+
+                // Assault rifles
+                new Spec { id = "m4", name = "M4", modelPath = ModelFolder + "M4/M4.fbx", skin = SkinFolder + "M4.jpeg", modelEuler = new Vector3(0f, 180f, 0f),
+                    category = WeaponCategory.AssaultRifle, template = Template.Rifle, itemId = 220, ammoItemId = RifleAmmo,
+                    gripZ = 0.265f, gripY = 0.33f, length = 0.84f, stats = Stats(4000, 60, 30, 450, 20, 30, 0.1f, true, 30, 1, 0.6f, 1f, 0.3f, 90f) },
+                new Spec { id = "scar_l", name = "SCAR-L", modelPath = ModelFolder + "ScarL/Scar_body.fbx", skin = SkinFolder + "ScarL.jpeg", modelEuler = new Vector3(270f, 270f, 0f),
+                    slots = new[]
+                    {
+                        new SlotRule { material = "Scarmiaozhun", texture = ModelFolder + "ScarL/Scarmiaozhun_D.png" }, // sight
+                        new SlotRule { material = "Scarqiangkou", texture = ModelFolder + "ScarL/Scarqiangkou_D.png" }, // muzzle
+                    },
+                    category = WeaponCategory.AssaultRifle, template = Template.Rifle, itemId = 221, ammoItemId = RifleAmmo,
+                    gripZ = 0.375f, gripY = 0.3f, length = 0.89f, stats = Stats(4800, 60, 30, 450, 24, 34, 0.105f, true, 30, 1, 0.6f, 1.1f, 0.35f, 90f) },
+                new Spec { id = "fal", name = "FAL", modelPath = ModelFolder + "FAL/FAL.fbx", skin = SkinFolder + "FAL.jpeg",
+                    category = WeaponCategory.AssaultRifle, template = Template.Rifle, itemId = 222, ammoItemId = RifleAmmo,
+                    gripZ = 0.262f, gripY = 0.3f, length = 1.09f, stats = Stats(5500, 70, 20, 400, 34, 48, 0.16f, true, 20, 1, 0.5f, 1.8f, 0.5f, 110f) },
+
+                // Sniper (the scope's helper planes are left out; its lens is dark glass)
+                new Spec { id = "sniper", name = "Sniper Rifle", modelPath = ModelFolder + "Sniper/Sniper.fbx", skin = SkinFolder + "Sniper.jpeg", exclude = new[] { "reticle", "scoperender" },
+                    slots = new[] { new SlotRule { material = "lens", scopeGlass = true } },
+                    category = WeaponCategory.Sniper, template = Template.Sniper, itemId = 240, ammoItemId = SniperAmmo,
+                    gripZ = 0.235f, gripY = 0.19f, length = 1.2f, stats = Stats(9000, 120, 5, 60, 90, 150, 1.2f, false, 5, 1, 0f, 6f, 1f, 150f) },
+
+                // Heavy (rifle rounds: the closest ammo the inventory has). Carried by its two top handles: the right hand on the
+                // rear one, the left on the front one (the body hangs under the hands, too far down for the arm to reach under it).
+                new Spec { id = "minigun", name = "Minigun", modelPath = ModelFolder + "Minigun/MINIGUN.fbx", skin = SkinFolder + "Minigun.png",
+                    category = WeaponCategory.Heavy, template = Template.Rifle, itemId = 250, ammoItemId = RifleAmmo,
+                    gripZ = 0.02f, gripY = 0.72f, supportGrip = new Vector2(0.28f, 0.62f), length = 0.95f,
+                    stats = Stats(30000, 300, 200, 800, 12, 18, 0.05f, true, 200, 1, 1.6f, 0.5f, 0.5f, 70f) },
+            };
         }
 
         // ---------------------------------------------------------------- cameras and scope
@@ -246,11 +325,24 @@ namespace OpenworldCrime.EditorTools
 
             Material scopeMaterial = GetMaterial("WPN_ScopeGlass", Finish.Polymer, true);
             var definitions = new List<WeaponDefinition>();
+            var retired = new List<RetiredWeapon>();
+            var built = new List<Spec>();
+            int itemsRemoved = 0;
+            List<Spec> specs = Specs();
+            foreach (Spec spec in specs) if (spec.retiredTo == null && spec.modelPath != null) ConfigureImports(spec);
             Scene preview = EditorSceneManager.NewPreviewScene();
             try
             {
-                foreach (Spec spec in Specs())
+                foreach (Spec spec in specs)
                 {
+                    if (spec.retiredTo != null)
+                    {
+                        // Left the game: its prefab, display, icon and IK assets are left alone (and unused).
+                        retired.Add(new RetiredWeapon { id = spec.id, itemId = spec.itemId, replacementId = spec.retiredTo });
+                        if (RemoveItem(itemList, spec)) itemsRemoved++;
+                        continue;
+                    }
+                    built.Add(spec);
                     string weaponPath = spec.existingPrefab ?? WeaponFolder + "/" + spec.id + "_Inventory.prefab";
                     if (spec.existingPrefab == null) BuildWeaponPrefab(spec, weaponPath, preview, bullet, scopeMaterial, log);
                     GameObject display = BuildDisplayPrefab(spec, weaponPath, preview);
@@ -271,10 +363,13 @@ namespace OpenworldCrime.EditorTools
             }
             finally { EditorSceneManager.ClosePreviewScene(preview); }
 
-            log.AppendLine(BuildIKAdjustList(Specs()));
+            log.AppendLine(BuildIKAdjustList(built));
 
             catalog.EditorWeapons.Clear();
             catalog.EditorWeapons.AddRange(definitions);
+            catalog.EditorRetiredWeapons.Clear();
+            catalog.EditorRetiredWeapons.AddRange(retired);
+            log.AppendLine($"  retired: {retired.Count} weapons replaced in old saves, {itemsRemoved} item list entries removed");
             EditorUtility.SetDirty(catalog);
             EditorUtility.SetDirty(itemList);
             AssetDatabase.SaveAssets();
@@ -315,7 +410,8 @@ namespace OpenworldCrime.EditorTools
             // Grip first: the model's grip point sits where the template's grip is (the weapon origin, inside the animated
             // fist), so the right palm wraps the grip and the index finger reaches the trigger like on the template.
             GameObject model = AddFittedModel(spec, root.transform, scopeMaterial, out float rawLength);
-            model.transform.position += GripAnchor + spec.handOffset + (spec.template == Template.Pistol ? PistolGripFit : Vector3.zero);
+            if (spec.modelPath != null) model.transform.position += SkinnedGripAnchor + spec.handOffset;
+            else model.transform.position += GripAnchor + spec.handOffset + (spec.template == Template.Pistol ? PistolGripFit : Vector3.zero);
             Bounds bounds = MeshBounds(model);
             supportFit = new SupportFit { templateLh = templateLh, guardDrop = templateGuardBottom - templateLh.y, sideGap = templateLh.x - templateGuardLeft };
 
@@ -334,8 +430,13 @@ namespace OpenworldCrime.EditorTools
 
         private static GameObject AddFittedModel(Spec spec, Transform parent, Material scopeMaterial, out float rawLength)
         {
-            var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxFolder + spec.fbx + ".fbx");
-            var model = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+            GameObject model;
+            if (spec.modelPath != null) model = NewSkinnedModel(spec);
+            else
+            {
+                var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxFolder + spec.fbx + ".fbx");
+                model = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+            }
             model.name = "Model";
             model.transform.SetParent(parent, false);
             model.transform.localPosition = Vector3.zero;
@@ -344,7 +445,7 @@ namespace OpenworldCrime.EditorTools
 
             DisableImportedCameras(model);
 
-            Material material = GetMaterial("WPN_" + spec.id, spec.finish, false);
+            Material material = spec.skin != null ? GetSkinMaterial("WPN_" + spec.id, spec.skin) : GetMaterial("WPN_" + spec.id, spec.finish, false);
             var kept = new List<Renderer>();
             foreach (Renderer r in model.GetComponentsInChildren<Renderer>(true))
             {
@@ -353,7 +454,9 @@ namespace OpenworldCrime.EditorTools
                 for (int i = 0; i < mats.Length; i++)
                 {
                     string n = mats[i] != null ? mats[i].name.ToLowerInvariant() : string.Empty;
-                    mats[i] = n.StartsWith("scope") || n.StartsWith("aim") ? scopeMaterial : material;
+                    SlotRule rule = FindSlotRule(spec, n);
+                    if (rule != null) mats[i] = rule.scopeGlass ? scopeMaterial : GetSkinMaterial("WPN_" + spec.id + "_" + rule.material, rule.texture);
+                    else mats[i] = n.StartsWith("scope") || n.StartsWith("aim") ? scopeMaterial : material;
                 }
                 r.sharedMaterials = mats;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
@@ -371,6 +474,163 @@ namespace OpenworldCrime.EditorTools
             model.transform.localRotation = rotation;
             model.transform.localPosition = -(rotation * (grip * scale));
             return model;
+        }
+
+        // ---------------------------------------------------------------- skinned models (any folder)
+
+        /// <summary>
+        /// The spec's model under a neutral "Model" object, turned so the barrel is on +Z, reduced to the gun itself: the
+        /// instance is unpacked (the meshes stay the model's own) and everything that shows nothing is removed - excluded
+        /// parts and, on first-person rigs, the arms and the whole bone hierarchy. Parts still skinned to one bone become
+        /// plain static meshes in the rig's rest pose.
+        /// </summary>
+        private static GameObject NewSkinnedModel(Spec spec)
+        {
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(spec.modelPath);
+            var model = new GameObject("Model");
+            var inner = (GameObject)PrefabUtility.InstantiatePrefab(source, model.transform);
+            inner.transform.localPosition = Vector3.zero;
+            if (spec.modelEuler.HasValue) inner.transform.localRotation = Quaternion.Euler(spec.modelEuler.Value);
+            PrefabUtility.UnpackPrefabInstance(inner, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            foreach (SkinnedMeshRenderer skinned in inner.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (!spec.exclude.Contains(skinned.name)) MakeStatic(inner.transform, skinned, spec);
+                Object.DestroyImmediate(skinned);
+            }
+            foreach (Renderer r in inner.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!spec.exclude.Contains(r.name)) continue;
+                var filter = r.GetComponent<MeshFilter>();
+                Object.DestroyImmediate(r);
+                if (filter != null) Object.DestroyImmediate(filter);
+            }
+            foreach (Animator animator in inner.GetComponentsInChildren<Animator>(true)) Object.DestroyImmediate(animator);
+            Prune(inner.transform);
+            return model;
+        }
+
+        // One bone: the skinned vertex is bone * bindpose * vertex, so a plain renderer with that matrix shows the same.
+        private static void MakeStatic(Transform inner, SkinnedMeshRenderer skinned, Spec spec)
+        {
+            if (skinned.sharedMesh == null) return;
+            if (skinned.bones.Length != 1 || skinned.bones[0] == null)
+            {
+                Debug.LogError($"[WeaponBuilder] {spec.id}: part '{skinned.name}' is skinned to {skinned.bones.Length} bones; only parts on one bone can be made static. Exclude it or use a rigid model.");
+                return;
+            }
+            Matrix4x4 pose = inner.worldToLocalMatrix * skinned.bones[0].localToWorldMatrix * skinned.sharedMesh.bindposes[0];
+            var part = new GameObject(skinned.name);
+            part.transform.SetParent(inner, false);
+            part.transform.localPosition = pose.GetColumn(3);
+            part.transform.localRotation = pose.rotation;
+            part.transform.localScale = pose.lossyScale;
+            part.AddComponent<MeshFilter>().sharedMesh = skinned.sharedMesh;
+            part.AddComponent<MeshRenderer>().sharedMaterials = skinned.sharedMaterials;
+        }
+
+        // Removes every branch without a renderer (bones, emptied parts). Returns true when the transform itself shows something.
+        private static bool Prune(Transform t)
+        {
+            bool shows = t.GetComponent<Renderer>() != null;
+            for (int i = t.childCount - 1; i >= 0; i--)
+            {
+                Transform child = t.GetChild(i);
+                if (Prune(child)) shows = true;
+                else Object.DestroyImmediate(child.gameObject);
+            }
+            return shows;
+        }
+
+        private static SlotRule FindSlotRule(Spec spec, string materialNameLower)
+        {
+            if (spec.slots == null) return null;
+            foreach (SlotRule rule in spec.slots)
+                if (rule.material.ToLowerInvariant() == materialNameLower) return rule;
+            return null;
+        }
+
+        /// <summary>
+        /// Import settings of a skinned spec's own files (their .meta only): the model without clips, cameras and lights;
+        /// the textures as mip-mapped colour maps, ASTC on Android.
+        /// </summary>
+        private static void ConfigureImports(Spec spec)
+        {
+            var model = AssetImporter.GetAtPath(spec.modelPath) as ModelImporter;
+            if (model != null && (model.importAnimation || model.importCameras || model.importLights || model.animationType != ModelImporterAnimationType.None))
+            {
+                model.importAnimation = false;
+                model.importCameras = false;
+                model.importLights = false;
+                model.animationType = ModelImporterAnimationType.None;
+                model.SaveAndReimport();
+            }
+            ConfigureTextureImport(spec.skin, spec.skinMaxSize);
+            if (spec.slots != null)
+                foreach (SlotRule rule in spec.slots)
+                    if (rule.texture != null) ConfigureTextureImport(rule.texture, 512);
+        }
+
+        private static void ConfigureTextureImport(string path, int maxSize)
+        {
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer == null)
+            {
+                Debug.LogError("[WeaponBuilder] Texture missing: " + path);
+                return;
+            }
+            TextureImporterPlatformSettings android = importer.GetPlatformTextureSettings("Android");
+            bool upToDate = importer.textureType == TextureImporterType.Default && importer.sRGBTexture && importer.mipmapEnabled && !importer.isReadable
+                && importer.maxTextureSize == maxSize && android.overridden && android.maxTextureSize == maxSize && android.format == TextureImporterFormat.ASTC_6x6;
+            if (upToDate) return;
+            importer.textureType = TextureImporterType.Default;
+            importer.sRGBTexture = true;
+            importer.mipmapEnabled = true;
+            importer.isReadable = false;
+            importer.maxTextureSize = maxSize;
+            android.overridden = true;
+            android.maxTextureSize = maxSize;
+            android.format = TextureImporterFormat.ASTC_6x6;
+            importer.SetPlatformTextureSettings(android);
+            importer.SaveAndReimport();
+        }
+
+        // Painted guns: the skin carries all the colour (there are no normal or metal maps), so the surface is a plain,
+        // slightly metallic Lit material. Created once; the texture always follows the spec.
+        private static Material GetSkinMaterial(string name, string texturePath)
+        {
+            string path = MaterialFolder + "/" + name + ".mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name };
+                material.SetColor("_BaseColor", Color.white);
+                material.SetFloat("_Metallic", 0.35f);
+                material.SetFloat("_Smoothness", 0.45f);
+                material.enableInstancing = true;
+                AssetDatabase.CreateAsset(material, path);
+            }
+            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+            if (texture == null) Debug.LogError($"[WeaponBuilder] Skin missing for {name}: {texturePath}");
+            else if (material.GetTexture("_BaseMap") != texture)
+            {
+                material.SetTexture("_BaseMap", texture);
+                material.SetTexture("_MainTex", texture);
+                EditorUtility.SetDirty(material);
+            }
+            return material;
+        }
+
+        // Retired weapons the builder made leave the item list (so their models leave the build); the starters' items stay,
+        // they are the inventory's start items and the templates new items are copied from.
+        private static bool RemoveItem(vItemListData list, Spec spec)
+        {
+            if (spec.existingPrefab != null) return false;
+            vItem item = list.items.Find(i => i != null && i.id == spec.itemId);
+            if (item == null) return false;
+            list.items.Remove(item);
+            Object.DestroyImmediate(item, true);
+            return true;
         }
 
         private static void ConfigureShooter(Spec spec, TemplateInfo info, vShooterWeapon shooter, GameObject model, Bounds bounds, float rawLength, GameObject bullet)
@@ -399,13 +659,32 @@ namespace OpenworldCrime.EditorTools
                     lh.z = (spec.secondGripZ - spec.gripZ) * spec.length + GripAnchor.z;
                     lh.x += GripAnchor.x;
                 }
+                else if (spec.supportGrip.HasValue)
+                {
+                    // Guns the handguard search does not fit (a minigun's front handle): the spec names the spot on the gun's
+                    // centre line the palm holds. The IK target starts at the template's distance under it, a little to the
+                    // left like under a handguard; SupportHandGrip then brings the palm onto the spot.
+                    Vector2 grip = spec.supportGrip.Value;
+                    var contact = new Vector3(bounds.center.x, bounds.min.y + bounds.size.y * grip.y, bounds.min.z + bounds.size.z * grip.x);
+                    lh = new Vector3(contact.x - 0.03f, contact.y - supportFit.guardDrop, contact.z);
+                    Transform palm = root.Find(SupportPalmName);
+                    if (palm == null)
+                    {
+                        palm = new GameObject(SupportPalmName).transform;
+                        palm.SetParent(root, false);
+                    }
+                    palm.localPosition = root.InverseTransformPoint(contact);
+                    palm.localRotation = Quaternion.identity;
+                }
                 else if (info.leftHandAlong > 0f)
                 {
                     // On the handguard, within the arm's comfortable reach of the template, at the template's distance below and
                     // beside the handguard (palm under it, fingers wrapping the side).
                     var verts = new List<Vector3>(Vertices(model));
                     float reachZ = supportFit.templateLh.z + GripAnchor.z;
-                    lh.z = Mathf.Clamp(bounds.max.z * info.leftHandAlong, reachZ - 0.03f, reachZ + 0.08f);
+                    if (spec.supportZ >= 0f) lh.z = spec.supportZ;
+                    else if (spec.modelPath != null) lh.z = Mathf.Clamp(bounds.max.z * info.leftHandAlong, SkinnedReachMin, SkinnedReachMax);
+                    else lh.z = Mathf.Clamp(bounds.max.z * info.leftHandAlong, reachZ - 0.03f, reachZ + 0.08f);
                     lh.y = SliceBottom(verts, lh.z, muzzle.y) - supportFit.guardDrop;
                     lh.x = SliceLeft(verts, lh.z, muzzle.y) + supportFit.sideGap;
                     SetSupportPalm(root, model, lh.z, muzzle.y);
@@ -414,7 +693,7 @@ namespace OpenworldCrime.EditorTools
                 {
                     // Pistols: the template's two-hand cup, moved with the grip, slightly lower so the left palm cups the grip
                     // under the right hand and its fingers wrap the right fingers instead of poking above them.
-                    lh += PistolCupOffset + PistolSupportFit;
+                    lh += spec.modelPath != null ? SkinnedGripAnchor + PistolSupportFit : PistolCupOffset + PistolSupportFit;
                 }
                 shooter.handIKTarget.position = lh + spec.supportOffset;
             }
@@ -532,9 +811,12 @@ namespace OpenworldCrime.EditorTools
             {
                 var manager = player.GetComponent<vShooterManager>();
                 var so = new SerializedObject(manager);
-                so.FindProperty("weaponIKAdjustList").objectReferenceValue = list;
-                so.ApplyModifiedPropertiesWithoutUndo();
-                PrefabUtility.SaveAsPrefabAsset(player, PlayerPrefabPath);
+                if (so.FindProperty("weaponIKAdjustList").objectReferenceValue != list) // already assigned: the prefab is not rewritten
+                {
+                    so.FindProperty("weaponIKAdjustList").objectReferenceValue = list;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    PrefabUtility.SaveAsPrefabAsset(player, PlayerPrefabPath);
+                }
             }
             finally { PrefabUtility.UnloadPrefabContents(player); }
             return $"  IK adjust list: {list.weaponIKAdjusts.Count} weapons -> {IKListPath} (assigned to Player_Jason)";
@@ -579,6 +861,19 @@ namespace OpenworldCrime.EditorTools
         //   moves the target at runtime until the character's palm touches it (the palm sat 2-3 cm under / beside the guard).
         private static readonly Vector3 PistolGripFit = new Vector3(0f, 0.015f, 0.03f);
         private static readonly Vector3 PistolSupportFit = new Vector3(-0.01f, 0.04f, 0f);
+
+        // The skinned arsenal is fitted to Player_Jason's current (refitted) model, measured in play mode on 2026-12-23: in the
+        // weapon handler's space the right fist's knuckles run from (0.078, 0.003, 0.038) (index, on the trigger) down to
+        // (0.068, -0.076, 0.029) (little finger), the fingers curl toward -X and the wrist is at (0.061, -0.034, -0.107).
+        // The grip therefore passes through the fist at this point: the centre of the three gripping fingers (middle, ring,
+        // little), about 4.8 cm under the trigger finger. A skinned spec's gripZ / gripY name that point of its grip.
+        // (GripAnchor above was measured on the earlier Jason model; with the current one it left the guns ~11 cm ahead of
+        // the fist. It is kept for the retired FBX DATA GUN specs.)
+        private static readonly Vector3 SkinnedGripAnchor = new Vector3(0.045f, -0.045f, 0.005f);
+        // Where along the gun Player_Jason's left hand reaches while aiming, metres ahead of the weapon origin: beyond the
+        // far limit the arm is too short and the hand hangs behind its target.
+        private const float SkinnedReachMin = 0.24f;
+        private const float SkinnedReachMax = 0.33f;
 
         /// <summary>Name of the long guns' handguard contact point, read by <see cref="SupportHandGrip"/> at runtime.</summary>
         public const string SupportPalmName = SupportHandGrip.SupportPalmName;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace OpenworldCrime.Story.Missions
@@ -50,6 +51,13 @@ namespace OpenworldCrime.Story.Missions
         private Coroutine reachRoutine;
         private bool valid;
 
+        private static readonly List<MissionNpc> active = new List<MissionNpc>();
+
+        /// <summary>Every mission character in the scene right now (the conversation performance picks speakers and listeners from it).</summary>
+        public static IReadOnlyList<MissionNpc> Active => active;
+        /// <summary>True while the last state asked for is <see cref="TalkState"/> (the mission marked this one as the speaker).</summary>
+        public bool IsTalking { get; private set; }
+
         /// <summary>The right hand bone (a picked-up object is carried here).</summary>
         public Transform RightHand => rightHand != null ? rightHand : transform;
         /// <summary>True while a pick-up is playing.</summary>
@@ -74,10 +82,22 @@ namespace OpenworldCrime.Story.Missions
             rightHand = animator.GetBoneTransform(HumanBodyBones.RightHand);
         }
 
+        private void OnEnable() => active.Add(this);
+
+        private void OnDisable()
+        {
+            active.Remove(this);
+            IsTalking = false;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => active.Clear();
+
         /// <summary>Cross-fades to an Animator state (<see cref="IdleState"/>, <see cref="TalkState"/>, ...).</summary>
         public void Play(string state)
         {
             if (!valid || string.IsNullOrEmpty(state)) return;
+            IsTalking = state == TalkState;
             int hash = Animator.StringToHash(state);
             if (!animator.HasState(0, hash))
             {
