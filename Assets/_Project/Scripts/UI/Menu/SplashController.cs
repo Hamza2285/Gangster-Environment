@@ -8,7 +8,7 @@ namespace OpenworldCrime.UI.Menu
     /// <summary>
     /// The splash scene (on the splash canvas root, which outlives the scene to reveal the menu; not a Singleton): a random GTA-style artwork
     /// (<see cref="ArtSlideshow"/>, the same slides as the loading screen) with the title, fading in from black. The main menu
-    /// loads in the background meanwhile; after Hold Seconds (or a tap) the screen fades to black, the menu activates, and the
+    /// loads in the background meanwhile; after Show Seconds (or a tap) the screen fades to black, the menu activates, and the
     /// black overlay (kept across the scene change) waits until the menu's video shows its first frame before fading out, so
     /// the menu never flashes black.
     /// </summary>
@@ -27,7 +27,7 @@ namespace OpenworldCrime.UI.Menu
 
         [Header("Timing")]
         [SerializeField] private string menuScene = "MainMenu";
-        [SerializeField, Min(0.5f)] private float holdSeconds = 3.5f;
+        [SerializeField, Min(0.5f)] private float showSeconds = 8f;
         [Tooltip("A tap skips the wait only after this long (so the splash is always seen).")]
         [SerializeField, Min(0f)] private float minSeconds = 1.2f;
         [SerializeField, Min(0.1f)] private float fadeInSeconds = 0.8f;
@@ -42,7 +42,11 @@ namespace OpenworldCrime.UI.Menu
         public string Slide => slideshow != null ? slideshow.CurrentSlide : "";
 
         private bool skip;
-        private float started;
+        // Seconds the splash has really been seen: a long frame while the menu loads counts only a little, so it is not skipped.
+        private float seen;
+        private const float MaxStep = 0.05f;
+
+        private void Update() => seen += Mathf.Min(Time.unscaledDeltaTime, MaxStep);
 
         private void Awake()
         {
@@ -65,13 +69,13 @@ namespace OpenworldCrime.UI.Menu
 
         public void Skip()
         {
-            if (Time.unscaledTime - started >= minSeconds) skip = true;
+            if (seen >= minSeconds) skip = true;
         }
 
         private IEnumerator Start()
         {
             Time.timeScale = 1f;
-            started = Time.unscaledTime;
+            seen = 0f;
             SetBlack(1f);
             slideshow.Begin();
             // The menu loads behind the splash (activation held until the splash ends).
@@ -79,14 +83,14 @@ namespace OpenworldCrime.UI.Menu
             if (op != null) op.allowSceneActivation = false;
             else Debug.LogError($"[{nameof(SplashController)}] Scene '{menuScene}' is not in the build settings.", this);
 
-            for (float t = 0f; t < fadeInSeconds; t += Time.unscaledDeltaTime)
+            for (float t = 0f; t < fadeInSeconds; t += Mathf.Min(Time.unscaledDeltaTime, MaxStep))
             {
                 SetBlack(1f - Smooth(t / fadeInSeconds));
                 AnimateTitle();
                 yield return null;
             }
             SetBlack(0f);
-            while (!skip && Time.unscaledTime - started < holdSeconds)
+            while (!skip && seen < showSeconds)
             {
                 AnimateTitle();
                 yield return null;
@@ -101,8 +105,9 @@ namespace OpenworldCrime.UI.Menu
             if (op == null) yield break;
 
             slideshow.Stop();
-            if (content != null) content.alpha = 0f;
-            if (skipButton != null) skipButton.gameObject.SetActive(false);
+            // Only the black goes on into the menu: anything else left here would show again when the black lifts.
+            foreach (Transform child in root.transform)
+                if (!blackFade.transform.IsChildOf(child)) child.gameObject.SetActive(false);
             DontDestroyOnLoad(root);
             op.allowSceneActivation = true;
             while (!op.isDone) yield return null;
@@ -122,10 +127,10 @@ namespace OpenworldCrime.UI.Menu
         private void AnimateTitle()
         {
             if (title == null) return;
-            float k = Smooth(Mathf.Clamp01((Time.unscaledTime - started) / (holdSeconds + fadeOutSeconds)));
+            float k = Smooth(Mathf.Clamp01(seen / (showSeconds + fadeOutSeconds)));
             float s = Mathf.Lerp(titleScale.x, titleScale.y, k);
             title.localScale = new Vector3(s, s, 1f);
-            if (content != null) content.alpha = Mathf.Clamp01((Time.unscaledTime - started - 0.3f) / 0.8f);
+            if (content != null) content.alpha = Mathf.Clamp01((seen - 0.3f) / 0.8f);
         }
 
         private void SetBlack(float alpha)
