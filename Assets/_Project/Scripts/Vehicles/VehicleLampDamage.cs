@@ -153,7 +153,7 @@ namespace OpenworldCrime.Vehicles
                 if (effect.TryGetComponent(out VehicleHitDebrisBurst burst)) burst.Play(strength);
                 if (!soundPlayed)
                 {
-                    effect.PlayOneShot(settings.PickGlassClip());
+                    effect.PlayOneShot(settings.PickGlassClip(), Mathf.Lerp(0.5f, 1f, strength));   // harder hits are louder
                     soundPlayed = true;
                 }
                 effect.ReleaseAfter(settings.ShardLifetime);

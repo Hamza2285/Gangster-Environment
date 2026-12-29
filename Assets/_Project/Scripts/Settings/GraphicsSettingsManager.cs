@@ -92,6 +92,7 @@ namespace OpenworldCrime.Settings
             originalMaxDeltaTime = Time.maximumDeltaTime;
 #endif
             Apply(GetStartupProfile());
+            if (Application.isMobilePlatform) gameObject.AddComponent<PhoneFrameRateGuard>();
         }
 
         private void Start()
@@ -204,6 +205,8 @@ namespace OpenworldCrime.Settings
         {
             if (p == null) return;
             CurrentProfile = p;
+            // The crowd was never assigned in the city scene, so phones ran the full crowd with shadows out to 60 m.
+            if (p == mobileProfile && pedestrianSpawner == null) pedestrianSpawner = FindFirstObjectByType<PedestrianSpawner>();
 
             if (p.QualityLevel < QualitySettings.names.Length && QualitySettings.GetQualityLevel() != p.QualityLevel)
                 QualitySettings.SetQualityLevel(p.QualityLevel, true);
@@ -264,6 +267,27 @@ namespace OpenworldCrime.Settings
 
             Debug.Log($"[{nameof(GraphicsSettingsManager)}] Applied graphics profile '{p.DisplayName}' (RAM {SystemInfo.systemMemorySize} MB, VRAM {SystemInfo.graphicsMemorySize} MB).", this);
             OnProfileApplied?.Invoke(p);
+        }
+
+        /// <summary>Scales the applied profile's crowd and view load down (1 = as in the profile). See <see cref="PhoneFrameRateGuard"/>.</summary>
+        public void ScaleLoad(float traffic, float people, float props)
+        {
+            GraphicsProfile p = CurrentProfile;
+            if (p == null) return;
+            if (trafficSpawner != null)
+            {
+                int cars = Mathf.RoundToInt(p.TrafficAmount * traffic);
+                if (trafficStarted) trafficSpawner.Amount = Mathf.Min(cars, trafficSpawner.totalAmountOfCars);
+                else { trafficSpawner.totalAmountOfCars = cars; trafficSpawner.amount = cars; }
+            }
+            if (pedestrianSpawner != null)
+            {
+                pedestrianSpawner.SetDensity(p.PeoplePerCar * people, Mathf.RoundToInt(p.MaxPedestrians * people));
+                pedestrianSpawner.SetShadowDistance(p.PedestrianShadowDistance * people);
+            }
+            if (environmentVisibility != null)
+                environmentVisibility.SetDistances(p.SmallPropDistance * props, p.MediumPropDistance * props, p.VegetationDistance * props);
+            QualitySettings.lodBias = p.LodBias * props;
         }
 
         private void ApplyTraffic(GraphicsProfile p)

@@ -174,6 +174,16 @@ public class MiaRideMission : MonoBehaviour
         if (stage == Stage.Idle && CanStart()) StartCoroutine(Ring());
     }
 
+    /// <summary>
+    /// The story's call: rings also while the player has his own route on the map (the story waits for this call, so his route must
+    /// not hold it up). His route stays until he answers. True once it is ringing.
+    /// </summary>
+    public bool CallForStory()
+    {
+        if (stage == Stage.Idle && CanStart(true)) StartCoroutine(Ring());
+        return stage != Stage.Idle;
+    }
+
     // ---------- When ----------
 
     void Update()
@@ -185,7 +195,7 @@ public class MiaRideMission : MonoBehaviour
     }
 
     // Free roam as Jason, after the intro, with nothing else on (no mission, race, chase, menu, interior, call).
-    bool CanStart()
+    bool CanStart(bool overOwnRoute = false)
     {
         if (PlayerPrefs.GetInt("IntroMissionDone", 0) != 1) return false;
         if (PlayableCharacter.CurrentId != "jason" || GamePlayer.MenuOpen) return false;
@@ -195,7 +205,13 @@ public class MiaRideMission : MonoBehaviour
         if (WantedManager.Instance != null && WantedManager.Instance.Stars > 0) return false;
         var interiors = OpenworldCrime.Interiors.InteriorTravelManager.Instance;
         if (interiors != null && interiors.IsInside) return false;
-        if (WaypointSystem.Instance != null && WaypointSystem.Instance.HasMarker) return false;   // the player's own route
+        var gps = WaypointSystem.Instance;
+        if (gps != null && gps.HasMarker)   // the player's own route, a mission's (pinned) or a taxi trip's
+        {
+            var taxi = TaxiService.Instance;
+            bool taxiTrip = taxi != null && taxi.CurrentState > TaxiService.State.TaxiWaiting;
+            if (!overOwnRoute || gps.Pinned || taxiTrip) return false;
+        }
         var player = GamePlayer.Current;
         if (player == null) return false;
         var manager = player.transform.GetComponent<OpenworldCrime.Player.PlayerManager>();
@@ -996,7 +1012,12 @@ public class MiaRideMission : MonoBehaviour
 
     // ---------- Talk ----------
 
-    AudioClip Voice(int line) => voices != null && line >= 0 && line < voices.Length ? voices[line] : null;
+    // The scene's recording of a line, else the story recordings' (the call, and a story's own lines for this ride).
+    AudioClip Voice(int line)
+    {
+        AudioClip clip = voices != null && line >= 0 && line < voices.Length ? voices[line] : null;
+        return clip != null || line < 0 || line >= Lines.Length ? clip : OpenworldCrime.Story.Missions.StoryVoices.Find(Lines[line]);
+    }
 
     // Lines first..last one after the other, each shown while it is said (a recording's length, or a reading time).
     void Say(int first, int last, bool overThePhone = false)

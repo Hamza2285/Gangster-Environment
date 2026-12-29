@@ -368,6 +368,12 @@ public class GameMapUI : MonoBehaviour
         if (!IsMapOpen && fullPanel != null && !OpeningBlocked()) ToggleMap();
     }
 
+    /// <summary>Closes the full map if it is open (the player died while choosing where the taxi should go).</summary>
+    public void CloseFullMap()
+    {
+        if (IsMapOpen) ToggleMap();
+    }
+
     // The loading screen, the opening mission's cutscene or a story cutscene own the screen: no map over them.
     static bool OpeningBlocked() =>
         OpenworldCrime.UI.Menu.LoadingScreen.CoversGame || OpenworldCrime.Story.Missions.MissionHud.IsCutsceneOn

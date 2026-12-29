@@ -63,7 +63,7 @@ public class PlayerWardrobe : MonoBehaviour
         Load();
         foreach (var category in catalog.categories)
         {
-            if (!equipped.ContainsKey(category.id) || catalog.FindItem(category, equipped[category.id]) == null)
+            if (!equipped.ContainsKey(category.id) || !CanWear(catalog.FindItem(category, equipped[category.id])))
                 equipped[category.id] = WornNow(category);
             foreach (var item in category.items) if (item.starter || item.price == 0) owned.Add(item.id);
             owned.Add(equipped[category.id]);
@@ -88,9 +88,19 @@ public class PlayerWardrobe : MonoBehaviour
     public string ShowingId(string category) => showing.TryGetValue(category, out var id) ? id : null;
     public bool Owns(ClothingCatalog.Item item) => item != null && owned.Contains(item.id);
 
+    // Whether the character's model has every piece of the item. After a change of model the catalog can still list
+    // clothes the new one does not have.
+    public bool CanWear(ClothingCatalog.Item item)
+    {
+        if (item == null) return false;
+        foreach (var part in item.parts) if (!parts.ContainsKey(part)) return false;
+        return true;
+    }
+
     // Try something on without buying it.
     public void Preview(ClothingCatalog.Category category, ClothingCatalog.Item item)
     {
+        if (!CanWear(item)) return;
         var look = new Dictionary<string, string>(showing);
         look[category.id] = item.id;
         Show(look);
@@ -102,10 +112,12 @@ public class PlayerWardrobe : MonoBehaviour
         Show(equipped);
     }
 
-    public enum Result { Bought, Worn, AlreadyWearing, NotEnoughCash }
+    public enum Result { Bought, Worn, AlreadyWearing, NotEnoughCash, DoesNotFit }
 
     public Result BuyOrWear(ClothingCatalog.Category category, ClothingCatalog.Item item)
     {
+        // Never take money for something that would not show.
+        if (!CanWear(item)) return Result.DoesNotFit;
         if (EquippedId(category.id) == item.id && owned.Contains(item.id)) return Result.AlreadyWearing;
         var result = Result.Worn;
         if (!owned.Contains(item.id))

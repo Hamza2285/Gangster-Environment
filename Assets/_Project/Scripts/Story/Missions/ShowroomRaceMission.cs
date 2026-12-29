@@ -762,7 +762,9 @@ namespace OpenworldCrime.Story.Missions
             if (races != null) races.RequestQuit();
         }
 
-        public ShowroomRaceMissionData Data => data;
 #endif
+
+        /// <summary>This chapter's data (Chapter 6 reuses its Royal Aces meeting spot). In builds too.</summary>
+        public ShowroomRaceMissionData Data => data;
     }
 }

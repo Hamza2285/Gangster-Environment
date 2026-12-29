@@ -348,6 +348,7 @@ public class ClothingStoreMenu : MonoBehaviour
             case PlayerWardrobe.Result.Bought: Toast("Purchased  " + item.displayName + "  -$" + item.price.ToString("N0"), Good); break;
             case PlayerWardrobe.Result.Worn: Toast("Now wearing  " + item.displayName, Good); break;
             case PlayerWardrobe.Result.AlreadyWearing: Toast("Already wearing this", Muted); break;
+            case PlayerWardrobe.Result.DoesNotFit: Toast(item.displayName + " is not available right now", Bad); break;
             case PlayerWardrobe.Result.NotEnoughCash: Toast("Not enough cash for  " + item.displayName, Bad); break;
         }
         if (!owned && wardrobe.Owns(item)) UpdateCash();

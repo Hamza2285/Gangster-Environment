@@ -97,6 +97,7 @@ public class PhoneUI : MonoBehaviour
     bool answer, hangUp;
     bool waitingForHangUp;
     Coroutine callRoutine;
+    Action callDropped;   // what the caller is told when the player dies on this call (or while it rings)
     bool cursorWasVisible;
     CursorLockMode cursorWasLock;
 
@@ -393,6 +394,7 @@ public class PhoneUI : MonoBehaviour
     void Update()
     {
         // Keys (the cutscene and the menus keep the phone shut).
+        if ((ringing || calling) && PlayerDown()) DropCall();
         bool blocked = GamePlayer.MenuOpen || canvas == null || !canvas.enabled;
         if (!blocked && !calling && !ringing && GameInput.PhoneDown) Open(!open);
         if (open && !calling && GameInput.MenuBackDown)
@@ -471,11 +473,46 @@ public class PhoneUI : MonoBehaviour
     /// in the middle of the call), it stops ringing and <paramref name="missed"/> runs instead.
     /// <paramref name="playerHangsUp"/>: once the lines are over the call stays open until the player presses END (the call
     /// tutorial); otherwise it ends by itself.
+    /// The player dies while it rings or during the talk: the call is cut off at once (DropCall); <paramref name="missed"/>
+    /// (or <paramref name="done"/> when there is none) runs once he is back on his feet.
     public void IncomingCall(Contact from, string[] lines, Action done, AudioClip[] voices = null, float ringSeconds = 0f, Action missed = null, bool playerHangsUp = false)
     {
         if (callRoutine != null) StopCoroutine(callRoutine);
         waitingForHangUp = false;
+        callDropped = missed ?? done;
         callRoutine = StartCoroutine(IncomingRoutine(from, lines, done, voices, ringSeconds, missed, playerHangsUp));
+    }
+
+    static bool PlayerDown()
+    {
+        var player = GamePlayer.Current;
+        var body = player != null ? player.transform.GetComponent<Invector.vCharacterController.vThirdPersonController>() : null;
+        return body != null && (body.isDead || body.currentHealth <= 0f);
+    }
+
+    // The player died: no ringing, voice, subtitle or call screen is left for when he comes back.
+    void DropCall()
+    {
+        if (callRoutine != null) StopCoroutine(callRoutine);
+        callRoutine = null;
+        ringing = calling = waitingForHangUp = answer = hangUp = false;
+        incoming.gameObject.SetActive(false);
+        audioSource.Stop();
+        StopVoices();
+        ShowLine("");
+        callPulse.gameObject.SetActive(false);
+        Open(false);
+        Action tell = callDropped;
+        callDropped = null;
+        if (tell != null) StartCoroutine(TellAfterRespawn(tell));
+    }
+
+    // Its own routine: a new call must not stop it (the caller waits for the answer).
+    IEnumerator TellAfterRespawn(Action tell)
+    {
+        while (PlayerDown()) yield return null;
+        yield return new WaitForSecondsRealtime(3f);   // the hospital screen goes first
+        tell();
     }
 
     AudioSource callerVoice, ownVoice;
@@ -588,6 +625,7 @@ public class PhoneUI : MonoBehaviour
                 yield return null;
             }
         }
+        if (!cutOff) callDropped = done;   // talked out: dying now does not make it a missed call
         if (playerHangsUp && !hangUp)
         {
             // Talked out: the line stays open (the timer running) until the player hangs up.
@@ -669,6 +707,7 @@ public class PhoneUI : MonoBehaviour
     {
         if (calling || ringing) return;
         if (callRoutine != null) StopCoroutine(callRoutine);
+        callDropped = null;
         callRoutine = StartCoroutine(OutgoingRoutine(to));
     }
 

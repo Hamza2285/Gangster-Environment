@@ -81,6 +81,7 @@ namespace OpenworldCrime.EditorTools.Story
             }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
+            log.AppendLine(OpenworldCrime.EditorTools.StoryVoiceAssigner.Apply());   // the lines were written anew: their recordings again
             return log.ToString();
         }
 

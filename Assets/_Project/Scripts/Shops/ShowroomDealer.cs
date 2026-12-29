@@ -123,6 +123,9 @@ namespace OpenworldCrime.Shops
                 bay.braking = entry.braking;
                 // Its own model hidden, the exclusive car on the turntable in its place.
                 foreach (Renderer r in bay.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+                // Solid in the new car's shape, not the hidden one's.
+                if (entry.displayPrefab.GetComponentInChildren<Collider>(true) != null)
+                    foreach (Collider c in bay.GetComponentsInChildren<Collider>(true)) if (!c.isTrigger) c.enabled = false;
                 GameObject model = Instantiate(entry.displayPrefab, bay.transform);
                 model.name = entry.displayPrefab.name;
                 model.transform.localPosition = Vector3.zero;

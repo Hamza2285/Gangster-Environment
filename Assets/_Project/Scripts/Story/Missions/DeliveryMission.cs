@@ -736,11 +736,7 @@ namespace OpenworldCrime.Story.Missions
 
         private void PlayVoice(MissionLine line)
         {
-            if (voiceSource == null) return;
-            voiceSource.Stop();
-            if (line.voice == null) return;
-            voiceSource.clip = line.voice;
-            voiceSource.Play();
+            MissionVoice.Play(this, ref voiceSource, line);
         }
 
         private void StopVoice()

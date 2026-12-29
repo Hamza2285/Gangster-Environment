@@ -1464,8 +1464,9 @@ public class RCC_CarControllerV3 : RCC_Core {
 	/// </summary>
 	private void Audio(){
 
-		windSound.volume = Mathf.Lerp (0f, RCCSettings.maxWindSoundVolume, speed / 300f);
-		windSound.pitch = UnityEngine.Random.Range(.9f, 1f);
+		// (A new random pitch every frame made the wind flutter; it drifts slowly instead, and stays under the engine.)
+		windSound.volume = Mathf.Lerp (0f, RCCSettings.maxWindSoundVolume * .4f, speed / 300f);
+		windSound.pitch = Mathf.Lerp(.9f, 1f, Mathf.PerlinNoise(Time.time * .3f, 0f));
 		
 		if (brakeClipOverride != null) {
 			float pressure = canControl ? Mathf.Max(brakeInput, handbrakeInput * .6f) : 0f;
@@ -2215,8 +2216,15 @@ public class RCC_CarControllerV3 : RCC_Core {
 				if(resetTime > 3){
 					transform.rotation = Quaternion.Euler (0f, transform.eulerAngles.y, 0f);
 					transform.position = new Vector3(transform.position.x, transform.position.y + 3, transform.position.z);
+					// The body too: moving only the transform, physics put the car back on its roof.
+					rigid.rotation = transform.rotation;
+					rigid.position = transform.position;
+					rigid.linearVelocity = Vector3.zero;
+					rigid.angularVelocity = Vector3.zero;
 					resetTime = 0f;
 				}
+			} else {
+				resetTime = 0f;
 			}
 			
 		}
@@ -2297,7 +2305,7 @@ public class RCC_CarControllerV3 : RCC_Core {
 
 					if (collision.contacts[0].thisCollider.gameObject.transform != transform.parent){
 
-						crashSound = NewAudioSource(RCCSettings.audioMixer, gameObject, "Crash Sound AudioSource", 5, 20, RCCSettings.maxCrashSoundVolume, crashClips[UnityEngine.Random.Range(0, crashClips.Length)], false, true, true);
+						crashSound = NewAudioSource(RCCSettings.audioMixer, gameObject, "Crash Sound AudioSource", 5, 20, RCCSettings.maxCrashSoundVolume * Mathf.Lerp(.3f, 1f, collision.relativeVelocity.magnitude / 16f), crashClips[UnityEngine.Random.Range(0, crashClips.Length)], false, true, true);
 
 						if(!crashSound.isPlaying)
 							crashSound.Play();

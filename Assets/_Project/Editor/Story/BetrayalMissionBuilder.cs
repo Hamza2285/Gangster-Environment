@@ -96,6 +96,7 @@ namespace OpenworldCrime.EditorTools.Story
             }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
+            log.AppendLine(OpenworldCrime.EditorTools.StoryVoiceAssigner.Apply());   // the lines were written anew: their recordings again
             return log.ToString();
         }
 
@@ -159,8 +160,8 @@ namespace OpenworldCrime.EditorTools.Story
                 copy.name = "EscapeHelicopter";
                 copy.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                 Strip(copy, new[] { "Camera", "Interaction Trigger", "EnterPoint", "ExitPoint" });
-                // No colliders: it lifts straight out of Jason's way.
-                foreach (Collider c in copy.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                // Solid like the one it stands in for (fuselage, tail boom, skids); only the boarding triggers go.
+                foreach (Collider c in copy.GetComponentsInChildren<Collider>(true)) if (c.isTrigger) Object.DestroyImmediate(c);
                 var body = copy.GetComponent<Rigidbody>() ?? copy.AddComponent<Rigidbody>();
                 body.isKinematic = true;
                 body.useGravity = false;

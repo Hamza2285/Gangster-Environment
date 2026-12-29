@@ -280,13 +280,11 @@ namespace OpenworldCrime.Story.Missions
 
         protected void PlayVoice(MissionLine line)
         {
-            if (voiceSource == null) return;
-            voiceSource.Stop();
-            if (line.voice == null) return;
-            voiceSource.clip = line.voice;
-            voiceSource.Play();
-            OnVoiceStarted?.Invoke(voiceSource);
+            MissionVoice.Play(this, ref voiceSource, line);
         }
+
+        /// <summary>Every mission's recordings come through <see cref="MissionVoice"/>, which reports them here.</summary>
+        internal static void VoiceStarted(AudioSource source) => OnVoiceStarted?.Invoke(source);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetVoiceEvent() => OnVoiceStarted = null;

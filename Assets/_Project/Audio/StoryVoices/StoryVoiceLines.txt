@@ -1,0 +1,147 @@
+Unknown	Jason. You don't know me, but I know you. Nice driving tonight.	Unknown_Caller/001_Jason_You_don_t_know_me_but_I_know_you_Nice_driving_tonight.wav
+Jason	Who is this?	Jason/001_Who_is_this.wav
+Unknown	Someone who pays well. Don Emelio has work for you.	Unknown_Caller/002_Someone_who_pays_well_Don_Emelio_has_work_for_you.wav
+Unknown	A friend of his waits [at the meeting place]. Come alone.	Unknown_Caller/003_A_friend_of_his_waits_at_the_meeting_place_Come_alone.wav
+Jason	I'll be there.	Jason/002_I_ll_be_there.wav
+Ruiz	You're Jason. The driver who made the cops look stupid.	Ruiz/001_You_re_Jason_The_driver_who_made_the_cops_look_stupid.wav
+Jason	Depends who's asking.	Jason/003_Depends_who_s_asking.wav
+Ruiz	Don Emelio is asking. He watched your little chase. He liked it.	Ruiz/002_Don_Emelio_is_asking_He_watched_your_little_chase_He_liked_it.wav
+Jason	Never met the man.	Jason/004_Never_met_the_man.wav
+Ruiz	Nobody meets him. You meet me. I bring his words.	Ruiz/003_Nobody_meets_him_You_meet_me_I_bring_his_words.wav
+Ruiz	Tonight a plane drops five packages off the coast. You pick them up.	Ruiz/004_Tonight_a_plane_drops_five_packages_off_the_coast_You_pick_them_up.wav
+Jason	Packages of what?	Jason/005_Packages_of_what.wav
+Ruiz	Of none of your business. A boat waits at the port. Teo rides with you.	Ruiz/005_Of_none_of_your_business_A_boat_waits_at_the_port_Teo_rides_with_you.wav
+Ruiz	Bring back all five. The Don pays well... and he never forgets a face.	Ruiz/006_Bring_back_all_five_The_Don_pays_well_and_he_never_forgets_a_face.wav
+Teo	So you're the Don's new wheelman. Ever driven a boat?	Teo/001_So_you_re_the_Don_s_new_wheelman_Ever_driven_a_boat.wav
+Jason	How hard can it be? No traffic, no cops.	Jason/006_How_hard_can_it_be_No_traffic_no_cops.wav
+Teo	Ha. Tell that to the coast guard.	Teo/002_Ha_Tell_that_to_the_coast_guard.wav
+Teo	Listen... there she is. Right on time.	Teo/003_Listen_there_she_is_Right_on_time.wav
+Jason	That's a lot of money falling out of the sky.	Jason/007_That_s_a_lot_of_money_falling_out_of_the_sky.wav
+Teo	Five packages. Get me close and I'll grab them.	Teo/004_Five_packages_Get_me_close_and_I_ll_grab_them.wav
+Jason	Hold on to something.	Jason/008_Hold_on_to_something.wav
+Teo	Got one!	Teo/005_Got_one.wav
+Teo	Two. Keep going.	Teo/006_Two_Keep_going.wav
+Teo	Three. Halfway home.	Teo/007_Three_Halfway_home.wav
+Teo	Four. One more out there.	Teo/008_Four_One_more_out_there.wav
+Teo	That's all five. Get us back to the port.	Teo/009_That_s_all_five_Get_us_back_to_the_port.wav
+Ruiz	All five. Not even wet.	Ruiz/007_All_five_Not_even_wet.wav
+Jason	Teo got wet. I just drove.	Jason/009_Teo_got_wet_I_just_drove.wav
+Ruiz	The Don will be pleased. Here. For your trouble.	Ruiz/008_The_Don_will_be_pleased_Here_For_your_trouble.wav
+Jason	That's it? No handshake?	Jason/010_That_s_it_No_handshake.wav
+Ruiz	Keep your phone on, Jason. When Don Emelio calls... you answer.	Ruiz/009_Keep_your_phone_on_Jason_When_Don_Emelio_calls_you_answer.wav
+Mia	Jason. You alive?	Mia/001_Jason_You_alive.wav
+Jason	Still breathing. What's up?	Jason/011_Still_breathing_What_s_up.wav
+Mia	I need a ride to the clothes store. Pick me up?	Mia/002_I_need_a_ride_to_the_clothes_store_Pick_me_up.wav
+Jason	Where are you?	Jason/012_Where_are_you.wav
+Mia	Sending my location. Don't keep me waiting.	Mia/003_Sending_my_location_Don_t_keep_me_waiting.wav
+Mia	There you are. Drive. You look like hell.	Mia/004_There_you_are_Drive_You_look_like_hell.wav
+Jason	Get in. I've got news.	Jason/013_Get_in_I_ve_got_news.wav
+Mia	So talk. Who's got you this jumpy?	Mia/005_So_talk_Who_s_got_you_this_jumpy.wav
+Jason	A stranger found me. Knew my name. He works for Don Emelio.	Jason/014_A_stranger_found_me_Knew_my_name_He_works_for_Don_Emelio.wav
+Mia	Emelio? Tell me you said no.	Mia/006_Emelio_Tell_me_you_said_no.wav
+Jason	I ran one job. Boat, packages, no questions. He paid.	Jason/015_I_ran_one_job_Boat_packages_no_questions_He_paid.wav
+Mia	Jason... people who work for Emelio don't get to quit.	Mia/007_Jason_people_who_work_for_Emelio_don_t_get_to_quit.wav
+Jason	I know. I'll keep my eyes open.	Jason/016_I_know_I_ll_keep_my_eyes_open.wav
+Mia	Take care. And come shopping here, I told the owner about you.	Mia/008_Take_care_And_come_shopping_here_I_told_the_owner_about_you.wav
+Ruiz	Jason. The Don hasn't stopped talking about the boat.	Ruiz/010_Jason_The_Don_hasn_t_stopped_talking_about_the_boat.wav
+Jason	Good for him. What does he want now?	Jason/017_Good_for_him_What_does_he_want_now.wav
+Ruiz	Three men took Emelio's money and sold his name to the cops.	Ruiz/011_Three_men_took_Emelio_s_money_and_sold_his_name_to_the_cops.wav
+Jason	And he wants them... gone.	Jason/018_And_he_wants_them_gone.wav
+Ruiz	Today. Their faces are on your phone.	Ruiz/012_Today_Their_faces_are_on_your_phone.wav
+Jason	I don't even own a gun.	Jason/019_I_don_t_even_own_a_gun.wav
+Ruiz	Then buy one. The gun shop will open its door for you now. Emelio made a call.	Ruiz/013_Then_buy_one_The_gun_shop_will_open_its_door_for_you_now_Emelio_made_a_call.wav
+Ruiz	The third one, Sal, never walks alone. His boys shoot first.	Ruiz/014_The_third_one_Sal_never_walks_alone_His_boys_shoot_first.wav
+Jason	Anything else?	Jason/020_Anything_else.wav
+Ruiz	Yes. Don't miss.	Ruiz/015_Yes_Don_t_miss.wav
+Ruiz	And you look broke. Here. Buy something that goes bang.	Ruiz/016_And_you_look_broke_Here_Buy_something_that_goes_bang.wav
+Emelio	Jason. Three names, three graves. You work clean.	Don_Emelio/001_Jason_Three_names_three_graves_You_work_clean.wav
+Jason	You pay on time. I like that.	Jason/021_You_pay_on_time_I_like_that.wav
+Dex	He got lucky, Don. Lucky runs out.	Dex/001_He_got_lucky_Don_Lucky_runs_out.wav
+Emelio	Dex doesn't like you. Dex doesn't like anybody.	Don_Emelio/002_Dex_doesn_t_like_you_Dex_doesn_t_like_anybody.wav
+Emelio	This car has a locked trunk. Drive it to the docks.	Don_Emelio/003_This_car_has_a_locked_trunk_Drive_it_to_the_docks.wav
+Emelio	Don't open it. Don't stop.	Don_Emelio/004_Don_t_open_it_Don_t_stop.wav
+Jason	What's in it?	Jason/022_What_s_in_it.wav
+Emelio	Nothing a driver needs to know.	Don_Emelio/005_Nothing_a_driver_needs_to_know.wav
+Dex	Scratch the paint and I bury you in it.	Dex/002_Scratch_the_paint_and_I_bury_you_in_it.wav
+Ruiz	Keys are in it. Our people wait at the warehouse on the water.	Ruiz/017_Keys_are_in_it_Our_people_wait_at_the_warehouse_on_the_water.wav
+Ruiz (Phone)	Jason! Somebody talked. The cops know about the car.	Ruiz/018_Jason_Somebody_talked_The_cops_know_about_the_car.wav
+Jason	Somebody? Four people knew.	Jason/023_Somebody_Four_people_knew.wav
+Ruiz (Phone)	Ask later. Lose them. Don't bring them to the docks.	Ruiz/019_Ask_later_Lose_them_Don_t_bring_them_to_the_docks.wav
+Ruiz (Phone)	Clean. Now get that car to the water.	Ruiz/020_Clean_Now_get_that_car_to_the_water.wav
+Marco	You're late.	Marco/001_You_re_late.wav
+Jason	Traffic. Blue lights, sirens. You know how it is.	Jason/024_Traffic_Blue_lights_sirens_You_know_how_it_is.wav
+Tito	Trunk still shut?	Tito/001_Trunk_still_shut.wav
+Jason	Never touched it.	Jason/025_Never_touched_it.wav
+Marco	Good. Leave the keys. Walk away, don't look back.	Marco/002_Good_Leave_the_keys_Walk_away_don_t_look_back.wav
+Tito	Easy with those. Half the precinct is in these books.	Tito/002_Easy_with_those_Half_the_precinct_is_in_these_books.wav
+Marco	Then don't drop them.	Marco/003_Then_don_t_drop_them.wav
+Don Emelio	You didn't open it. Good.	Don_Emelio/006_You_didn_t_open_it_Good.wav
+Jason	Somebody tipped off the cops.	Jason/026_Somebody_tipped_off_the_cops.wav
+Don Emelio	I know. I will find out who. Your money is waiting for you.	Don_Emelio/007_I_know_I_will_find_out_who_Your_money_is_waiting_for_you.wav
+Emelio	A man who drives for me can't drive a stolen car.	Don_Emelio/008_A_man_who_drives_for_me_can_t_drive_a_stolen_car.wav
+Emelio	There's a showroom on the south side. Pick anything you like. It's paid.	Don_Emelio/009_There_s_a_showroom_on_the_south_side_Pick_anything_you_like_It_s_paid.wav
+Jason	Anything?	Jason/027_Anything.wav
+Dex	Pick something slow. Makes it easier when you lose.	Dex/003_Pick_something_slow_Makes_it_easier_when_you_lose.wav
+Emelio	Then get it painted. My drivers don't look like taxis.	Don_Emelio/010_Then_get_it_painted_My_drivers_don_t_look_like_taxis.wav
+Emelio	Tonight there's a race. My money is on you.	Don_Emelio/011_Tonight_there_s_a_race_My_money_is_on_you.wav
+Dex	And mine's on the other guy.	Dex/004_And_mine_s_on_the_other_guy.wav
+Emelio	Win, Jason. I don't like losing money.	Don_Emelio/012_Win_Jason_I_don_t_like_losing_money.wav
+Ruiz	Nice. The garage at the petrol station paints cars. Tell them the Don sent you.	Ruiz/021_Nice_The_garage_at_the_petrol_station_paints_cars_Tell_them_the_Don_sent_you.wav
+Dex	Pretty. The race is downtown. Try not to scratch it.	Dex/005_Pretty_The_race_is_downtown_Try_not_to_scratch_it.wav
+Vinnie	That's the Don's new boy? Nice paint.	Vinnie/001_That_s_the_Don_s_new_boy_Nice_paint.wav
+Dex	Don't get attached to it.	Dex/006_Don_t_get_attached_to_it.wav
+Jason	You betting against your own boss, Dex?	Jason/028_You_betting_against_your_own_boss_Dex.wav
+Dex	I bet on what's smart.	Dex/007_I_bet_on_what_s_smart.wav
+Vinnie	Ten grand says you're eating my smoke.	Vinnie/002_Ten_grand_says_you_re_eating_my_smoke.wav
+Jason	Keep your money. You'll need it for a tow.	Jason/029_Keep_your_money_You_ll_need_it_for_a_tow.wav
+Emelio	First place. Dex just paid me ten thousand.	Don_Emelio/013_First_place_Dex_just_paid_me_ten_thousand.wav
+Jason	Tell him I said thanks.	Jason/030_Tell_him_I_said_thanks.wav
+Emelio	Rest, Jason. Soon I'll need you for something big.	Don_Emelio/014_Rest_Jason_Soon_I_ll_need_you_for_something_big.wav
+Mia	Jason! Are you free tonight?	Mia/009_Jason_Are_you_free_tonight.wav
+Jason	Depends. What did you have in mind?	Jason/031_Depends_What_did_you_have_in_mind.wav
+Mia	The night club. A friend put us on the list. Come and get me?	Mia/010_The_night_club_A_friend_put_us_on_the_list_Come_and_get_me.wav
+Jason	On my way. Where are you?	Jason/032_On_my_way_Where_are_you.wav
+Mia	I'm sending you my location. Don't be late!	Mia/011_I_m_sending_you_my_location_Don_t_be_late.wav
+Mia	Look at you. Ready for a night out?	Mia/012_Look_at_you_Ready_for_a_night_out.wav
+Jason	Get in. Let's go.	Jason/033_Get_in_Let_s_go.wav
+Mia	You've been working for Emelio day and night. You need one night off.	Mia/013_You_ve_been_working_for_Emelio_day_and_night_You_need_one_night_off.wav
+Jason	One night off is how people get caught.	Jason/034_One_night_off_is_how_people_get_caught.wav
+Mia	Or how they stay sane. Trust me.	Mia/014_Or_how_they_stay_sane_Trust_me.wav
+Jason	Fine. One drink.	Jason/035_Fine_One_drink.wav
+Mia	Here we are! I told the owner about you. You can come in any time now.	Mia/015_Here_we_are_I_told_the_owner_about_you_You_can_come_in_any_time_now.wav
+Jason	Thanks, Mia. I'll come by.	Jason/036_Thanks_Mia_I_ll_come_by.wav
+Mia	You'd better! See you inside.	Mia/016_You_d_better_See_you_inside.wav
+Emelio	Jason. I found the rat.	Don_Emelio/015_Jason_I_found_the_rat.wav
+Jason	Who?	Jason/037_Who.wav
+Emelio	Lucas Ferro. My accountant. He sold the ledgers to the police.	Don_Emelio/016_Lucas_Ferro_My_accountant_He_sold_the_ledgers_to_the_police.wav
+Emelio	He's at the airport. His plane leaves in minutes. Stop it.	Don_Emelio/017_He_s_at_the_airport_His_plane_leaves_in_minutes_Stop_it.wav
+Jason	Stop a plane?	Jason/038_Stop_a_plane.wav
+Emelio	Ruiz left you a jeep at the gate. Be creative.	Don_Emelio/018_Ruiz_left_you_a_jeep_at_the_gate_Be_creative.wav
+Jason	There he is. A jet against a jeep. Fair fight.	Jason/039_There_he_is_A_jet_against_a_jeep_Fair_fight.wav
+Ferro	Okay! Okay... don't shoot.	Ferro/Okay! Okay... don't shoot.wav
+Jason	Emelio says hello.	Jason/040_Emelio_says_hello.wav
+Ferro	Emelio... You think you're his friend? He has no friends.	Ferro/He has no friends.wav
+Jason	The cops. Was it you?	Jason/041_The_cops_Was_it_you.wav
+Ferro	Somebody had to. He's moving a full load tonight.	Ferro/He's moving a full load tonight.'.wav
+Ferro	The cocaine. All of it. It's in a helicopter at the port.	Ferro/It's in a helicopter at the port.wav
+Ferro	Police are guarding it. He wants someone else to take the risk.	Ferro/He wants someone else to take the risk.wav
+Jason	Then I'll take the helicopter.	Jason/042_Then_I_ll_take_the_helicopter.wav
+Ferro	Then you're a dead man. Like me.	Ferro/Like me.wav
+Jason	Not tonight. Sleep it off.	Jason/043_Not_tonight_Sleep_it_off.wav
+Emelio	Ferro?	Don_Emelio/019_Ferro.wav
+Jason	Sleeping. He talked about a helicopter at the port.	Jason/044_Sleeping_He_talked_about_a_helicopter_at_the_port.wav
+Emelio	...Then bring it to me. The helipad on top of the tallest tower in the city. I'll be waiting.	Don_Emelio/020_Then_bring_it_to_me_The_helipad_on_top_of_the_tallest_tower_in_the_city_I_ll_be_waiting.wav
+Police	Hey! Step away from the helicopter!	Police/001_Hey_Step_away_from_the_helicopter.wav
+Jason	Full load of the Don's money under my feet. Easy, Jason.	Jason/045_Full_load_of_the_Don_s_money_under_my_feet_Easy_Jason.wav
+Emelio	Jason. Right on time. As always.	Don_Emelio/021_Jason_Right_on_time_As_always.wav
+Jason	Ferro said you'd never get your own hands dirty.	Jason/046_Ferro_said_you_d_never_get_your_own_hands_dirty.wav
+Emelio	Ferro talked too much. Like you, soon.	Don_Emelio/022_Ferro_talked_too_much_Like_you_soon.wav
+Dex	Hey, hotshot! Look down!	Dex/008_Hey_hotshot_Look_down.wav
+Jason	You set me up from the start.	Jason/047_You_set_me_up_from_the_start.wav
+Jason	He gave me twenty seconds.	Jason/048_He_gave_me_twenty_seconds.wav
+Jason	He should have made it ten.	Jason/049_He_should_have_made_it_ten.wav
+Mia	Hey Jason, it's me. You busy?	Mia/017_Hey_Jason_it_s_me_You_busy.wav
+Jason	Never too busy for you. What's up?	Jason/050_Never_too_busy_for_you_What_s_up.wav
+Mia	I need a ride to the clothes store. My car's still too hot after last time.	Mia/018_I_need_a_ride_to_the_clothes_store_My_car_s_still_too_hot_after_last_time.wav
+Jason	Ha! Fair enough. Where are you?	Jason/051_Ha_Fair_enough_Where_are_you.wav
+Mia	I'll send you my location. Don't keep me waiting!	Mia/019_I_ll_send_you_my_location_Don_t_keep_me_waiting.wav

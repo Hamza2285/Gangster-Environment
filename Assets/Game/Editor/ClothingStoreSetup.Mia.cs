@@ -17,6 +17,9 @@ public static partial class ClothingStoreSetup
         Debug.Log(BuildMiaCatalog());
     }
 
+    // Thumbnails for items worn by another model of hers (MiaWardrobeFit: her street outfit).
+    public static int RenderMiaIcons(ClothingCatalog items, Transform model, string[] bodyParts) => RenderIcons(items, model, bodyParts);
+
     // Mia's own outfit pieces as a catalog, with thumbnails, and the store selling to her too.
     public static string BuildMiaCatalog()
     {

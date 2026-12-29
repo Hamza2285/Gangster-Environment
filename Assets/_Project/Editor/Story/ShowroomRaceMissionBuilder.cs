@@ -117,6 +117,7 @@ namespace OpenworldCrime.EditorTools.Story
             }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
+            log.AppendLine(OpenworldCrime.EditorTools.StoryVoiceAssigner.Apply());   // the lines were written anew: their recordings again
             return log.ToString();
         }
 
@@ -162,7 +163,7 @@ namespace OpenworldCrime.EditorTools.Story
             return catalog;
         }
 
-        // A turntable copy of a drivable car: its renderers and its paint, nothing that drives, collides or sounds.
+        // A turntable copy of a drivable car: its renderers, its paint and its solid body, nothing that drives or sounds.
         private static GameObject DisplayCopy(GameObject drivable, StringBuilder log)
         {
             string path = DisplayFolder + "/Display_" + drivable.name.Replace("Drivable_", "") + ".prefab";
@@ -177,6 +178,7 @@ namespace OpenworldCrime.EditorTools.Story
                     foreach (Component c in copy.GetComponentsInChildren<Component>(true))
                     {
                         if (c == null || c is Transform || c is MeshFilter || c is MeshRenderer || c is SkinnedMeshRenderer || c is LODGroup || c is VehiclePaintVariants) continue;
+                        if (c is Collider solid && !solid.isTrigger && !(c is WheelCollider)) continue;   // Jason cannot walk through it
                         if (!CanRemove(c)) continue;
                         Object.DestroyImmediate(c);
                         removedAny = true;

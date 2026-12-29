@@ -169,6 +169,27 @@ namespace OpenworldCrime.Vehicles
         private VehiclePaintVariants paint;
         private VehicleLights lights;
 
+        private const float EngineRange = 45f;
+        private static AnimationCurve engineFalloff;
+
+        // The engine loops carried 500 m, so every car around added to one constant hum. Near the car they sound as before
+        // (1 / distance), then fade to nothing at Engine Range.
+        private void LimitEngineRange()
+        {
+            var engineAudio = GetComponent<AudioSource>();
+            if (engineAudio == null) return;
+            if (engineFalloff == null)
+            {
+                engineFalloff = new AnimationCurve();
+                foreach (float metres in new[] { 1f, 1.5f, 2.5f, 4f, 7f, 12f, 20f, 30f, EngineRange })
+                    engineFalloff.AddKey(new Keyframe(metres / EngineRange, 1f / metres * (1f - metres / EngineRange)));
+                for (int i = 0; i < engineFalloff.length; i++) engineFalloff.SmoothTangents(i, 0f);
+            }
+            engineAudio.maxDistance = EngineRange;
+            engineAudio.rolloffMode = AudioRolloffMode.Custom;
+            engineAudio.SetCustomCurve(AudioSourceCurveType.CustomRolloff, engineFalloff);
+        }
+
         private void Awake()
         {
             if (driverVisual != null) driverRenderers = driverVisual.GetComponentsInChildren<Renderer>(true);
@@ -177,6 +198,7 @@ namespace OpenworldCrime.Vehicles
             if (simpleCar != null) baseBrakeTorque = simpleCar.brakeTorque;
             if (trafficAI != null) baseIgnoreTrafficLight = trafficAI.ignoreTrafficLight;
             ApplyEngineLoop();
+            LimitEngineRange();
             if (!stealable) return;
 
             // Validated up front, so a takeover can never leave a half-set-up vehicle behind.

@@ -1299,9 +1299,11 @@ namespace OpenworldCrime.Story.Missions
             StoryProgress.SetMissionCheckpoint(data.missionId, (int)checkpoint);
         }
 
+        /// <summary>This chapter's data (the air unlock borrows its helicopter prefab). In builds too.</summary>
+        public BetrayalMissionData Data => data;
+
 #if UNITY_EDITOR
         public void EditorSetup(BetrayalMissionData missionData) => data = missionData;
-        public BetrayalMissionData Data => data;
 
         /// <summary>Testing: Jason (on foot) by the jeep at the airport gate.</summary>
         public void DebugTeleportToAirport()

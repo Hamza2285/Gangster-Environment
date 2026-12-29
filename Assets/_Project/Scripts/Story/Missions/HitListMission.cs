@@ -101,6 +101,8 @@ namespace OpenworldCrime.Story.Missions
             StoryProgress.OnMissionCompleted += HandleStoryMissionCompleted;
         }
 
+        private AudioSource voiceSource;
+
         private void OnDisable()
         {
             MissionHud.OnSkipPressed -= HandleSkip;
@@ -215,6 +217,7 @@ namespace OpenworldCrime.Story.Missions
         // After Mia's ride: her "M" marker opens, and the map is opened on it.
         private IEnumerator MiaIconGuide()
         {
+            meetingMarker = ShowMarker(meetingMarker, data.meetingMarkerPrefab, MeetingStand());
             StoryProgress.SetMiaMissionsUnlocked(true);
             MiaMissionMarker mia = MiaMissionMarker.Instance;
             if (mia == null || MapIconGuide.Seen(MiaGuideKey)) yield break;
@@ -230,7 +233,8 @@ namespace OpenworldCrime.Story.Missions
             var poll = new WaitForSeconds(0.5f);
             while (!PlayerReady() || PhoneUI.InCall || MissionHud.PoliceHold || MapTutorial.Running) yield return poll;
             MapIconGuide guide = MapIconGuide.Begin(gameObject, icon, title, text, key);
-            while (guide != null && !guide.Finished) yield return null;
+            // Coming to the "EM" marker ends it as well: the job there never waits for a tutorial.
+            while (guide != null && !guide.Finished && !AtMeetingMarker()) yield return null;
             if (guide != null) Destroy(guide);
             yield return new WaitForSeconds(0.5f);
         }
@@ -246,11 +250,22 @@ namespace OpenworldCrime.Story.Missions
             float delay = afterMissionJustDone ? data.miaCallDelay : Mathf.Min(6f, data.miaCallDelay);
             while (true)
             {
-                yield return FreeRoamSeconds(delay);
-                // Rings once its own conditions allow (no stars, no route of his own, no call, ...).
-                var retry = new WaitForSeconds(2f);
-                while (!miaCall.TryCall()) { yield return retry; while (!PlayerReady()) yield return retry; }
-                while (MiaRideStoryCall.Running) yield return null;
+                // Rings after a while, or as soon as he comes to the "EM" marker: his job starts after her ride, so she calls him there.
+                for (float t = 0f; t < delay && !(t >= MarkerCallDelay && AtMeetingMarker()); )
+                {
+                    MiaFirstHint(AtMeetingMarker());
+                    if (PlayerReady()) t += Time.deltaTime;
+                    yield return null;
+                }
+                // (Once its own conditions allow: no stars, no other call, no paramedic job, ...)
+                while (!PlayerReady() || !miaCall.TryCall())
+                    for (float t = 0f; t < 1f; t += Time.deltaTime) { MiaFirstHint(AtMeetingMarker()); yield return null; }
+                while (MiaRideStoryCall.Running)
+                {
+                    MiaFirstHint(PhoneUI.InCall && !PhoneUI.OnCall && AtMeetingMarker());
+                    yield return null;
+                }
+                MiaFirstHint(false);
                 bool done = miaCall.Completed;
                 miaCall.Restore();
                 if (done) break;
@@ -268,15 +283,25 @@ namespace OpenworldCrime.Story.Missions
             yield return new WaitForSeconds(3f);
         }
 
-        // Free-roam seconds as Jason (paused while he is not ready: dead, another character, a menu).
-        private IEnumerator FreeRoamSeconds(float seconds)
+        // Seconds at the "EM" marker before Mia rings (also between two calls there).
+        private const float MarkerCallDelay = 2f;
+        private bool miaHintShown;
+
+        // On foot on the "EM" marker.
+        private bool AtMeetingMarker()
         {
-            float t = 0f;
-            while (t < seconds)
-            {
-                if (PlayerReady()) t += Time.deltaTime;
-                yield return null;
-            }
+            if (meetingMarker == null || !PlayerReady() || driver.State != VehicleInteractionState.OnFoot) return false;
+            Vector3 d = driver.transform.position - meetingMarker.transform.position;
+            d.y = 0f;
+            return d.sqrMagnitude <= data.contactRadius * data.contactRadius;
+        }
+
+        // Tells him why nothing starts at the marker yet.
+        private void MiaFirstHint(bool show)
+        {
+            if (show == miaHintShown) return;
+            miaHintShown = show;
+            MissionHud.SetObjective(show ? "Answer Mia's call first. This job starts after her ride." : "");
         }
 
         // 2. The "emilioMission" marker and Ruiz: the briefing, and cash for the gun if Jason is short.
@@ -696,6 +721,7 @@ namespace OpenworldCrime.Story.Missions
                 MissionShotCamera.FrameOverShoulder(cam, listener, speaker, Head(speaker));
                 yield return ShowLine(line);
             }
+            MissionVoice.Stop(voiceSource);
             MissionHud.ClearLine();
             MissionHud.SetCutscene(false);
             contact.Play(MissionNpc.IdleState);
@@ -709,6 +735,7 @@ namespace OpenworldCrime.Story.Missions
         private IEnumerator ShowLine(MissionLine line)
         {
             MissionHud.ShowLine(line.speaker, line.line);
+            MissionVoice.Play(this, ref voiceSource, line);
             advanceRequested = false;
             for (float t = 0f; t < line.Duration && !skipRequested; t += Time.deltaTime)
             {
@@ -729,7 +756,9 @@ namespace OpenworldCrime.Story.Missions
 
         private void Cleanup()
         {
+            MissionVoice.Stop(voiceSource);
             shots.End();
+            MiaFirstHint(false);
             ReleaseHeldCar();
             if (combat != null) combat.OnShot -= HandlePlayerShot;
             if (arsenal != null) arsenal.OnWeaponGranted -= HandleWeaponGranted;

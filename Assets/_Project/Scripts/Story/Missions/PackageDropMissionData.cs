@@ -93,6 +93,9 @@ namespace OpenworldCrime.Story.Missions
 
         [Header("Phone")]
         public string notificationCaller = "UNKNOWN NUMBER";
+        [Tooltip("Recordings of the unknown caller's phone call, one per line: UNKNOWN, JASON, UNKNOWN, UNKNOWN, JASON. " +
+                 "A line without one is shown as a subtitle only.")]
+        public AudioClip[] notificationVoices = new AudioClip[5];
         [TextArea(1, 3)] public string notificationText = "Don Emelio has work for you. A friend waits {0}. Come alone.";
 
         [Header("Dialogue")]

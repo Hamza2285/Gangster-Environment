@@ -66,6 +66,11 @@ namespace OpenworldCrime.Story.Missions
         public static event Action<PackageDropMission, string> OnMissionFailed;
 
         public bool IsRunning { get; private set; }
+
+        private static PackageDropMission current;
+        /// <summary>The mission is on and Jason is in its boat or close to it: no taxi there.</summary>
+        public static bool AtTheBoat => current != null && current.IsRunning && current.boat != null && current.driver != null
+            && Flat(current.driver.transform.position - current.boat.transform.position) < 60f;
         public Checkpoint CurrentCheckpoint { get; private set; }
         public int Collected { get; private set; }
 
@@ -97,6 +102,7 @@ namespace OpenworldCrime.Story.Missions
         private Animator playerAnimator;
         private string failure;
         private Coroutine runRoutine, startRoutine, barkRoutine, trackRoutine;
+        private AudioSource voiceSource;
         private bool skipRequested, advanceRequested, closing;
 
         // ------------------------------------------------------------------ start-up
@@ -187,6 +193,7 @@ namespace OpenworldCrime.Story.Missions
         {
             yield return MissionHud.WhilePolice(PlayerReady);
             IsRunning = true;
+            current = this;
             ObjectivePanel.SetMission(data.title);
             failure = null;
             Collected = 0;
@@ -199,6 +206,7 @@ namespace OpenworldCrime.Story.Missions
             if (checkpoint == Checkpoint.Start)
             {
                 yield return Notify();
+                if (failure != null) { yield return Fail(); yield break; }
                 yield return MeetContact(data.objectiveMeet, data.briefingLines, true);
                 if (failure != null) { yield return Fail(); yield break; }
                 Save(Checkpoint.Port);
@@ -243,8 +251,9 @@ namespace OpenworldCrime.Story.Missions
                 var wait = new WaitForSeconds(1f);
                 while (PhoneUI.InCall || !PlayerReady() || OpenworldCrime.Police.WantedManager.IsPlayerWanted) yield return wait;
                 bool over = false;
-                phone.IncomingCall(new PhoneUI.Contact { name = data.notificationCaller }, UnknownCallLines(), () => over = true);
-                while (!over) yield return null;
+                phone.IncomingCall(new PhoneUI.Contact { name = data.notificationCaller }, UnknownCallLines(), () => over = true, data.notificationVoices);
+                while (!over && failure == null) yield return null;   // he died: the call is cut off, it rings again on the retry
+                if (failure != null) yield break;
                 yield return new WaitForSeconds(1f);
             }
             MissionHud.ShowNotification(data.notificationCaller, AtPlace(data.notificationText));
@@ -256,7 +265,7 @@ namespace OpenworldCrime.Story.Missions
             "UNKNOWN:  Jason. You don't know me, but I know you. Nice driving tonight.",
             "JASON:  Who is this?",
             "UNKNOWN:  Someone who pays well. Don Emelio has work for you.",
-            AtPlace("UNKNOWN:  A friend of his waits {0}. Come alone."),
+            "UNKNOWN:  A friend of his waits at the meeting place. Come alone.",   // as recorded; the notification after the call names the place
             "JASON:  I'll be there.",
         };
 
@@ -900,6 +909,7 @@ namespace OpenworldCrime.Story.Missions
                 onLine?.Invoke(lines[i]);
                 yield return ShowLine(lines[i]);
             }
+            MissionVoice.Stop(voiceSource);
             MissionHud.ClearLine();
         }
 
@@ -907,6 +917,7 @@ namespace OpenworldCrime.Story.Missions
         private IEnumerator ShowLine(MissionLine line)
         {
             MissionHud.ShowLine(line.speaker, line.line);
+            MissionVoice.Play(this, ref voiceSource, line);
             advanceRequested = false;
             for (float t = 0f; t < line.Duration && !skipRequested && failure == null; t += Time.deltaTime)
             {
@@ -925,7 +936,8 @@ namespace OpenworldCrime.Story.Missions
         private IEnumerator BarkRoutine(MissionLine line)
         {
             MissionHud.ShowLine(line.speaker, line.line);
-            yield return new WaitForSeconds(Mathf.Max(barkSeconds, line.Duration * 0.8f));
+            MissionVoice.Play(this, ref voiceSource, line);
+            yield return new WaitForSeconds(line.voice != null ? line.Duration : Mathf.Max(barkSeconds, line.Duration * 0.8f));
             MissionHud.ClearLine();
             barkRoutine = null;
         }
@@ -1070,6 +1082,7 @@ namespace OpenworldCrime.Story.Missions
         private void Cleanup()
         {
             if (barkRoutine != null) { StopCoroutine(barkRoutine); barkRoutine = null; }
+            MissionVoice.Stop(voiceSource);
             StopTracking();
             EndShots();
             RemoveBoatArrow();

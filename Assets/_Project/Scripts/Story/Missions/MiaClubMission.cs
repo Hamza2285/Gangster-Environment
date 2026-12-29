@@ -26,7 +26,7 @@ namespace OpenworldCrime.Story.Missions
         private const string ClubName = "the night club";
 
         // The ride's call, pick-up, chat and drop-off lines (the ride's order: 5 call, 2 pick-up, 4 chat, 3 drop-off).
-        private static readonly string[] RideLines =
+        public static readonly string[] RideLines =
         {
             "MIA:  Jason! Are you free tonight?",
             "JASON:  Depends. What did you have in mind?",
@@ -128,7 +128,7 @@ namespace OpenworldCrime.Story.Missions
             while (true)
             {
                 yield return FreeRoamSeconds(delay);
-                // Rings once its own conditions allow (no stars, no route of his own, no call, ...).
+                // Rings once its own conditions allow (no stars, no call, ...).
                 var retry = new WaitForSeconds(2f);
                 while (PhoneAppGuide.Running || !CanCall() || !miaCall.TryCall()) { yield return retry; while (!PlayerReady()) yield return retry; }
                 while (MiaRideStoryCall.Running) yield return null;

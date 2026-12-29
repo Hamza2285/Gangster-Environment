@@ -5,7 +5,7 @@ namespace OpenworldCrime.Story.Missions
 {
     /// <summary>
     /// Plays Hamza's side mission "Mia's ride" (MiaRideMission, his file, not edited) as a story beat: the story's own lines
-    /// replace the ride's call / pick-up / chat / drop-off lines for this one ride (their voice clips are dropped, subtitles only;
+    /// replace the ride's call / pick-up / chat / drop-off lines for this one ride (the ride finds their recordings in <see cref="StoryVoices"/>;
     /// the failure lines keep their recordings), then everything is put back. A ride counts as done when it reports Mia dropped
     /// off (<see cref="MiaRideMission.OnRideCompleted"/>); any other ending (missed call, failed ride) counts as not done. Plain object owned by the mission that uses it (<see cref="HitListMission"/>).
     /// </summary>
@@ -36,7 +36,7 @@ namespace OpenworldCrime.Story.Missions
 
         /// <summary>
         /// Asks Mia to call now with the story lines. The ride only starts when its own conditions allow (Jason in free roam, no
-        /// stars, no call, no route of his own, ...): returns true once it is ringing; call again later otherwise.
+        /// stars, no call, no other mission's route, ...; his own route does not hold it up): returns true once it is ringing; call again later otherwise.
         /// </summary>
         public bool TryCall()
         {
@@ -48,8 +48,7 @@ namespace OpenworldCrime.Story.Missions
             MiaRideMission.OnRideCompleted -= HandleDone;
             MiaRideMission.OnRideCompleted += HandleDone;
             if (DestinationDoor != null) ride.SetDestination(DestinationDoor, DestinationExit, DestinationName);
-            ride.CallNow();
-            if (MiaRideMission.Running) return true;
+            if (ride.CallForStory()) return true;
             Restore();
             return false;
         }

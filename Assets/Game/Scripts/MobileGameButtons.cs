@@ -128,7 +128,7 @@ public class MobileGameButtons : MonoBehaviour
         actionButton = Add("ACTION", "M_Interact", new Vector2(0.5f, 0f), new Vector2(0f, 330f), 160f, new Color(0.85f, 0.45f, 0.1f, 0.8f), 22,
             () => Free() && !MapOpen() && !GamePlayer.InVehicle && FocusPrompt() != null && !GamePromptShown());
         // On foot, beside the minimap (top left; tapping the minimap opens the full map).
-        besideMinimap.Add(Add("TAXI", "M_Taxi", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20, () => Free() && !MapOpen() && !GamePlayer.InVehicle && TaxiIdle() && !SideActivityLock.Locked));
+        besideMinimap.Add(Add("TAXI", "M_Taxi", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20, () => Free() && !MapOpen() && !GamePlayer.InVehicle && (TaxiIdle() ? TaxiService.CanWhistle : taxi.CanWhistleAgain)));
         besideMinimap.Add(Add("HORN", "M_Horn", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20,
             () => Free() && !MapOpen() && GamePlayer.InVehicle));
         // Hold SWITCH: the character wheel opens; drag onto a character and let go to switch.
@@ -146,7 +146,7 @@ public class MobileGameButtons : MonoBehaviour
         Add("EXIT\nMAP", "M_Cancel", new Vector2(1f, 1f), new Vector2(-110f, -110f), 110f, dark, 20, () => MapOpen() && !TaxiStateIs(TaxiService.State.ChoosingTrip, TaxiService.State.Watching, TaxiService.State.Arriving));   // always while the map is open, except during a taxi ride
 
         // The taxi.
-        Add("GET IN", "M_Enter", new Vector2(0.5f, 0f), new Vector2(0f, 200f), 150f, green, 26, () => TaxiStateIs(TaxiService.State.TaxiWaiting) && !MapOpen() && !GamePlayer.InVehicle);
+        Add("GET IN", "M_Enter", new Vector2(0.5f, 0f), new Vector2(0f, 200f), 150f, green, 26, () => TaxiStateIs(TaxiService.State.TaxiWaiting) && taxi.PlayerAtTaxi && !MapOpen() && !GamePlayer.InVehicle);
         Add("WATCH", "M_Watch", new Vector2(0.5f, 0f), new Vector2(-190f, 200f), 140f, blue, 22, () => TaxiStateIs(TaxiService.State.ChoosingTrip));
         Add("SKIP", "M_Skip", new Vector2(0.5f, 0f), new Vector2(0f, 200f), 140f, green, 22, () => TaxiStateIs(TaxiService.State.ChoosingTrip));
         Add("BACK", "M_Cancel", new Vector2(0.5f, 0f), new Vector2(190f, 200f), 140f, dark, 22, () => TaxiStateIs(TaxiService.State.ChoosingTrip));

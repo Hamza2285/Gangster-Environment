@@ -3107,7 +3107,29 @@ namespace OpenworldCrime.Player
             if (State == newState) return;
             State = newState;
             stateSince = Time.time;
+            HoldBodyToSeat(newState != VehicleInteractionState.OnFoot && newState != VehicleInteractionState.Approaching);
             OnStateChanged?.Invoke(newState);
+        }
+
+        private bool bodyHeld;
+        private RigidbodyInterpolation onFootInterpolation;
+
+        // On foot the body is interpolated for the camera (vThirdPersonCamera). An interpolated body keeps writing its own
+        // old world pose over the seat's, so in a moving vehicle the hidden character trailed further and further behind it (95 m
+        // after the opening chase) and got out from back there, often in the sea. A vehicle carries him without interpolation.
+        private void HoldBodyToSeat(bool hold)
+        {
+            if (bodyHeld == hold || body == null) return;
+            bodyHeld = hold;
+            if (hold)
+            {
+                onFootInterpolation = body.interpolation;
+                body.interpolation = RigidbodyInterpolation.None;
+                return;
+            }
+            body.position = transform.position;
+            body.rotation = transform.rotation;
+            body.interpolation = onFootInterpolation;
         }
     }
 }

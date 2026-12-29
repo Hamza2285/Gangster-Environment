@@ -299,8 +299,10 @@ namespace Invector.vCamera
         private void SmoothTargetBody()
         {
             if (!updateEveryFrame || currentTarget == interpolatedTarget) return;
-            interpolatedTarget = currentTarget;
             var body = currentTarget != null ? currentTarget.GetComponent<Rigidbody>() : null;
+            // Carried by something (a vehicle seat, a posed sequence): interpolation would leave him behind. Once he is free again.
+            if (body != null && body.isKinematic) return;
+            interpolatedTarget = currentTarget;
             if (body != null && body.interpolation == RigidbodyInterpolation.None) body.interpolation = RigidbodyInterpolation.Interpolate;
         }
 
