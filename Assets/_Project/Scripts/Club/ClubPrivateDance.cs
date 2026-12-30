@@ -93,6 +93,14 @@ namespace OpenworldCrime.Club
             RefreshTexts();
         }
 
+        /// <summary>Replaces the camera spot of the dance and the height it looks at; used by the club addon at runtime.</summary>
+        public void ConfigureView(Transform view, float lookHeight)
+        {
+            if (view == null) return;
+            boothCamera = view;
+            cameraLookHeight = Mathf.Max(0f, lookHeight);
+        }
+
         private void RefreshTexts()
         {
             prompt = "Private Dance  $" + price;

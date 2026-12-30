@@ -21,6 +21,10 @@ namespace OpenworldCrime.Club
         [SerializeField, Min(5f)] private float privateDanceSeconds = 18f;
         [Tooltip("The dancer of the private room (inactive; shown by the private dance).")]
         [SerializeField] private GameObject privateDancer;
+        [Tooltip("Camera spot of the private dance (empty: the club scene's own).")]
+        [SerializeField] private Transform privateDanceCamera;
+        [Tooltip("Height above the dancer's feet the camera looks at.")]
+        [SerializeField, Min(0f)] private float privateDanceLookHeight = 0.8f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Hook()
@@ -52,6 +56,7 @@ namespace OpenworldCrime.Club
                 ClubPrivateDance dance = root.GetComponentInChildren<ClubPrivateDance>(true);
                 if (dance == null) continue;
                 dance.Configure(privateDancePrice, privateDanceSeconds, privateDancer);
+                dance.ConfigureView(privateDanceCamera, privateDanceLookHeight);
                 return;
             }
             Debug.LogWarning($"[{nameof(ClubAddon)}] No ClubPrivateDance in '{gameObject.scene.name}'.", this);

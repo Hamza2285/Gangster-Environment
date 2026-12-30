@@ -189,13 +189,11 @@ namespace OpenworldCrime.Club
             graph.Play();
         }
 
-        // Puts the hips on the seat once the pose is applied, then eases the camera to the seat's framing.
+        // Once the pose is applied, eases the camera to the seat's framing (LateUpdate keeps the hips on the seat).
         private IEnumerator FitAndFrame()
         {
             yield return null;
             yield return null;
-            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
-            if (hips != null) SeatedPlayer.transform.position += seatPoint.position - hips.position;
 
             if (cameraPoint == null) yield break;
             Transform cam = gamePlayer.PlayerCamera.transform;
@@ -211,10 +209,22 @@ namespace OpenworldCrime.Club
             fitRoutine = null;
         }
 
+        // Holds the hips on the seat after each frame's animation. The pose takes a while to settle: fitted once at the start,
+        // the player ended up 26 cm deep in the sofa with his legs inside it.
+        private void LateUpdate()
+        {
+            if (!IsSeated || animator == null || seatPoint == null) return;
+            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            if (hips != null) SeatedPlayer.transform.position += seatPoint.position - hips.position;
+        }
+
         /// <summary>Snaps the camera to the seat framing (used behind a fade).</summary>
         public void SnapCamera()
         {
-            if (IsSeated && cameraPoint != null) gamePlayer.PlayerCamera.transform.SetPositionAndRotation(cameraPoint.position, cameraPoint.rotation);
+            if (!IsSeated || cameraPoint == null) return;
+            if (fitRoutine != null) StopCoroutine(fitRoutine); // its camera easing would fight the snap
+            fitRoutine = null;
+            gamePlayer.PlayerCamera.transform.SetPositionAndRotation(cameraPoint.position, cameraPoint.rotation);
         }
 
         private bool IsFemale(PlayerManager player)

@@ -12,6 +12,7 @@ namespace OpenworldCrime.Vehicles
     /// what the player wears instead of the default outfit the copy was built with. When the character wears a model the
     /// posed copy was not built from (e.g. Jason's new model), the copy's own meshes are hidden and a render-only copy of the
     /// character's model (<see cref="CharacterModelCopy"/>, built once per character and kept) is posed like it instead.
+    /// At night the rider gets the character's own soft light too (<see cref="CharacterNightFill"/>).
     /// Runs only when the dummy is switched on / off (OnEnable / OnDisable), never per frame.
     /// </summary>
     [DisallowMultipleComponent]
@@ -47,6 +48,7 @@ namespace OpenworldCrime.Vehicles
                 if (riders[i].pose != null) riders[i].pose.SetActive(i == pick);
             }
             if (seated == null || pick >= riders.Length || riders[pick].pose == null) return;
+            LightLikeCharacter(seated);
             GameObject pose = riders[pick].pose;
             Transform model = CharacterModelCopy.FindModel(seated, out Transform hips);
             if (model != null && !CharacterModelCopy.WearsSameModel(model, hips, pose.transform)) ShowModelCopy(model, hips, pose);
@@ -59,6 +61,17 @@ namespace OpenworldCrime.Vehicles
             hiddenPoseParts.Clear();
             if (shownCopy != null && shownCopy.Root != null) shownCopy.Root.gameObject.SetActive(false);
             shownCopy = null;
+        }
+
+        // At night the characters carry their own soft light (CharacterNightFill). It only reaches their own meshes, which are hidden
+        // while riding, so the rider went dark: he gets the same light with the same settings.
+        private void LightLikeCharacter(Transform character)
+        {
+            var source = character.GetComponentInChildren<CharacterNightFill>(true);
+            if (source == null) return;
+            if (!TryGetComponent(out CharacterNightFill fill)) fill = gameObject.AddComponent<CharacterNightFill>();
+            JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(source), fill);
+            fill.enabled = source.enabled;
         }
 
         // The character's own model, posed like the rider copy, in place of the copy's meshes.

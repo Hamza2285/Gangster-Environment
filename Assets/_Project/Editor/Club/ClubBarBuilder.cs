@@ -18,7 +18,7 @@ namespace OpenworldCrime.EditorTools
     /// scenes (both are put in at runtime: <see cref="ClubAddon"/> when the club loads, GameplayRuntimeAddons for the city):
     /// - Resources/Club/ClubAddon: bartender (casual10_f, light-skinned blonde in a red jacket) behind the counter, the
     ///   "Drink $20" spot with its marker, the glass, the drink camera, the bar HUD (drink counter + messages) and the private
-    ///   room dancer (casual07_f, pink top and skirt) that replaces the booth's swimwear dancer;
+    ///   room dancer (Mia_Street, jean jacket and boots) that replaces the booth's swimwear dancer;
     /// - Resources/Gameplay/DrunkSystem: <see cref="DrunkManager"/>, <see cref="DrunkScreenEffect"/> (with its global volume
     ///   and profile) and <see cref="DrunkMotionEffect"/>;
     /// - the bartender's Animator controller and the glass / drink materials.
@@ -42,7 +42,8 @@ namespace OpenworldCrime.EditorTools
         private const string TalkClipPath = "Assets/_Project/Animations/Story/MissionNpc_Talk.anim";
 
         private const string BartenderModel = "casual10_f";
-        private const string PrivateDancerModel = "casual07_f";
+        private const string PrivateDancerPrefab = "Assets/_Project/Characters/Mia/Mia_Street.prefab";
+        private const string PrivateDancerController = "Assets/_Project/Animations/Club/ClubPrivateDancer.controller"; // ClubDancer with foot IK
         private static readonly string[] DanceStates = { "Arms Hip Hop Dance", "Salsa Dancing", "Snake Hip Hop Dance" };
 
         // Club space. Counter front edge x -13.6, top y 1.30, from z -10 to 0.5; stools at x -13.16.
@@ -54,7 +55,12 @@ namespace OpenworldCrime.EditorTools
         // Behind the counter beside the bartender: the player's face and the glass, the bartender in profile.
         private static readonly Vector3 DrinkCamera = new Vector3(-14.7f, 1.8f, -1.0f);
         private static readonly Vector3 DrinkCameraLook = new Vector3(-13.3f, 1.45f, -2.45f);
-        private static readonly Vector3 BoothDancer = new Vector3(3.25f, 4.4f, -15.0f); // same spot as the scene's booth dancer
+        // On the booth floor (4.36), a step in front of the seated player's feet.
+        private static readonly Vector3 BoothDancer = new Vector3(3.38f, 4.36f, -15.4f);
+        // From the side of the sofa: the dancer from head to boots and the player watching her.
+        private static readonly Vector3 DanceCamera = new Vector3(1.25f, 5.75f, -16.4f);
+        private const float DanceLookHeight = 0.5f; // low, so her boots are above the dance buttons at the bottom of the screen
+        private static readonly Vector3 DanceLight = new Vector3(2.5f, 6.0f, -16.1f);
 
         [MenuItem("Tools/OpenworldCrime/Club/6 Build Bar And Drunk System")]
         public static void BuildMenu() => Debug.Log(BuildAll());
@@ -180,29 +186,12 @@ namespace OpenworldCrime.EditorTools
                 so.FindProperty("drinkClip").objectReferenceValue = drinkClip;
                 so.ApplyModifiedPropertiesWithoutUndo();
 
-                // Private room dancer (shown by the scene's private dance once the addon hands her over)
-                var dancerController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(ClubInteriorBuilder.DancerController);
-                GameObject dancer = NewCharacter(PrivateDancerModel, root.transform, preview, "Private Dancer", BoothDancer, 180f, dancerController);
-                var member = dancer.AddComponent<ClubCrowdMember>();
-                var mso = new SerializedObject(member);
-                mso.FindProperty("animator").objectReferenceValue = dancer.GetComponent<Animator>();
-                SerializedProperty states = mso.FindProperty("states");
-                states.arraySize = DanceStates.Length;
-                for (int i = 0; i < DanceStates.Length; i++) states.GetArrayElementAtIndex(i).stringValue = DanceStates[i];
-                mso.FindProperty("switchInterval").vector2Value = new Vector2(7f, 10f);
-                mso.FindProperty("speedRange").vector2Value = new Vector2(0.9f, 1.0f);
-                mso.FindProperty("isDancer").boolValue = true;
-                mso.ApplyModifiedPropertiesWithoutUndo();
-                dancer.SetActive(false);
-
-                var aso = new SerializedObject(addon);
-                aso.FindProperty("privateDancer").objectReferenceValue = dancer;
-                aso.ApplyModifiedPropertiesWithoutUndo();
+                BuildPrivateDance(root.transform);
 
                 BuildHud(root.transform, bar);
 
                 PrefabUtility.SaveAsPrefabAsset(root, AddonPrefabPath);
-                log.AppendLine($"  club addon: {AddonPrefabPath} (bartender {BartenderModel}, private dancer {PrivateDancerModel})");
+                log.AppendLine($"  club addon: {AddonPrefabPath} (bartender {BartenderModel}, private dancer {PrivateDancerPrefab})");
             }
             finally
             {
@@ -230,6 +219,67 @@ namespace OpenworldCrime.EditorTools
             sm.defaultState = idleState;
             log.AppendLine($"  bartender controller: {BartenderControllerPath}");
             return controller;
+        }
+
+        [MenuItem("Tools/OpenworldCrime/Club/7 Update Private Dancer Only")]
+        public static void UpdatePrivateDance()
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(AddonPrefabPath);
+            try
+            {
+                BuildPrivateDance(root.transform);
+                PrefabUtility.SaveAsPrefabAsset(root, AddonPrefabPath);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+
+        // Private room dancer, her light and the camera spot (used by the scene's private dance once the addon hands them over).
+        private static void BuildPrivateDance(Transform root)
+        {
+            for (int i = root.childCount - 1; i >= 0; i--)
+                if (root.GetChild(i).name.StartsWith("Private Dance")) Object.DestroyImmediate(root.GetChild(i).gameObject);
+
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(PrivateDancerPrefab);
+            var dancer = (GameObject)PrefabUtility.InstantiatePrefab(source, root);
+            dancer.name = "Private Dancer";
+            dancer.transform.localPosition = BoothDancer;
+            dancer.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            var animator = dancer.GetComponent<Animator>();
+            animator.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(PrivateDancerController);
+            animator.applyRootMotion = false;
+            animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            var member = dancer.AddComponent<ClubCrowdMember>();
+            var mso = new SerializedObject(member);
+            mso.FindProperty("animator").objectReferenceValue = animator;
+            SerializedProperty states = mso.FindProperty("states");
+            states.arraySize = DanceStates.Length;
+            for (int i = 0; i < DanceStates.Length; i++) states.GetArrayElementAtIndex(i).stringValue = DanceStates[i];
+            mso.FindProperty("switchInterval").vector2Value = new Vector2(7f, 10f);
+            mso.FindProperty("speedRange").vector2Value = new Vector2(0.9f, 1.0f);
+            mso.FindProperty("isDancer").boolValue = true;
+            mso.ApplyModifiedPropertiesWithoutUndo();
+
+            // A soft light on her front; a child of the dancer, so it is on only while she dances.
+            var lamp = new GameObject("Dance Light").AddComponent<Light>();
+            lamp.transform.SetParent(dancer.transform, false);
+            lamp.transform.position = root.TransformPoint(DanceLight);
+            lamp.type = LightType.Point;
+            lamp.color = new Color(1f, 0.82f, 0.78f);
+            lamp.intensity = 1.1f;
+            lamp.range = 4f;
+            lamp.shadows = LightShadows.None;
+            dancer.SetActive(false);
+
+            var view = new GameObject("Private Dance Camera").transform;
+            view.SetParent(root, false);
+            view.localPosition = DanceCamera;
+            view.localRotation = Quaternion.LookRotation(BoothDancer + Vector3.up * DanceLookHeight - DanceCamera);
+
+            var aso = new SerializedObject(root.GetComponent<ClubAddon>());
+            aso.FindProperty("privateDancer").objectReferenceValue = dancer;
+            aso.FindProperty("privateDanceCamera").objectReferenceValue = view;
+            aso.FindProperty("privateDanceLookHeight").floatValue = DanceLookHeight;
+            aso.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static GameObject NewCharacter(string model, Transform parent, Scene scene, string label, Vector3 position, float yaw, RuntimeAnimatorController controller)
