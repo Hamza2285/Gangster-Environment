@@ -6,7 +6,8 @@ using UnityEngine.UI;
 
 // When the playing character dies: a WASTED screen, then they wake up outside City Hospital with full health and a hospital
 // bill taken from their cash (as much as they have, never below zero). Follows whoever is playing, so it works for every
-// character the switcher can hand control to.
+// character the switcher can hand control to. In the first mission's chase and in a street race there is no hospital: back on
+// his feet on the spot, and the chase or the race starts again.
 public class HospitalRespawn : MonoBehaviour
 {
     [Tooltip("Where the player stands up again, facing away from the hospital doors.")]
@@ -72,8 +73,8 @@ public class HospitalRespawn : MonoBehaviour
         var mission = FindFirstObjectByType<AmbulanceMission>();
         if (mission != null) mission.Abort("You died");
 
-        // In the first mission there is no hospital: a short fade, back on his feet, and the mission restarts at the chase.
-        if (IntroMission.HandlesDeath)
+        // In the first mission and in a race there is no hospital: a short fade, back on his feet, and it starts again.
+        if (IntroMission.HandlesDeath || OpenworldCrime.Racing.RaceManager.HandlesDeath)
         {
             yield return MissionRevive(controller);
             respawning = false;
@@ -160,8 +161,8 @@ public class HospitalRespawn : MonoBehaviour
             yield return null;
             RestoreCombat(controller);
         }
-        // Black until the mission has him back behind the wheel.
-        for (float t = 0f; t < 10f && IntroMission.Restarting; t += Time.unscaledDeltaTime) yield return null;
+        // Black until the mission or the race has him back behind the wheel.
+        for (float t = 0f; t < 10f && (IntroMission.Restarting || OpenworldCrime.Racing.RaceManager.Restarting); t += Time.unscaledDeltaTime) yield return null;
         for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime / 0.4f)
         {
             tint.color = new Color(0f, 0f, 0f, 1f - t);

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
-// What the player wears, owns and can spend. Dresses the character by switching the model's clothing parts, and keeps
+// What the player wears and owns; clothes are paid for with the game's money (MoneyManager). Dresses the character by switching the model's clothing parts, and keeps
 // all of it between sessions. Clothes only change in the clothing store; everywhere else this just wears what was bought.
 public class PlayerWardrobe : MonoBehaviour
 {
@@ -10,10 +10,8 @@ public class PlayerWardrobe : MonoBehaviour
     string Prefix => catalog == null || catalog.characterId == "jason" ? "Wardrobe." : "Wardrobe." + catalog.characterId + ".";
     string EquippedKey => Prefix + "Equipped";
     string OwnedKey => Prefix + "Owned";
-    string CashKey => Prefix + "Cash";
 
     public ClothingCatalog catalog;
-    public int startingCash = 25000;
 
     readonly Dictionary<string, GameObject> parts = new Dictionary<string, GameObject>();
     readonly Dictionary<string, string> equipped = new Dictionary<string, string>();
@@ -22,7 +20,8 @@ public class PlayerWardrobe : MonoBehaviour
     bool ready;
 
     public static PlayerWardrobe Current { get; private set; }
-    public int Cash { get; private set; }
+    // The game's money, the same as the HUD shows.
+    public int Cash => OpenworldCrime.Economy.MoneyManager.Instance != null ? OpenworldCrime.Economy.MoneyManager.Instance.Balance : 0;
     public event System.Action Changed;
 
     // Puts a wardrobe on the player if it has none yet.
@@ -64,7 +63,7 @@ public class PlayerWardrobe : MonoBehaviour
         Load();
         foreach (var category in catalog.categories)
         {
-            if (!equipped.ContainsKey(category.id) || catalog.FindItem(category, equipped[category.id]) == null)
+            if (!equipped.ContainsKey(category.id) || !CanWear(catalog.FindItem(category, equipped[category.id])))
                 equipped[category.id] = WornNow(category);
             foreach (var item in category.items) if (item.starter || item.price == 0) owned.Add(item.id);
             owned.Add(equipped[category.id]);
@@ -89,9 +88,19 @@ public class PlayerWardrobe : MonoBehaviour
     public string ShowingId(string category) => showing.TryGetValue(category, out var id) ? id : null;
     public bool Owns(ClothingCatalog.Item item) => item != null && owned.Contains(item.id);
 
+    // Whether the character's model has every piece of the item. After a change of model the catalog can still list
+    // clothes the new one does not have.
+    public bool CanWear(ClothingCatalog.Item item)
+    {
+        if (item == null) return false;
+        foreach (var part in item.parts) if (!parts.ContainsKey(part)) return false;
+        return true;
+    }
+
     // Try something on without buying it.
     public void Preview(ClothingCatalog.Category category, ClothingCatalog.Item item)
     {
+        if (!CanWear(item)) return;
         var look = new Dictionary<string, string>(showing);
         look[category.id] = item.id;
         Show(look);
@@ -103,16 +112,18 @@ public class PlayerWardrobe : MonoBehaviour
         Show(equipped);
     }
 
-    public enum Result { Bought, Worn, AlreadyWearing, NotEnoughCash }
+    public enum Result { Bought, Worn, AlreadyWearing, NotEnoughCash, DoesNotFit }
 
     public Result BuyOrWear(ClothingCatalog.Category category, ClothingCatalog.Item item)
     {
+        // Never take money for something that would not show.
+        if (!CanWear(item)) return Result.DoesNotFit;
         if (EquippedId(category.id) == item.id && owned.Contains(item.id)) return Result.AlreadyWearing;
         var result = Result.Worn;
         if (!owned.Contains(item.id))
         {
-            if (Cash < item.price) return Result.NotEnoughCash;
-            Cash -= item.price;
+            var money = OpenworldCrime.Economy.MoneyManager.Instance;
+            if (item.price > 0 && (money == null || !money.TrySpend(item.price))) return Result.NotEnoughCash;
             owned.Add(item.id);
             result = Result.Bought;
         }
@@ -126,8 +137,8 @@ public class PlayerWardrobe : MonoBehaviour
 
     public void AddCash(int amount)
     {
-        Cash = Mathf.Max(0, Cash + amount);
-        Save();
+        var money = OpenworldCrime.Economy.MoneyManager.Instance;
+        if (money != null) money.Add(amount);
         Changed?.Invoke();
     }
 
@@ -162,7 +173,6 @@ public class PlayerWardrobe : MonoBehaviour
 
     void Load()
     {
-        Cash = PlayerPrefs.GetInt(CashKey, startingCash);
         foreach (var pair in PlayerPrefs.GetString(EquippedKey, "").Split(';'))
         {
             int split = pair.IndexOf('=');
@@ -177,7 +187,6 @@ public class PlayerWardrobe : MonoBehaviour
         foreach (var pair in equipped) text.Append(pair.Key).Append('=').Append(pair.Value).Append(';');
         PlayerPrefs.SetString(EquippedKey, text.ToString());
         PlayerPrefs.SetString(OwnedKey, string.Join(";", owned));
-        PlayerPrefs.SetInt(CashKey, Cash);
         PlayerPrefs.Save();
     }
 }

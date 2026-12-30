@@ -13,7 +13,8 @@ public class ShowroomEntrance : MonoBehaviour, IPlayerInteractable
     public bool CanInteract(OpenworldCrime.Player.PlayerManager player)
     {
         var travel = ShowroomTravel.Instance;
-        return isActiveAndEnabled && ShopStoryLock.IsOpen(ShopStoryLock.Kind.Showroom) && travel != null && !travel.Busy && !travel.Inside && !GamePlayer.InVehicle;
+        return isActiveAndEnabled && ShopStoryLock.IsOpen(ShopStoryLock.Kind.Showroom) && travel != null && !travel.Busy && !travel.Inside && !GamePlayer.InVehicle
+               && !OpenworldCrime.Police.WantedManager.IsPlayerWanted;   // "Lose the cops first" (WantedDoorNotice)
     }
 
     public void Interact(OpenworldCrime.Player.PlayerManager player)

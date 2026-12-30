@@ -44,6 +44,10 @@ namespace OpenworldCrime.Shops
 
         private ShowroomBuyView view;
         private int nearest = -1;
+
+        /// <summary>Ends the name of every bought car: getting in it is not a theft (CrimeReporter).</summary>
+        public const string BoughtSuffix = " (Bought)";
+
         private bool buying;
         private string lastShown;
         // What the button shows for each catalog entry (from the bay's own card where the catalog does not dress it).
@@ -119,6 +123,9 @@ namespace OpenworldCrime.Shops
                 bay.braking = entry.braking;
                 // Its own model hidden, the exclusive car on the turntable in its place.
                 foreach (Renderer r in bay.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+                // Solid in the new car's shape, not the hidden one's.
+                if (entry.displayPrefab.GetComponentInChildren<Collider>(true) != null)
+                    foreach (Collider c in bay.GetComponentsInChildren<Collider>(true)) if (!c.isTrigger) c.enabled = false;
                 GameObject model = Instantiate(entry.displayPrefab, bay.transform);
                 model.name = entry.displayPrefab.name;
                 model.transform.localPosition = Vector3.zero;
@@ -206,7 +213,9 @@ namespace OpenworldCrime.Shops
                 yield return new WaitForFixedUpdate();
                 var interaction = GamePlayer.Current.transform.GetComponent<PlayerVehicleInteraction>();
                 if (interaction != null && interaction.State == VehicleInteractionState.OnFoot) interaction.EnterInstant(car);
-                OpenworldCrime.Story.Missions.MissionHud.ShowNotice("SHOWROOM", "The " + shownNames[index] + " is yours. Drive safe.", 4f);
+                OpenworldCrime.Story.Missions.MissionHud.ShowNotice("SHOWROOM", "The " + shownNames[index] + " is yours. Call it with the phone's Cars app.", 4f);
+                // Kept for the phone's Cars app; this is his car out in the city now.
+                OwnedCars.Bought(index, shownNames[index], car);
                 OnCarBought?.Invoke(entry, index, car);
             }
             buying = false;
@@ -221,7 +230,7 @@ namespace OpenworldCrime.Shops
         {
             if (entry == null || entry.drivablePrefab == null) return null;
             GameObject go = Instantiate(entry.drivablePrefab, position + Vector3.up * 0.2f, Quaternion.Euler(0f, yaw, 0f));
-            go.name = entry.drivablePrefab.name + " (Bought)";
+            go.name = entry.drivablePrefab.name + BoughtSuffix;
             var paint = go.GetComponent<VehiclePaintVariants>();
             if (paint != null && entry.colourIndex >= 0) paint.ApplyVariant(entry.colourIndex);
             var car = go.GetComponent<RCCVehicleAdapter>();
@@ -248,14 +257,43 @@ namespace OpenworldCrime.Shops
             }
         }
 
+        /// <summary>As <see cref="KerbSpot"/>, but the next free stretch of the kerb when another car (the one the player came
+        /// in, a parked one) already stands there.</summary>
+        public static void FreeKerbSpot(Vector3 near, RCCVehicleAdapter ignore, out Vector3 position, out float yaw)
+        {
+            KerbSpot(near, out position, out yaw);
+            if (SpotFree(position, yaw, ignore)) return;
+            Vector3 along = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+            foreach (float step in new[] { 8f, -8f, 14f, -14f, 21f, -21f })
+            {
+                KerbSpot(position + along * step, out Vector3 at, out float heading);
+                if (!SpotFree(at, heading, ignore)) continue;
+                position = at;
+                yaw = heading;
+                return;
+            }
+        }
+
+        // No car but the traffic (which is sent away) where a car of about 5 x 2.2 m would stand, with a little room around it.
+        private static bool SpotFree(Vector3 at, float yaw, RCCVehicleAdapter ignore)
+        {
+            foreach (Collider hit in Physics.OverlapBox(at + Vector3.up, new Vector3(1.7f, 0.9f, 3.4f), Quaternion.Euler(0f, yaw, 0f), ~0, QueryTriggerInteraction.Ignore))
+            {
+                RCCVehicleAdapter other = hit.GetComponentInParent<RCCVehicleAdapter>();
+                if (other != null && other != ignore && other.GetComponent<TSTrafficAI>() == null) return false;
+            }
+            return true;
+        }
+
         private static RCCVehicleAdapter SpawnOutside(ShowroomCatalog.Entry entry, Transform player)
         {
-            KerbSpot(player.position, out Vector3 at, out float yaw);
+            FreeKerbSpot(player.position, null, out Vector3 at, out float yaw);
             ClearTrafficAround(at, 9f);
             return SpawnCar(entry, at, yaw);
         }
 
-        private static void ClearTrafficAround(Vector3 around, float radius)
+        /// <summary>Sends the traffic away from around a point (a car is about to be put there).</summary>
+        public static void ClearTrafficAround(Vector3 around, float radius)
         {
             float sqr = radius * radius;
             foreach (TSTrafficAI ai in FindObjectsByType<TSTrafficAI>(FindObjectsSortMode.None))

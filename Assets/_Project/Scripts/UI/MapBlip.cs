@@ -36,6 +36,8 @@ namespace OpenworldCrime.UI
         public static event Action<MapBlip> OnBlipRemoved;
 
         public Sprite Icon => icon;
+        /// <summary>The story has opened this place: it is on the maps even while place icons are off (GameMapUI.ShowPlaceIcons).</summary>
+        [NonSerialized] public bool StoryUnlocked;
         public Color IconColour => iconColour;
         public Color BackgroundColour => backgroundColour;
         public float Size => size;

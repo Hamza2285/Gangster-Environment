@@ -139,7 +139,11 @@ namespace OpenworldCrime.DevTools
             var field = typeof(RCCVehicleAdapter).GetField("driverDummy", BindingFlags.Instance | BindingFlags.NonPublic);
             var adapter = vehicle.GetComponent<RCCVehicleAdapter>();
             var dummy = adapter != null && field != null ? field.GetValue(adapter) as GameObject : null;
+#if UNITY_EDITOR
             GameObject npc = driver != null ? driver.EditorSeatedVisual : null;
+#else
+            GameObject npc = null;   // the seated figure is only exposed in the editor
+#endif
             int shown = 0;
             foreach (var r in pvi.GetComponentsInChildren<SkinnedMeshRenderer>()) if (r.enabled && r.gameObject.activeInHierarchy) shown++;
             return $"player dummy {(dummy != null ? dummy.activeInHierarchy.ToString() : "none")}, NPC seated figure {(npc != null ? npc.activeInHierarchy.ToString() : "none")}, real character meshes shown {shown}";

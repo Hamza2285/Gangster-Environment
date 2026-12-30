@@ -100,7 +100,7 @@ public class TaxiHud : MonoBehaviour
 
     public static string FormatFare(float fare)
     {
-        return "$" + fare.ToString("0.00");
+        return "$" + Mathf.RoundToInt(fare).ToString("N0");
     }
 
     void Update()

@@ -17,8 +17,8 @@ namespace OpenworldCrime.Story.Missions
         public enum PlaneState { Parked, Taxiing, Rolling, Airborne, Stopping, Stopped }
 
         [Header("Taxi")]
-        [SerializeField, Min(1f)] private float taxiSpeed = 9f;
-        [SerializeField, Min(5f)] private float turnRate = 35f;
+        [SerializeField, Min(1f)] private float taxiSpeed = 18f;
+        [SerializeField, Min(5f)] private float turnRate = 45f;
         [SerializeField, Min(1f)] private float waypointRadius = 6f;
 
         [Header("Take-off")]
@@ -81,12 +81,14 @@ namespace OpenworldCrime.Story.Missions
             aircraft.SetPower(0.35f);
         }
 
-        /// <summary>Taxis through <paramref name="taxiPath"/>, then takes off towards <paramref name="runwayFar"/>.</summary>
-        public void Begin(Vector3[] taxiPath, Vector3 runwayFar)
+        /// <summary>Taxis through <paramref name="taxiPath"/>, then takes off towards <paramref name="runwayFar"/>
+        /// (<paramref name="rollingAt"/>: already moving at this speed, for a chase that cuts in).</summary>
+        public void Begin(Vector3[] taxiPath, Vector3 runwayFar, float rollingAt = 0f)
         {
             path = taxiPath ?? new Vector3[0];
             runwayEnd = runwayFar;
             next = 0;
+            Speed = Mathf.Max(Speed, rollingAt);
             State = path.Length > 0 ? PlaneState.Taxiing : PlaneState.Rolling;
             aircraft.SetPower(0.6f);
         }
@@ -107,8 +109,9 @@ namespace OpenworldCrime.Story.Missions
             switch (State)
             {
                 case PlaneState.Taxiing:
-                    Speed = Mathf.MoveTowards(Speed, taxiSpeed, 2.5f * dt);
-                    Steer(path[next], position, dt);
+                    // Slower through the corners.
+                    float off = Steer(path[next], position, dt);
+                    Speed = Mathf.MoveTowards(Speed, taxiSpeed * Mathf.Lerp(1f, 0.6f, off / 45f), (off > 12f ? 6f : 3f) * dt);
                     if (Reached(path[next], position) && ++next >= path.Length)
                     {
                         State = PlaneState.Rolling;
@@ -160,13 +163,15 @@ namespace OpenworldCrime.Story.Missions
             return d.magnitude < waypointRadius * 3f && Vector3.Dot(forward, d) < 0f;
         }
 
-        private void Steer(Vector3 target, Vector3 from, float dt)
+        // Returns how far (deg) it still has to turn.
+        private float Steer(Vector3 target, Vector3 from, float dt)
         {
             Vector3 d = target - from;
             d.y = 0f;
-            if (d.sqrMagnitude < 0.01f) return;
+            if (d.sqrMagnitude < 0.01f) return 0f;
             float want = Quaternion.LookRotation(d).eulerAngles.y;
             yaw = Mathf.MoveTowardsAngle(yaw, want, turnRate * dt);
+            return Mathf.Abs(Mathf.DeltaAngle(yaw, want));
         }
 
         private void OnCollisionEnter(Collision collision) => CheckRam(collision);

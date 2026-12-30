@@ -30,6 +30,10 @@ namespace OpenworldCrime.Interiors
         private Transform player;
         private float nextPlayerLookup;
         private Renderer[] renderers;
+
+        /// <summary>Its model hidden whatever the player does (its dot on the map stays).</summary>
+        public bool Hidden { get; set; }
+
         private Renderer arrowRenderer;
 
         private void Awake()
@@ -55,8 +59,8 @@ namespace OpenworldCrime.Interiors
             bool standingOn = player != null && player.gameObject.activeInHierarchy && Flat(player.position, transform.position) < hideWhenPlayerWithin
                               && Mathf.Abs(player.position.y - transform.position.y) < 2f;
             bool arrowOn = !standingOn && (cachedCamera == null || Flat(cachedCamera.transform.position, transform.position) > hideArrowWhenCameraWithin);
-            foreach (var r in renderers) if (r != null && r != arrowRenderer && r.enabled == standingOn) r.enabled = !standingOn;
-            if (arrowRenderer != null && arrowRenderer.enabled != arrowOn) arrowRenderer.enabled = arrowOn;
+            foreach (var r in renderers) if (r != null && r != arrowRenderer && r.enabled == (standingOn || Hidden)) r.enabled = !(standingOn || Hidden);
+            if (arrowRenderer != null && arrowRenderer.enabled != (arrowOn && !Hidden)) arrowRenderer.enabled = arrowOn && !Hidden;
             if (standingOn) return;
 
             float t = Time.time;

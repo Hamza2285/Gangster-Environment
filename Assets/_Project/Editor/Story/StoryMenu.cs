@@ -12,10 +12,10 @@ namespace OpenworldCrime.EditorTools.Story
         private static void ResetStory()
         {
             StoryProgress.ResetAll();
-            // Chapters 5 and 6 are not in StoryProgress's own list yet: reset here, and the showroom locked again.
+            // Chapters 5 and 6 are not in StoryProgress's own list yet: reset here, and the showroom and garages locked again.
             StoryProgress.ResetMission(ShowroomRaceMission.MissionId);
             StoryProgress.ResetMission(BetrayalMission.MissionId);
-            LockShowroom();
+            LockShowroomAndGarages();
             Debug.Log("[Story] Reset: the prologue and the opening mission play again on the next ENTER GAME.");
         }
 
@@ -220,7 +220,7 @@ namespace OpenworldCrime.EditorTools.Story
         private static void ResetChapter5()
         {
             StoryProgress.ResetMission(ShowroomRaceMission.MissionId);
-            LockShowroom();
+            LockShowroomAndGarages();
             ShowroomRaceMission mission = Chapter5(false);
             if (mission != null) mission.Abort();
             Debug.Log("[Story] Chapter 5 reset: the Don calls again after the delivery; the showroom is locked.");
@@ -241,7 +241,7 @@ namespace OpenworldCrime.EditorTools.Story
         [MenuItem(Chapter5Menu + "Skip To The Showroom (Play mode)")]
         private static void SkipToChapter5Showroom() => Begin5(ShowroomRaceMission.Checkpoint.Showroom);
 
-        [MenuItem(Chapter5Menu + "Skip To The Paint Shop (Play mode, first showroom car)")]
+        [MenuItem(Chapter5Menu + "Skip To The Garage (Play mode, first showroom car)")]
         private static void SkipToChapter5Paint()
         {
             ShowroomRaceMission mission = Chapter5(true);
@@ -269,7 +269,7 @@ namespace OpenworldCrime.EditorTools.Story
         [MenuItem(Chapter5Menu + "Start The Don's Call (Play mode)", true)]
         [MenuItem(Chapter5Menu + "Skip To The Meeting (Play mode)", true)]
         [MenuItem(Chapter5Menu + "Skip To The Showroom (Play mode)", true)]
-        [MenuItem(Chapter5Menu + "Skip To The Paint Shop (Play mode, first showroom car)", true)]
+        [MenuItem(Chapter5Menu + "Skip To The Garage (Play mode, first showroom car)", true)]
         [MenuItem(Chapter5Menu + "Skip To The Race (Play mode, first showroom car)", true)]
         [MenuItem(Chapter5Menu + "Quit The Race (Play mode, tests losing)", true)]
         private static bool InPlayMode5() => Application.isPlaying;
@@ -283,10 +283,11 @@ namespace OpenworldCrime.EditorTools.Story
             mission.Begin(checkpoint);
         }
 
-        // Chapter 5 opens the showroom (ShopStoryLock's saved key); shut again here (a running scene's door updates on its next load).
-        private static void LockShowroom()
+        // Chapter 5 opens the showroom and the garages (ShopStoryLock's saved keys); shut again here (a running scene's door updates on its next load).
+        private static void LockShowroomAndGarages()
         {
             PlayerPrefs.DeleteKey("Story.ShopUnlocked." + ShopStoryLock.Kind.Showroom);
+            PlayerPrefs.DeleteKey("Story.ShopUnlocked." + ShopStoryLock.Kind.Garage);
             PlayerPrefs.Save();
         }
 
@@ -396,10 +397,10 @@ namespace OpenworldCrime.EditorTools.Story
                 return;
             }
             StoryProgress.ResetAll();
-            // Chapters 5 and 6 are not in StoryProgress's own list yet: reset here, and the showroom locked again.
+            // Chapters 5 and 6 are not in StoryProgress's own list yet: reset here, and the showroom and garages locked again.
             StoryProgress.ResetMission(ShowroomRaceMission.MissionId);
             StoryProgress.ResetMission(BetrayalMission.MissionId);
-            LockShowroom();
+            LockShowroomAndGarages();
             PlayerPrefs.DeleteKey(OpenworldCrime.Economy.SaveManager.PrefsKey);   // the save (money, weapons): $0 and no guns on the next start
             PlayerPrefs.Save();
             Debug.Log("[Story] New game: prologue, opening mission, Chapters 2 to 6 play again; $0 and no guns on the next ENTER GAME.");

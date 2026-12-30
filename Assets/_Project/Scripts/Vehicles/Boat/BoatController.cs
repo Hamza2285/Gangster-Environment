@@ -75,6 +75,8 @@ namespace OpenworldCrime.Vehicles
         [SerializeField, Min(0.5f)] private float maxReverseSpeed = 5f;
         [Tooltip("Thrust acceleration (m/s²) at full throttle.")]
         [SerializeField, Min(0.5f)] private float thrust = 7f;
+        [Tooltip("Reverse thrust multiplier while the hull is partly on a beach (pushing off the sand).")]
+        [SerializeField, Min(1f)] private float beachPushOff = 2.6f;
         [Tooltip("Speed loss in the water with the throttle off (1/s).")]
         [SerializeField, Min(0f)] private float forwardDrag = 0.35f;
         [Tooltip("Sideways slip damping (1/s): high = carves like a keel.")]
@@ -134,6 +136,7 @@ namespace OpenworldCrime.Vehicles
 
         private bool isValid;
         private bool externalInput;
+        private float smoothThrottle;
         private float externalThrottle, externalSteer;
         private float steer;
         private Collider[] colliders = new Collider[0];
@@ -366,16 +369,37 @@ namespace OpenworldCrime.Vehicles
                 body.angularVelocity *= Mathf.Exp(-1.5f * k * dt);
             }
 
-            ReadInput(out float throttle, out float steering);
+            ReadInput(out float throttleTarget, out float steering);
+            // The throttle eases in and out (the buttons are on / off): the boat no longer lurches forward and snaps its
+            // nose up the moment the button is touched. Letting go or reversing still answers quickly.
+            float throttleRate = Mathf.Abs(throttleTarget) < Mathf.Abs(smoothThrottle) || Mathf.Sign(throttleTarget) != Mathf.Sign(smoothThrottle) ? 3f : 1.6f;
+            smoothThrottle = Mathf.MoveTowards(smoothThrottle, throttleTarget, throttleRate * dt);
+            float throttle = externalInput ? throttleTarget : smoothThrottle;
             Throttle = throttle;
-            steer = Mathf.MoveTowards(steer, steering, dt * 3f);
-            if (!PropellerInWater || !IsControlled) return;
+            // Turning in eases a little more gently than it straightens out (the buttons are on / off).
+            steer = Mathf.MoveTowards(steer, steering, dt * (Mathf.Abs(steering) < Mathf.Abs(steer) ? 4f : 2.4f));
+            // Run up onto a beach (part of the hull on the sand), the boat could not back off again: the sand held it against
+            // the plain reverse thrust, and with the bow up the propeller could come out of the water. Reversing while it is
+            // partly in the water pushes off harder, propeller wet or not.
+            // Beached: not afloat, but the stern is still at the water's edge (not a boat left far up on land).
+            bool sternAtWater = water.TryGetSurface(prop, out float edgeSurface) && prop.y < edgeSurface + 1.3f;
+            bool pushOff = !IsFloating && sternAtWater && throttleTarget < 0f && !wrecked;
+            if ((!PropellerInWater && !pushOff) || !IsControlled) return;
 
             // Thrust along the heading (flattened), capped at the top speed each way.
             Vector3 heading = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
             float forwardSpeed = Vector3.Dot(body.linearVelocity, heading);
+            float push = pushOff ? beachPushOff : 1f;
             if ((throttle > 0f && forwardSpeed < maxForwardSpeed) || (throttle < 0f && forwardSpeed > -maxReverseSpeed))
-                body.AddForce(heading * (throttle * thrust), ForceMode.Acceleration);
+                body.AddForce(heading * (throttle * thrust * push), ForceMode.Acceleration);
+            // Off the sand: the hull's grip on the beach held it still against any thrust, so it slides back towards the water
+            // directly (with a little lift so the keel does not dig in).
+            if (pushOff && forwardSpeed > -2.5f)
+            {
+                Vector3 v = body.linearVelocity - heading * (forwardSpeed + 2.5f);
+                v.y = Mathf.Max(v.y, 0.4f);
+                body.linearVelocity = v;
+            }
 
             // Steering: a yaw rate (more with speed; reversed when going backwards), with a lean into the turn and the nose up under power.
             float speed01 = Mathf.Clamp01(Mathf.Abs(forwardSpeed) / maxForwardSpeed);

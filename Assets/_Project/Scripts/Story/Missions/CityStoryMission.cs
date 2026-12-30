@@ -86,7 +86,8 @@ namespace OpenworldCrime.Story.Missions
 
         private void HandlePlayerState(PlayerState state)
         {
-            if (state == PlayerState.Dead && IsRunning && failure == null) failure = "You died";
+            // (A street race just starts again when he dies in it.)
+            if (state == PlayerState.Dead && IsRunning && failure == null && !OpenworldCrime.Racing.RaceManager.HandlesDeath) failure = "You died";
         }
 
         private void HandleBusted()
@@ -100,6 +101,10 @@ namespace OpenworldCrime.Story.Missions
             if (IsRunning && failure == null) failure = reason;
         }
 
+        /// <summary>The Don's job waits at its meeting (see <see cref="DonJobMeeting"/>).</summary>
+        protected IEnumerator WaitAtMeeting(Vector3 meeting, float radius, string objective, string objectiveTalk, float talkRange, params MissionNpc[] crew) =>
+            DonJobMeeting.Wait(PlayerReady, () => driver != null ? Head(driver.transform) : null, meeting, radius, objective, objectiveTalk, talkRange, crew);
+
         // ------------------------------------------------------------------ the player
 
         /// <summary>Jason is played, alive, on foot or driving, with no menu up.</summary>
@@ -108,6 +113,8 @@ namespace OpenworldCrime.Story.Missions
             if (!FindPlayer()) return false;
             if (PlayableCharacter.CurrentId != characterId || GamePlayer.MenuOpen) return false;
             if (playerManager.CurrentState == PlayerState.Dead) return false;
+            // Being arrested: the police still move him to the station.
+            if (OpenworldCrime.Police.WantedManager.Instance != null && OpenworldCrime.Police.WantedManager.Instance.IsBustInProgress) return false;
             return driver.State == VehicleInteractionState.OnFoot || driver.State == VehicleInteractionState.InVehicle;
         }
 
@@ -201,7 +208,7 @@ namespace OpenworldCrime.Story.Missions
         {
             yield return new WaitForSeconds(delay);
             float waited = 0f;
-            while ((PhoneUI.Instance == null || PhoneUI.InCall || !PlayerReady()) && waited < 60f) { waited += 1f; yield return new WaitForSeconds(1f); }
+            while ((PhoneUI.Instance == null || PhoneUI.InCall || MissionHud.PoliceHold || !PlayerReady()) && waited < 60f) { waited += 1f; yield return new WaitForSeconds(1f); }
             if (PhoneUI.Instance == null || lines == null || lines.Length == 0) yield break;
             bool over = false, missed = false;
             PhoneUI.Instance.IncomingCall(new PhoneUI.Contact { name = caller }, PhoneLines(lines), () => over = true, Voices(lines), ringSeconds, () => missed = true);
@@ -273,13 +280,11 @@ namespace OpenworldCrime.Story.Missions
 
         protected void PlayVoice(MissionLine line)
         {
-            if (voiceSource == null) return;
-            voiceSource.Stop();
-            if (line.voice == null) return;
-            voiceSource.clip = line.voice;
-            voiceSource.Play();
-            OnVoiceStarted?.Invoke(voiceSource);
+            MissionVoice.Play(this, ref voiceSource, line);
         }
+
+        /// <summary>Every mission's recordings come through <see cref="MissionVoice"/>, which reports them here.</summary>
+        internal static void VoiceStarted(AudioSource source) => OnVoiceStarted?.Invoke(source);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetVoiceEvent() => OnVoiceStarted = null;
@@ -310,6 +315,57 @@ namespace OpenworldCrime.Story.Missions
             LockPlayer(false);
         }
 
+        /// <summary>A place in the city has just opened (like the gun shop in Chapter 3): a few seconds on its door from the street
+        /// and an "UNLOCKED" banner. Skippable. On foot or in a car, which is held still meanwhile.</summary>
+        protected IEnumerator ShowUnlocked(string title, Vector3 door, Vector3 street, float seconds)
+        {
+            street = Flat3(street);
+            street = street.sqrMagnitude > 0.01f ? street.normalized : Vector3.forward;
+            Vector3 look = door + Vector3.up * 3f;   // the sign over the door too
+            Vector3 from = MissionShotCamera.DoorPosition(door, street, look);
+            yield return ShowUnlockedShot(title, "It's on your map now", from, Vector3.Lerp(from, look, 0.2f), look, seconds);
+        }
+
+        /// <summary><see cref="ShowUnlocked"/> with the camera given: it moves from <paramref name="from"/> to <paramref name="end"/>
+        /// looking at <paramref name="look"/>.</summary>
+        protected IEnumerator ShowUnlockedShot(string title, string subtitle, Vector3 from, Vector3 end, Vector3 look, float seconds)
+        {
+            yield return MissionHud.WhilePolice();
+            if (seconds <= 0f || !PlayerReady()) yield break;
+
+            var vehicle = PlayerVehicle as Component;
+            var controller = vehicle != null ? vehicle.GetComponent<RCC_CarControllerV3>() : null;
+            var body = vehicle != null ? vehicle.GetComponent<Rigidbody>() : null;
+            bool wasKinematic = body != null && body.isKinematic;
+            if (vehicle == null) LockPlayer(true);
+            else PlayerVehicleInteraction.SetExitLock(this, true, "");
+            if (controller != null) controller.canControl = false;
+            if (body != null && !wasKinematic)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.isKinematic = true;
+            }
+
+            MissionHud.SetObjective("");
+            MissionHud.SetCutscene(true);
+            Camera cam = shots.Begin(58f);
+            MissionHud.ShowBanner(title, subtitle, seconds);
+            skipRequested = false;
+            for (float t = 0f; t < seconds && !skipRequested && failure == null; t += Time.deltaTime)
+            {
+                // A slow push in towards the door.
+                Frame(cam, Vector3.Lerp(from, end, Mathf.SmoothStep(0f, 1f, t / seconds)), look);
+                yield return null;
+            }
+            shots.End();
+            MissionHud.SetCutscene(false);
+            if (body != null && !wasKinematic) body.isKinematic = false;
+            if (controller != null) controller.canControl = true;
+            if (vehicle == null) LockPlayer(false);
+            else PlayerVehicleInteraction.SetExitLock(this, false);
+        }
+
         /// <summary>Clears what the mission shows (objective, warning, meter, lines, letterbox).</summary>
         protected void ClearHud()
         {
@@ -326,6 +382,14 @@ namespace OpenworldCrime.Story.Missions
             // Pinned: the GPS neither snaps it to the road nor clears it on arrival.
             if (WaypointSystem.Instance == null) return;
             WaypointSystem.Instance.Pin(point);
+            waypointSet = true;
+        }
+
+        /// <summary>SetWaypoint for every frame, on something that can move (a parked car that gets shoved).</summary>
+        protected void KeepWaypoint(Vector3 point, float moved = 6f)
+        {
+            if (WaypointSystem.Instance == null) return;
+            WaypointSystem.Instance.KeepPinned(point, moved);
             waypointSet = true;
         }
 
@@ -364,6 +428,22 @@ namespace OpenworldCrime.Story.Missions
             cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(d));
         }
 
+        /// <summary>A wide shot at <paramref name="lookAt"/> from <paramref name="position"/>, or from the nearest place beside,
+        /// above or in front of it that sees everybody in <paramref name="cast"/> (a parked car or van may stand in the way).</summary>
+        protected static void FrameWide(Camera cam, Vector3 position, Vector3 lookAt, params Transform[] cast)
+        {
+            if (cam == null) return;
+            Frame(cam, MissionShotCamera.ClearPosition(position, lookAt, cast), lookAt);
+        }
+
+        protected static Transform At(Component who) => who != null ? who.transform : null;
+
+        /// <summary>The street crowd keeps away from the scene around him.</summary>
+        protected static void KeepCrowdAway(MissionNpc npc)
+        {
+            if (npc != null && npc.GetComponent<CrowdKeepClear>() == null) npc.gameObject.AddComponent<CrowdKeepClear>();
+        }
+
         protected static void Face(Transform who, Vector3 point)
         {
             if (who == null) return;
@@ -385,6 +465,17 @@ namespace OpenworldCrime.Story.Missions
             existing.SetActive(false);
             existing.SetActive(true);
             return existing;
+        }
+
+        /// <summary>The marker and the GPS show the goal while he is in the vehicle, and the vehicle itself while he is out of it.</summary>
+        protected void GuideTo(ref bool showsGoal, bool aboard, ref GameObject marker, GameObject prefab, Vector3 goal, Transform vehicle)
+        {
+            if (vehicle == null) return;
+            KeepWaypoint(aboard ? goal : vehicle.position);
+            if (aboard == showsGoal) return;
+            showsGoal = aboard;
+            marker = ShowMarker(marker, prefab, aboard ? goal : vehicle.position);
+            if (!aboard && marker != null) marker.transform.SetParent(vehicle, true);
         }
 
         protected static void HideMarker(GameObject marker)
@@ -418,8 +509,20 @@ namespace OpenworldCrime.Story.Missions
         protected static Vector3 Ground(Vector3 point)
         {
             const int groundMask = ~((1 << 2) | (1 << 19));   // not Ignore Raycast, not vehicles
-            return Physics.Raycast(point + Vector3.up * 3f, Vector3.down, out RaycastHit hit, 10f, groundMask, QueryTriggerInteraction.Ignore) ? hit.point : point;
+            int count = Physics.RaycastNonAlloc(point + Vector3.up * 3f, Vector3.down, GroundHits, 10f, groundMask, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                RaycastHit hit = GroundHits[i];
+                // Somebody standing there (a passer-by, Jason himself) is not the ground.
+                if (hit.distance >= best || hit.rigidbody != null || hit.collider is CapsuleCollider || hit.collider is CharacterController) continue;
+                best = hit.distance;
+                point = hit.point;
+            }
+            return point;
         }
+
+        private static readonly RaycastHit[] GroundHits = new RaycastHit[16];
 
         protected static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
         protected static Vector3 Flat3(Vector3 v) { v.y = 0f; return v; }

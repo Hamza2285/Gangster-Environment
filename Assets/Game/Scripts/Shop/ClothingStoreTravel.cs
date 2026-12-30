@@ -93,6 +93,10 @@ public class ClothingStoreTravel : MonoBehaviour
             yield break;
         }
 
+        // The store's baked light probes only count once the loaded sets are joined; without it everyone and every small prop
+        // inside is lit by the city's nearest probe. Done while the screen is closed, so the short pause is not seen.
+        LightProbes.Tetrahedralize();
+
         DressPlayer();
         Inside = true;
         // Hides the minimap and keeps the taxi away while inside.
@@ -122,6 +126,7 @@ public class ClothingStoreTravel : MonoBehaviour
         {
             var unloading = SceneManager.UnloadSceneAsync(loadedStore);
             while (unloading != null && !unloading.isDone) yield return null;
+            LightProbes.Tetrahedralize();
         }
         Inside = false;
         GamePlayer.MenuOpen = false;

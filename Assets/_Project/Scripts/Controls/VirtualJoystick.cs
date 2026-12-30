@@ -144,6 +144,13 @@ namespace OpenworldCrime.Controls
 
         private void Update()
         {
+            // A mission, cutscene or menu taking the player over ends a sprint lock / held sprint: when the controls came back
+            // he kept running on his own (the stick stayed locked forward and the retry below switched the sprint on again).
+            if ((sprintLocked || sprinting) && OnFootControlTaken())
+            {
+                engaged = false;
+                ResetStick();
+            }
             UpdateSprintLockIcon();
             if (sprinting) FindController();
             if (SprintButtonHeld != sprinting && (SprintButtonHeld || !zoneSprint)) SetSprint(zoneSprint || SprintButtonHeld);
@@ -152,6 +159,17 @@ namespace OpenworldCrime.Controls
             nextSprintTry = Time.unscaledTime + SprintRetryInterval;
             CrossPlatformInputManager.SetButtonDown(sprintButtonName);
             CrossPlatformInputManager.SetButtonUp(sprintButtonName);
+        }
+
+        private OpenworldCrime.Player.PlayerManager manager;
+        private bool OnFootControlTaken()
+        {
+            if (OpenworldCrime.Story.Missions.MissionHud.IsCutsceneOn) return true;
+            var player = GamePlayer.Current;
+            if (player == null) return false;
+            if (manager == null || !manager.isActiveAndEnabled) manager = player.transform.GetComponentInParent<OpenworldCrime.Player.PlayerManager>();
+            if (manager != null && manager.IsInVehicle) return false;
+            return !player.ControlEnabled || manager != null && manager.IsInputLocked;
         }
 
         private bool engaged;   // this touch belongs to the stick (fixed stick: it started on or near it)

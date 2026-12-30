@@ -273,9 +273,52 @@ namespace Invector.vCamera
             }
         }
 
+        // The camera used to move only on physics steps while the screen draws every frame: whenever the frame rate was not
+        // a whole multiple of the physics rate (a phone dipping under 60, the editor) some frames had two steps and some none,
+        // so the view stuttered while running or driving. It now moves every frame (after the character), and the played
+        // character's rigidbody is interpolated so its drawn position is smooth too.
+        [Tooltip("Move the camera every frame (smooth) instead of on physics steps.")]
+        public bool updateEveryFrame = true;
+
+        protected float CamDt => updateEveryFrame ? Time.deltaTime : Time.fixedDeltaTime;
+        protected Vector3 CamPosition => updateEveryFrame ? transform.position : selfRigidbody.position;
+        private Transform interpolatedTarget;
+
+        protected void SetCamPosition(Vector3 position)
+        {
+            if (updateEveryFrame) transform.position = position;
+            else selfRigidbody.MovePosition(position);
+        }
+
+        protected void SetCamRotation(Quaternion rotation)
+        {
+            if (updateEveryFrame) transform.rotation = rotation;
+            else selfRigidbody.MoveRotation(rotation);
+        }
+
+        private void SmoothTargetBody()
+        {
+            if (!updateEveryFrame || currentTarget == interpolatedTarget) return;
+            var body = currentTarget != null ? currentTarget.GetComponent<Rigidbody>() : null;
+            // Carried by something (a vehicle seat, a posed sequence): interpolation would leave him behind. Once he is free again.
+            if (body != null && body.isKinematic) return;
+            interpolatedTarget = currentTarget;
+            if (body != null && body.interpolation == RigidbodyInterpolation.None) body.interpolation = RigidbodyInterpolation.Interpolate;
+        }
+
         public virtual void FixedUpdate()
         {
+            if (!updateEveryFrame) MoveCamera();
+        }
 
+        public virtual void LateUpdate()
+        {
+            if (updateEveryFrame) MoveCamera();
+        }
+
+        protected virtual void MoveCamera()
+        {
+            SmoothTargetBody();
             if (mainTarget == null || targetLookAt == null || currentState == null || lerpState == null || !isInit || isFreezed)
             {
                 return;
@@ -789,10 +832,10 @@ namespace Invector.vCamera
                 return;
             }
 
-            transformWeight = Mathf.Clamp(transformWeight += Time.fixedDeltaTime * startSmoothFactor, 0f, 1f);
+            transformWeight = Mathf.Clamp(transformWeight += CamDt * startSmoothFactor, 0f, 1f);
             if (useSmooth)
             {
-                currentState.Slerp(lerpState, smoothBetweenState * Time.fixedDeltaTime);
+                currentState.Slerp(lerpState, smoothBetweenState * CamDt);
             }
             else
             {
@@ -802,17 +845,17 @@ namespace Invector.vCamera
             if (currentState.useZoom)
             {
                 currentZoom = Mathf.Clamp(currentZoom, currentState.minDistance, currentState.maxDistance);
-                distance = useSmooth ? Mathf.Lerp(distance, currentZoom, lerpState.smooth * Time.fixedDeltaTime) : currentZoom;
+                distance = useSmooth ? Mathf.Lerp(distance, currentZoom, lerpState.smooth * CamDt) : currentZoom;
             }
             else
             {
-                distance = useSmooth ? Mathf.Lerp(distance, currentState.defaultDistance, lerpState.smooth * Time.fixedDeltaTime) : currentState.defaultDistance;
+                distance = useSmooth ? Mathf.Lerp(distance, currentState.defaultDistance, lerpState.smooth * CamDt) : currentState.defaultDistance;
                 currentZoom = currentState.defaultDistance;
             }
 
             targetCamera.fieldOfView = currentState.fov;
-            cullingDistance = Mathf.Lerp(cullingDistance, currentZoom, smoothBetweenState * Time.fixedDeltaTime);
-            currentSwitchRight = Mathf.Lerp(currentSwitchRight, switchRight, smoothSwitchSide * Time.fixedDeltaTime);
+            cullingDistance = Mathf.Lerp(cullingDistance, currentZoom, smoothBetweenState * CamDt);
+            currentSwitchRight = Mathf.Lerp(currentSwitchRight, switchRight, smoothSwitchSide * CamDt);
             var camDir = (currentState.forward * targetLookAt.forward) + ((currentState.right * currentSwitchRight) * targetLookAt.right);
 
             camDir = camDir.normalized;
@@ -820,7 +863,19 @@ namespace Invector.vCamera
             var targetPos = new Vector3(currentTarget.position.x, currentTarget.position.y, currentTarget.position.z) + currentTarget.transform.up * offSetPlayerPivot;
             currentTargetPos = targetPos;
             desired_cPos = targetPos + currentTarget.transform.up * currentState.height;
-            current_cPos = firstUpdated ? targetPos + currentTarget.transform.up * currentHeight : Vector3.SmoothDamp(current_cPos, targetPos + currentTarget.transform.up * currentHeight, ref cameraVelocityDamp, lerpState.smoothDamp * Time.fixedDeltaTime);
+            Vector3 followPoint = targetPos + currentTarget.transform.up * currentHeight;
+            if (firstUpdated) current_cPos = followPoint;
+            else if (updateEveryFrame)
+            {
+                // Every frame: sideways and forwards the camera stays locked to the (interpolated, so already smooth) character,
+                // so uneven frame times cannot make it surge and lag (any smoothing there shook the view while running, since
+                // its lag changed with every frame's length). Up and down it still eases, so kerbs and steps do not jolt it.
+                float followTime = Mathf.Max(0.0001f, lerpState.smoothDamp * Time.fixedDeltaTime * 2f);
+                float y = Mathf.Lerp(current_cPos.y, followPoint.y, 1f - Mathf.Exp(-Time.deltaTime / followTime));
+                current_cPos = new Vector3(followPoint.x, y, followPoint.z);
+                cameraVelocityDamp = Vector3.zero;
+            }
+            else current_cPos = Vector3.SmoothDamp(current_cPos, followPoint, ref cameraVelocityDamp, lerpState.smoothDamp * Time.fixedDeltaTime);
             firstUpdated = false;
             RaycastHit hitInfo;
 
@@ -836,7 +891,7 @@ namespace Invector.vCamera
             }
             else
             {
-                cullingHeight = useSmooth ? Mathf.Lerp(cullingHeight, currentState.cullingHeight, smoothBetweenState * Time.fixedDeltaTime) : currentState.cullingHeight;
+                cullingHeight = useSmooth ? Mathf.Lerp(cullingHeight, currentState.cullingHeight, smoothBetweenState * CamDt) : currentState.cullingHeight;
             }
             //Check if desired target position is not blocked            
             if (CullingRayCast(desired_cPos, oldPoints, out hitInfo, currentZoom + 0.2f, cullingLayer, Color.blue))
@@ -853,7 +908,7 @@ namespace Invector.vCamera
             }
             else
             {
-                currentHeight = useSmooth ? Mathf.Lerp(currentHeight, currentState.height, smoothBetweenState * Time.fixedDeltaTime) : currentState.height;
+                currentHeight = useSmooth ? Mathf.Lerp(currentHeight, currentState.height, smoothBetweenState * CamDt) : currentState.height;
             }
 
             if (cullingDistance < distance)
@@ -874,9 +929,9 @@ namespace Invector.vCamera
             float _mouseY = Mathf.LerpAngle(mouseYStart, mouseY, transformWeight);
             float _mouseX = Mathf.LerpAngle(mouseXStart, mouseX, transformWeight);
             Quaternion newRot = Quaternion.Euler(_mouseY + offsetMouse.y, _mouseX + offsetMouse.x, 0);
-            targetLookAt.rotation = useSmooth ? Quaternion.Lerp(targetLookAt.rotation, newRot, smoothCameraRotation * Time.fixedDeltaTime) : newRot;
-            selfRigidbody.MovePosition(Vector3.Lerp(startPosition, current_cPos + (camDir * (distance)), transformWeight));
-            var rotation = Quaternion.LookRotation((lookPoint) - selfRigidbody.position);
+            targetLookAt.rotation = useSmooth ? Quaternion.Lerp(targetLookAt.rotation, newRot, smoothCameraRotation * CamDt) : newRot;
+            SetCamPosition(Vector3.Lerp(startPosition, current_cPos + (camDir * (distance)), transformWeight));
+            var rotation = Quaternion.LookRotation((lookPoint) - CamPosition);
 
             if (lockTarget)
             {
@@ -887,7 +942,7 @@ namespace Invector.vCamera
                     var collider = lockTarget.GetComponent<Collider>();
                     if (collider != null)
                     {
-                        var point = (collider.bounds.center + Vector3.up * heightOffset) - selfRigidbody.position;
+                        var point = (collider.bounds.center + Vector3.up * heightOffset) - CamPosition;
                         var euler = Quaternion.LookRotation(point).eulerAngles - rotation.eulerAngles;
                         if (isNewTarget)
                         {
@@ -909,15 +964,15 @@ namespace Invector.vCamera
             }
             else
             {
-                lookTargetAdjust.x = Mathf.LerpAngle(lookTargetAdjust.x, 0, currentState.smooth * Time.fixedDeltaTime);
-                lookTargetAdjust.y = Mathf.LerpAngle(lookTargetAdjust.y, 0, currentState.smooth * Time.fixedDeltaTime);
-                lookTargetAdjust.z = Mathf.LerpAngle(lookTargetAdjust.z, 0, currentState.smooth * Time.fixedDeltaTime);
+                lookTargetAdjust.x = Mathf.LerpAngle(lookTargetAdjust.x, 0, currentState.smooth * CamDt);
+                lookTargetAdjust.y = Mathf.LerpAngle(lookTargetAdjust.y, 0, currentState.smooth * CamDt);
+                lookTargetAdjust.z = Mathf.LerpAngle(lookTargetAdjust.z, 0, currentState.smooth * CamDt);
                 //lookTargetAdjust = Quaternion.LerpUnclamped(lookTargetAdjust, Quaternion.Euler(Vector3.zero), 1 * Time.deltaTime);
             }
             var _euler = rotation.eulerAngles + lookTargetAdjust;
             _euler.z = 0;
             var _rot = Quaternion.Euler(_euler + currentState.rotationOffSet);
-            selfRigidbody.MoveRotation(Quaternion.Lerp(startRotation, _rot, transformWeight));
+            SetCamRotation(Quaternion.Lerp(startRotation, _rot, transformWeight));
             movementSpeed = Vector2.zero;
         }
 

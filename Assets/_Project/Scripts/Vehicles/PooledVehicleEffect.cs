@@ -70,10 +70,10 @@ namespace OpenworldCrime.Vehicles
             RefreshEnabled();
         }
 
-        public void PlayOneShot(AudioClip clip)
+        public void PlayOneShot(AudioClip clip, float volume = 1f)
         {
             if (clip == null || oneShotSource == null) return;
-            oneShotSource.PlayOneShot(clip);
+            oneShotSource.PlayOneShot(clip, volume);
         }
 
         /// <summary>Stops emitting where it is and goes back to the pool once the last particles have had time to die.</summary>

@@ -295,6 +295,8 @@ public sealed class RoadNetwork
         return new RoadPoint { lane = lane, index = index, position = pts[index], direction = dir.normalized, sqrDistance = sqrDistance };
     }
 
+    const float BothDirections = 22f;
+
     // Nearest point on every lane within radius of the position (both travel directions of a road).
     List<RoadPoint> Candidates(Vector3 position, float radius, bool includeRouteOnly = false)
     {
@@ -313,7 +315,14 @@ public sealed class RoadNetwork
             }
             if (bestIndex >= 0 && best <= limit) list.Add(MakePoint(l, bestIndex, best));
         }
-        if (list.Count == 0 && TryFindNearest(position, out RoadPoint nearest, includeRouteOnly)) list.Add(nearest);
+        if (list.Count == 0 && TryFindNearest(position, out RoadPoint nearest, includeRouteOnly))
+        {
+            // Off the roads: every lane about as near as the nearest one, so both travel directions of that road count (with
+            // only one, the way there could be a loop round the block just to arrive from the other side).
+            float far = Mathf.Sqrt(nearest.sqrDistance) + BothDirections;
+            if (far > radius) list = Candidates(position, far, includeRouteOnly);
+            if (list.Count == 0) list.Add(nearest);
+        }
         return list;
     }
 

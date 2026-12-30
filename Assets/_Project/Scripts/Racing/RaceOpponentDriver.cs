@@ -69,8 +69,11 @@ namespace OpenworldCrime.Racing
 
         private void SetInputs(float throttle, float brake, float steer, float handbrake)
         {
-            car.throttleInput = throttle;
-            car.brakeInput = brake;
+            // In reverse gear RCC's gas pedal drives backwards and its brake pedal stops the car. RCC swaps them for the player's
+            // own input only; without it a car that once backed out of a crash stayed in reverse for the rest of the race.
+            bool reverse = car.direction == -1;
+            car.throttleInput = reverse ? brake : throttle;
+            car.brakeInput = reverse ? throttle : brake;
             car.steerInput = steer;
             car.handbrakeInput = handbrake;
         }

@@ -1,16 +1,19 @@
 using System.Collections;
 using OpenworldCrime.Economy;
 using OpenworldCrime.Player;
+using OpenworldCrime.Shops;
 using OpenworldCrime.UI;
 using OpenworldCrime.Vehicles;
 using UnityEngine;
 
-// The repair garage at a petrol station (the Garage model's service bay). A glowing ring with a wrench marks the spot in
+// The garage at a petrol station (the Garage model's service bay): repairs and paint. A glowing ring with a wrench marks the spot in
 // front of the shutter while the player drives a car nearby. Stopping the car in it starts the repair: the car lines up,
 // the shutter rolls up, the car drives itself in, the shutter comes down, the damage is fixed (health, smoke and fire,
 // dents) and paid for, the shutter rolls up again and the car drives out nose first; then the player has it back.
-// The player cannot get out during it, and a fixed camera outside shows it. Set up by Game > Garages > Set Up Petrol
-// Station Garages.
+// A car with no damage gets a new colour instead: a panel with the colours, then the same trip through the bay, and it comes
+// out in the new paint. In Chapter 5 the Don pays for that (SetPaintSponsor). Shut, with no ring or map icon, until Chapter 5
+// opens it (ShopStoryLock). The player cannot get out during it, and a fixed camera outside shows it. Set up by Game >
+// Garages > Set Up Petrol Station Garages.
 [DisallowMultipleComponent]
 public class GarageRepairShop : MonoBehaviour
 {
@@ -21,6 +24,8 @@ public class GarageRepairShop : MonoBehaviour
 
     [Tooltip("What a repair costs ($). Only a damaged car is taken in; without the cash the shutter stays down.")]
     public int repairPrice = 500;
+    [Tooltip("What a new colour costs ($).")]
+    public int paintPrice = 500;
 
     [Header("Entry marker")]
     [Tooltip("Distance of the marker's centre from the shutter, outside (m).")]
@@ -53,6 +58,52 @@ public class GarageRepairShop : MonoBehaviour
     public AudioClip repairSound;
 
     public static bool Busy { get; private set; }
+
+    /// <summary>A car has come out in a new colour: the car and the colour index.</summary>
+    public static event System.Action<RCCVehicleAdapter, int> OnCarPainted;
+
+    // Who pays for the paint of one car, set and cleared by the story (nobody: the player pays).
+    static string paintSponsor;
+    static RCCVehicleAdapter sponsoredCar;
+
+    /// <summary>Somebody else pays for painting this car (and for any dents), until cleared with null.</summary>
+    public static void SetPaintSponsor(string who, RCCVehicleAdapter car)
+    {
+        paintSponsor = string.IsNullOrEmpty(who) ? null : who;
+        sponsoredCar = paintSponsor != null ? car : null;
+    }
+
+    static bool PoliceHold(RCCVehicleAdapter car) => Sponsored(car) && OpenworldCrime.Police.WantedManager.IsPlayerWanted;
+
+    static bool Sponsored(RCCVehicleAdapter car) => paintSponsor != null && car != null && car == sponsoredCar;
+
+    /// <summary>The garage nearest to a point (null when the scene has none).</summary>
+    public static GarageRepairShop Nearest(Vector3 point)
+    {
+        GarageRepairShop best = null;
+        foreach (var garage in FindObjectsByType<GarageRepairShop>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            if (garage.ready && (best == null || Flat(garage.doorCenter - point) < Flat(best.doorCenter - point))) best = garage;
+        return best;
+    }
+
+    /// <summary>The middle of the shutter, and the way out from it to the forecourt.</summary>
+    public Vector3 DoorCenter => doorCenter;
+    public Vector3 Outward => outward;
+    /// <summary>The colour panel is up.</summary>
+    public bool Choosing => paintKit != null && paintKit.View != null && paintKit.View.IsShown;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        Busy = false;
+        OnCarPainted = null;
+        paintSponsor = null;
+        sponsoredCar = null;
+    }
+
+    GaragePaintKit paintKit;         // colour panel, spray mist and sound; made the first time they are needed
+    RCCVehicleAdapter panelCar;
+    bool freedCursor;
 
     Vector3 doorCenter, outward, side;
     float doorWidth, doorHeight, doorBottom;
@@ -154,6 +205,7 @@ public class GarageRepairShop : MonoBehaviour
     void OnDisable()
     {
         if (running) Release(null, null, null, false, false);
+        HidePanel();
         if (ring != null) ring.gameObject.SetActive(false);
         if (wrench != null) wrench.gameObject.SetActive(false);
     }
@@ -163,14 +215,20 @@ public class GarageRepairShop : MonoBehaviour
         if (!ready || running) return;
         var car = PlayerCar(out var rcc);
         Vector3 marker = MarkerCenter;
-        bool near = car != null && !Busy && Flat(car.transform.position - marker) < showDistance;
+        bool near = car != null && !Busy && Flat(car.transform.position - marker) < showDistance && ShopStoryLock.IsOpen(ShopStoryLock.Kind.Garage);
         UpdateMarker(near, marker);
-        if (!near) { stoppedFor = 0f; return; }
+        if (!near) { stoppedFor = 0f; HidePanel(); return; }
 
         float distance = Flat(rcc.transform.position - marker);
         if (distance > markerRadius + 3f) armed = true;
         bool inside = distance < markerRadius;
-        if (inside && !wasInside && armed) Message("Garage: stop here to repair your car ($" + repairPrice + ")", 3f);
+        if (inside && wrench != null) wrench.gameObject.SetActive(false);   // it would fill the screen
+        if (inside && !wasInside && armed)
+            Message(Sponsored(car) ? "Garage: stop here to paint your car" : "Garage: stop here for repairs ($" + repairPrice + ") or a new colour ($" + paintPrice + ")", 3f);
+        // The panel stays up while the car is in the ring (rolling a little does not close it).
+        // A mission's paint job waits while the police chase him.
+        if (Choosing && PoliceHold(car)) { HidePanel(); armed = true; }
+        if (Choosing && (car != panelCar || distance > markerRadius + 1f || GamePlayer.MenuOpen)) HidePanel();
         wasInside = inside;
         var body = rcc.GetComponent<Rigidbody>();
         float speed = body != null ? body.linearVelocity.magnitude : Mathf.Abs(rcc.speed) / 3.6f;
@@ -204,14 +262,16 @@ public class GarageRepairShop : MonoBehaviour
 
     // ---- The sequence -------------------------------------------------------------------------------------------------
 
-    // Stopped in the ring: a damaged car is taken in once paid for. Either way the ring needs leaving before the next go.
+    // Stopped in the ring: a damaged car is taken in once paid for, any other gets the colour panel. Either way the ring needs
+    // leaving before the next go.
     void TryStart(RCCVehicleAdapter car, RCC_CarControllerV3 rcc)
     {
         stoppedFor = 0f;
+        if (PoliceHold(car)) { Message("Lose the cops first", 2f); return; }
         armed = false;
-        if (!NeedsRepair(rcc))
+        if (Sponsored(car) || !NeedsRepair(rcc))
         {
-            Message("Your car doesn't need any repairs", 2.5f);
+            if (!ShowPanel(car)) Message("Your car doesn't need any repairs", 2.5f);
             return;
         }
         var money = MoneyManager.Instance;
@@ -221,7 +281,55 @@ public class GarageRepairShop : MonoBehaviour
             return;
         }
         FoodStall.MoneyPopup.Show("-$" + repairPrice);
-        StartCoroutine(Repair(car, rcc));
+        StartCoroutine(Repair(car, rcc, -1));
+    }
+
+    // The colours this car can wear. False when it has none.
+    bool ShowPanel(RCCVehicleAdapter car)
+    {
+        var paint = car.GetComponent<VehiclePaintVariants>();
+        if (paint == null || paint.Count < 2) return false;
+        if (paintKit == null)
+        {
+            var prefab = Resources.Load<GaragePaintKit>(GaragePaintKit.PrefabResource);
+            if (prefab == null) { Debug.LogWarning("[GarageRepairShop] No '" + GaragePaintKit.PrefabResource + "' in Resources: cars cannot be painted."); return false; }
+            paintKit = Instantiate(prefab, transform);
+            paintKit.name = prefab.name;
+            paintKit.View.OnColourChosen += HandleColourChosen;
+            paintKit.View.OnClosed += HidePanel;
+        }
+        panelCar = car;
+        // With a mouse the colours need the cursor.
+        if (Cursor.lockState == CursorLockMode.Locked) { GamePlayer.Current.LockCursor(false); freedCursor = true; }
+        paintKit.View.Show(paint, Sponsored(car) ? "PAID BY " + paintSponsor : "$" + paintPrice.ToString("N0") + " A COAT");
+        return true;
+    }
+
+    void HidePanel()
+    {
+        if (Choosing) paintKit.View.Hide();
+        panelCar = null;
+        if (!freedCursor) return;
+        freedCursor = false;
+        if (GamePlayer.Current != null && !GamePlayer.MenuOpen) GamePlayer.Current.LockCursor(true);
+    }
+
+    void HandleColourChosen(int colour)
+    {
+        var car = panelCar;
+        if (running || Busy || car == null) return;
+        if (!Sponsored(car))
+        {
+            var money = MoneyManager.Instance;
+            if (money == null || !money.TrySpend(paintPrice))
+            {
+                Message("Not enough cash: a coat of paint costs $" + paintPrice, 3f);
+                return;
+            }
+            FoodStall.MoneyPopup.Show("-$" + paintPrice);
+        }
+        HidePanel();
+        StartCoroutine(Repair(car, car.GetComponent<RCC_CarControllerV3>(), colour));
     }
 
     static bool NeedsRepair(RCC_CarControllerV3 rcc)
@@ -232,14 +340,16 @@ public class GarageRepairShop : MonoBehaviour
         return health == null;   // nothing to tell by: repair anyway
     }
 
-    IEnumerator Repair(RCCVehicleAdapter car, RCC_CarControllerV3 rcc)
+    // Through the bay: repaired, and in a new colour when one was chosen (colour >= 0).
+    IEnumerator Repair(RCCVehicleAdapter car, RCC_CarControllerV3 rcc, int colour)
     {
+        bool painting = colour >= 0;
         running = true;
         Busy = true;
         armed = false;
         stoppedFor = 0f;
         UpdateMarker(false, Vector3.zero);
-        PlayerVehicleInteraction.SetExitLock(this, true, "Wait for the repair to finish");
+        PlayerVehicleInteraction.SetExitLock(this, true, painting ? "Wait for the paint to dry" : "Wait for the repair to finish");
 
         // Poses first (the ground under them, before the car stops being a moving body).
         float lift = Mathf.Clamp(rcc.transform.position.y - GroundHeight(rcc.transform.position, rcc.transform.position.y + 1f, 4f), 0f, 2f);
@@ -267,7 +377,7 @@ public class GarageRepairShop : MonoBehaviour
         rolled = 0f;
 
         TakeCamera();
-        Message("Garage: repairing your car  -$" + repairPrice, 3f);
+        Message(painting ? "Garage: painting your car" : "Garage: repairing your car  -$" + repairPrice, 3f);
         VehicleSpeedReadout.Suppressed = true;
 
         yield return Move(rcc.transform, body, lineUp, facingIn, lineUpSeconds);
@@ -276,12 +386,19 @@ public class GarageRepairShop : MonoBehaviour
         yield return Shutter(false);
 
         // Behind the closed shutter: fixed, and turned round to drive out nose first.
-        Play(repairSound);
+        if (painting) paintKit.Spray(parked + Vector3.up * 1.2f);
+        else Play(repairSound);
         float until = Time.time + repairSeconds;
         while (Time.time < until) yield return null;
         FixCar(rcc, health);
         Place(rcc.transform, body, parked, facingOut);
-        Message("Car repaired", 2.5f);
+        if (painting)
+        {
+            var paint = car.GetComponent<VehiclePaintVariants>();
+            if (paint != null) paint.ApplyVariant(colour);
+            OpenworldCrime.Shops.OwnedCars.Painted(car, colour);   // the phone's Cars app brings it in this colour
+        }
+        Message(painting ? "Fresh paint. Looks fast." : "Car repaired", 2.5f);
 
         yield return Shutter(true);
         yield return Move(rcc.transform, body, outside, facingOut, Vector3.Distance(parked, outside) / driveSpeed);
@@ -289,6 +406,7 @@ public class GarageRepairShop : MonoBehaviour
         yield return Shutter(false);
         running = false;
         Busy = false;
+        if (painting && car != null) OnCarPainted?.Invoke(car, colour);
     }
 
     void Release(RCC_CarControllerV3 rcc, Rigidbody body, VehicleHealth health, bool wasKinematic, bool wasInvulnerable)

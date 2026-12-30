@@ -231,7 +231,7 @@ public class ObjectivePanel : MonoBehaviour
         if (keepOpen) { if (folded) { Unfold(); Refresh(false); } else foldAt = Time.unscaledTime + FoldAfter; }
         if (mobile && !folded && HasTemporary && Time.unscaledTime > foldAt) { folded = true; Refresh(false); }
 
-        bool visible = HasAnything && !cutscene && !GamePlayer.MenuOpen && GamePlayer.Current != null
+        bool visible = HasAnything && !cutscene && (!GamePlayer.MenuOpen || InShowroom) && GamePlayer.Current != null
                        && !OpenworldCrime.UI.Menu.LoadingScreen.CoversGame;
         shown = Mathf.MoveTowards(shown, visible ? 1f : 0f, Time.unscaledDeltaTime / 0.35f);
         float k = Mathf.SmoothStep(0f, 1f, shown);
@@ -261,7 +261,23 @@ public class ObjectivePanel : MonoBehaviour
     }
 
     // Under the health bars; on phones under the minimap (which is there instead), when it shows.
+    // The showroom hides the city's HUD as a menu does, but "Pick a car" is read in there.
+    static bool InShowroom => ShowroomTravel.Instance != null && ShowroomTravel.Instance.Inside && Time.timeScale > 0f;
+
     float TopNow()
+    {
+        float top = BaseTop();
+        float scale = canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
+        TopPixels = top * scale;
+        // Under the race's position / time / buttons while a race is on.
+        float race = OpenworldCrime.Racing.RaceHudView.BottomFromTop;
+        return race > 0f ? race / scale + Gap : top;
+    }
+
+    /// <summary>Where the free space on the left begins, in pixels from the top of the screen.</summary>
+    public static float TopPixels { get; private set; } = 100f;
+
+    float BaseTop()
     {
         if (!mobile || GameMapUI.Instance == null) return Top;
         float bottom = GameMapUI.Instance.MinimapBottomFromTop;

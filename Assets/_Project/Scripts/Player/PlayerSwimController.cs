@@ -133,6 +133,12 @@ namespace OpenworldCrime.Player
 
         /// <summary>Swimming or climbing out (Invector's movement is off).</summary>
         public bool IsSwimming => mode == Mode.Swimming || mode == Mode.Climbing;
+
+        /// <summary>Out of the water at once (a mission puts him back on land or in a car): Invector gets its controls back.</summary>
+        public void ForceDry()
+        {
+            if (mode != Mode.Dry) LeaveWater(false, false);
+        }
         /// <summary>In the water: swimming, climbing out, a ragdoll in the water, or a body floating.</summary>
         public bool IsInWater => mode != Mode.Dry || ragdollInWater;
 
@@ -515,7 +521,11 @@ namespace OpenworldCrime.Player
             Vector3 move = CameraRelativeInput();
             float speed = controller.isSprinting ? fastSwimSpeed : swimSpeed;
             Vector3 velocity = body.linearVelocity;
-            Vector3 flat = Vector3.MoveTowards(new Vector3(velocity.x, 0f, velocity.z), move * speed, acceleration * dt);
+            // Faster than anyone swims (thrown in from a speeding car or a fall): the water stops him quickly, instead of the
+            // gentle swim easing that let him glide on across the sea.
+            Vector3 flatNow = new Vector3(velocity.x, 0f, velocity.z);
+            float ease = flatNow.magnitude > fastSwimSpeed + 0.5f ? Mathf.Max(acceleration, 14f) : acceleration;
+            Vector3 flat = Vector3.MoveTowards(flatNow, move * speed, ease * dt);
 
             // Float: a damped spring to the surface (critically damped, so a plunge comes back up without bouncing).
             bobPhase += dt * bobFrequency * Mathf.PI * 2f;

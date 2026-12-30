@@ -66,6 +66,11 @@ namespace OpenworldCrime.Story.Missions
         public static event Action<PackageDropMission, string> OnMissionFailed;
 
         public bool IsRunning { get; private set; }
+
+        private static PackageDropMission current;
+        /// <summary>The mission is on and Jason is in its boat or close to it: no taxi there.</summary>
+        public static bool AtTheBoat => current != null && current.IsRunning && current.boat != null && current.driver != null
+            && Flat(current.driver.transform.position - current.boat.transform.position) < 60f;
         public Checkpoint CurrentCheckpoint { get; private set; }
         public int Collected { get; private set; }
 
@@ -97,6 +102,7 @@ namespace OpenworldCrime.Story.Missions
         private Animator playerAnimator;
         private string failure;
         private Coroutine runRoutine, startRoutine, barkRoutine, trackRoutine;
+        private AudioSource voiceSource;
         private bool skipRequested, advanceRequested, closing;
 
         // ------------------------------------------------------------------ start-up
@@ -139,23 +145,17 @@ namespace OpenworldCrime.Story.Missions
         private void HandleSkip() => skipRequested = true;
         private void HandleTap() => advanceRequested = true;
 
-        // Right after Mia's call (the opening mission's last step); or, when the opening mission was already done before this
-        // session, once the city is up. IntroMission has no event to listen to: its saved flag and the phone are read.
+        // Once Jason has eaten at a food cart (FirstMealStep, right after Mia's call at the end of the opening mission); or, when
+        // that was already done before this session, once the city is up.
         private IEnumerator WaitForStart()
         {
             if (StoryProgress.IsMissionDone(data.missionId)) yield break;
-            bool introDoneBefore = StoryProgress.IntroMissionDone;
+            bool mealDoneBefore = StoryProgress.FirstMealDone && StoryProgress.IntroMissionDone;
             var poll = new WaitForSecondsRealtime(0.5f);
             while (OpenworldCrime.UI.Menu.LoadingScreen.CoversGame) yield return poll;
-            if (!introDoneBefore)
-            {
-                while (!StoryProgress.IntroMissionDone) yield return poll;
-                float waited = 0f;
-                while (!PhoneUI.InCall && waited < callStartTimeout) { waited += Time.unscaledDeltaTime; yield return null; }
-                while (PhoneUI.InCall) yield return poll;
-                yield return new WaitForSecondsRealtime(1.5f);
-            }
-            else yield return new WaitForSecondsRealtime(3f);
+            // (A save part-way through this mission does not wait for the meal.)
+            while (StoryProgress.GetMissionCheckpoint(data.missionId) == 0 && !(StoryProgress.IntroMissionDone && StoryProgress.FirstMealDone)) yield return poll;
+            yield return new WaitForSecondsRealtime(mealDoneBefore ? 3f : 4f);
             while (!PlayerReady()) yield return poll;
             startRoutine = null;
             Begin((Checkpoint)StoryProgress.GetMissionCheckpoint(data.missionId));
@@ -191,8 +191,9 @@ namespace OpenworldCrime.Story.Missions
 
         private IEnumerator Run(Checkpoint checkpoint)
         {
-            while (!PlayerReady()) yield return null;
+            yield return MissionHud.WhilePolice(PlayerReady);
             IsRunning = true;
+            current = this;
             ObjectivePanel.SetMission(data.title);
             failure = null;
             Collected = 0;
@@ -205,6 +206,7 @@ namespace OpenworldCrime.Story.Missions
             if (checkpoint == Checkpoint.Start)
             {
                 yield return Notify();
+                if (failure != null) { yield return Fail(); yield break; }
                 yield return MeetContact(data.objectiveMeet, data.briefingLines, true);
                 if (failure != null) { yield return Fail(); yield break; }
                 Save(Checkpoint.Port);
@@ -238,12 +240,34 @@ namespace OpenworldCrime.Story.Missions
             Complete();
         }
 
+        // A call from an unknown number (Don Emelio's man); it rings until it is answered (like Mia's first call). Then the place
+        // as a notification.
         private IEnumerator Notify()
         {
             yield return new WaitForSeconds(0.5f);
+            var phone = PhoneUI.Instance;
+            if (phone != null)
+            {
+                var wait = new WaitForSeconds(1f);
+                while (PhoneUI.InCall || !PlayerReady() || OpenworldCrime.Police.WantedManager.IsPlayerWanted) yield return wait;
+                bool over = false;
+                phone.IncomingCall(new PhoneUI.Contact { name = data.notificationCaller }, UnknownCallLines(), () => over = true, data.notificationVoices);
+                while (!over && failure == null) yield return null;   // he died: the call is cut off, it rings again on the retry
+                if (failure != null) yield break;
+                yield return new WaitForSeconds(1f);
+            }
             MissionHud.ShowNotification(data.notificationCaller, AtPlace(data.notificationText));
             yield return new WaitForSeconds(2.5f);
         }
+
+        private string[] UnknownCallLines() => new[]
+        {
+            "UNKNOWN:  Jason. You don't know me, but I know you. Nice driving tonight.",
+            "JASON:  Who is this?",
+            "UNKNOWN:  Someone who pays well. Don Emelio has work for you.",
+            "UNKNOWN:  A friend of his waits at the meeting place. Come alone.",   // as recorded; the notification after the call names the place
+            "JASON:  I'll be there.",
+        };
 
         // The contact (Ruiz) at his spot in the city: "?" marker until the player is there on foot, then the dialogue.
         private IEnumerator MeetContact(string objective, MissionLine[] lines, bool briefing)
@@ -259,14 +283,15 @@ namespace OpenworldCrime.Story.Missions
             MissionHud.SetObjective(objective);
             // The first time: how to open the map and put a waypoint on him.
             if (briefing && !MapTutorial.Done && mapTutorial == null) mapTutorial = MapTutorial.Begin(gameObject, contact.transform.position, "the smuggler");
-            // Back with the packages: the way to him is on the GPS (he can be across the city from the port).
-            if (!briefing) PinWaypoint(contact.transform.position);
 
             while (failure == null)
             {
                 Vector3 p = driver.transform.position;
+                // The way to him is on the GPS until they talk. The first time the player puts the waypoint there himself (the
+                // map tutorial); once he has, or has been near him, the mission holds it: it comes back when he goes away.
+                if (!waypointPinned && (!briefing || MapTutorial.Done || Flat(p - contact.transform.position) < 25f)) PinWaypoint(contact.transform.position);
                 bool close = Flat(p - contact.transform.position) <= data.contactRadius;
-                if (close && driver.State == VehicleInteractionState.OnFoot && playerManager.CurrentState != PlayerState.Dead) break;
+                if (close && driver.State == VehicleInteractionState.OnFoot && playerManager.CurrentState != PlayerState.Dead && !MissionHud.PoliceHold) break;
                 if (Flat(p - contact.transform.position) < 9f && driver.State == VehicleInteractionState.InVehicle)
                     MissionHud.SetObjective("Get out and talk to him.");
                 else MissionHud.SetObjective(objective);
@@ -274,7 +299,7 @@ namespace OpenworldCrime.Story.Missions
                 yield return null;
             }
             RemoveMapTutorial();
-            if (!briefing) UnpinWaypoint();
+            UnpinWaypoint();
             if (failure != null) yield break;
             HideMarker(contactMarker);
             MissionHud.SetObjective("");
@@ -324,7 +349,8 @@ namespace OpenworldCrime.Story.Missions
             MissionHud.SetObjective(data.objectivePort);
             PinWaypoint(data.dockMarkerPosition);   // the GPS route on the map and the arrows on the road, to the boat
             bool atBoat = false;
-            while (failure == null && !(driver.State == VehicleInteractionState.InVehicle && ReferenceEquals(driver.CurrentVehicle, boat)))
+            // (With the police after him he can get into the boat, but the trip starts once he has lost them.)
+            while (failure == null && (MissionHud.PoliceHold || !(driver.State == VehicleInteractionState.InVehicle && ReferenceEquals(driver.CurrentVehicle, boat))))
             {
                 float distance = Flat(driver.transform.position - boat.transform.position);
                 if (boatArrow == null && distance < boatArrowDistance) boatArrow = MissionArrow.Show(boat.transform, 1.4f, 1.1f);
@@ -680,7 +706,7 @@ namespace OpenworldCrime.Story.Missions
 
             while (failure == null && Collected < total)
             {
-                float dt = Time.deltaTime;
+                float dt = MissionHud.PoliceHold ? 0f : Time.deltaTime;   // the mission waits while the police chase him
                 bool inBoat = driver.State == VehicleInteractionState.InVehicle && ReferenceEquals(driver.CurrentVehicle, boat);
                 bool farAway = Flat(boat.transform.position - zone) > data.dropZoneRadius;
                 outOfBoat = inBoat ? 0f : outOfBoat + dt;
@@ -689,7 +715,7 @@ namespace OpenworldCrime.Story.Missions
                 if (outOfBoat > data.abandonBoatSeconds) failure = "You abandoned the boat";
                 else if (outOfArea > data.leaveAreaGraceSeconds) failure = "You left the drop zone";
 
-                if (inBoat && !reaching && boat.CurrentSpeed <= data.pickupMaxSpeed)
+                if (inBoat && !reaching && !MissionHud.PoliceHold && boat.CurrentSpeed <= data.pickupMaxSpeed)
                 {
                     FloatingPackage target = NearestFloating(boat.transform.position, data.pickupRadius);
                     if (target != null)
@@ -725,7 +751,7 @@ namespace OpenworldCrime.Story.Missions
                 bool inBoat = driver.State == VehicleInteractionState.InVehicle && ReferenceEquals(driver.CurrentVehicle, boat);
                 float distance = Flat(boat.transform.position - shore);
                 // At the marker: no parking. A blink, the player is on the pier and the partner takes the boat away.
-                if (inBoat && distance <= data.shoreRadius)
+                if (inBoat && distance <= data.shoreRadius && !MissionHud.PoliceHold)
                 {
                     yield return HandOverBoat();
                     break;
@@ -734,7 +760,7 @@ namespace OpenworldCrime.Story.Missions
                 if (driver.State == VehicleInteractionState.OnFoot && Flat(driver.transform.position - shore) < 45f) break;
                 if (!inBoat && driver.State == VehicleInteractionState.OnFoot)
                 {
-                    outOfBoat += Time.deltaTime;
+                    if (!MissionHud.PoliceHold) outOfBoat += Time.deltaTime;
                     MissionHud.SetWarning(data.warningBoat);
                     if (outOfBoat > data.abandonBoatSeconds) failure = "You abandoned the boat";
                 }
@@ -883,6 +909,7 @@ namespace OpenworldCrime.Story.Missions
                 onLine?.Invoke(lines[i]);
                 yield return ShowLine(lines[i]);
             }
+            MissionVoice.Stop(voiceSource);
             MissionHud.ClearLine();
         }
 
@@ -890,6 +917,7 @@ namespace OpenworldCrime.Story.Missions
         private IEnumerator ShowLine(MissionLine line)
         {
             MissionHud.ShowLine(line.speaker, line.line);
+            MissionVoice.Play(this, ref voiceSource, line);
             advanceRequested = false;
             for (float t = 0f; t < line.Duration && !skipRequested && failure == null; t += Time.deltaTime)
             {
@@ -908,7 +936,8 @@ namespace OpenworldCrime.Story.Missions
         private IEnumerator BarkRoutine(MissionLine line)
         {
             MissionHud.ShowLine(line.speaker, line.line);
-            yield return new WaitForSeconds(Mathf.Max(barkSeconds, line.Duration * 0.8f));
+            MissionVoice.Play(this, ref voiceSource, line);
+            yield return new WaitForSeconds(line.voice != null ? line.Duration : Mathf.Max(barkSeconds, line.Duration * 0.8f));
             MissionHud.ClearLine();
             barkRoutine = null;
         }
@@ -1053,6 +1082,7 @@ namespace OpenworldCrime.Story.Missions
         private void Cleanup()
         {
             if (barkRoutine != null) { StopCoroutine(barkRoutine); barkRoutine = null; }
+            MissionVoice.Stop(voiceSource);
             StopTracking();
             EndShots();
             RemoveBoatArrow();
@@ -1106,6 +1136,8 @@ namespace OpenworldCrime.Story.Missions
             if (!FindPlayer()) return false;
             if (PlayableCharacter.CurrentId != characterId || GamePlayer.MenuOpen) return false;
             if (playerManager.CurrentState == PlayerState.Dead) return false;
+            // Being arrested: the police still move him to the station.
+            if (OpenworldCrime.Police.WantedManager.Instance != null && OpenworldCrime.Police.WantedManager.Instance.IsBustInProgress) return false;
             return driver.State == VehicleInteractionState.OnFoot || driver.State == VehicleInteractionState.InVehicle;
         }
 

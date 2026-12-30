@@ -24,6 +24,22 @@ public class MiaRideMission : MonoBehaviour
     public static bool Running => Instance != null && Instance.stage != Stage.Idle;
     /// <summary>The ride itself is on (the call has been answered).</summary>
     public static bool Riding => Instance != null && Instance.stage > Stage.Ringing;
+    /// <summary>The door of the clothes store of the last ride, and the kerb where she got out.</summary>
+    public Vector3 StoreDoor => storeDoor;
+    public Vector3 StoreStop => storeStop;
+
+    /// <summary>
+    /// A story mission's own drop-off: the next rides end at this door (she gets out at the kerb nearest its exit point) instead of
+    /// a clothes store, with this name in "Drop Mia at ...". ClearDestination() goes back to the clothes stores.
+    /// </summary>
+    public void SetDestination(Transform door, Transform exit, string placeName)
+    {
+        destinationDoor = door;
+        destinationExit = exit;
+        destinationName = placeName;
+    }
+
+    public void ClearDestination() => SetDestination(null, null, null);
 
     [Header("When she calls (seconds of free roam)")]
     [Tooltip("Off: Mia never phones on her own, so the ride never starts (Call Now in the component menu still works for testing).")]
@@ -49,9 +65,8 @@ public class MiaRideMission : MonoBehaviour
     public float leftAloneSeconds = 20f;
     [Tooltip("Metres he may walk away from the car with her in it before the ride fails.")]
     public float leaveDistance = 35f;
-    public int reward = 400, quickBonus = 300;
-    [Tooltip("The quick bonus fades out over this many seconds of the whole ride.")]
-    public float quickSeconds = 150f;
+    /// <summary>A ride ended with Mia dropped off (rides give no money; the story listens for this).</summary>
+    public static event System.Action OnRideCompleted;
 
     [Header("Voices (same order as the lines)")]
     public AudioClip[] voices = new AudioClip[0];
@@ -87,6 +102,8 @@ public class MiaRideMission : MonoBehaviour
     PlayerVehicleInteraction driver;
     Vector3 pickupSpot, storeDoor, storeStop;
     string storeName;
+    Transform destinationDoor, destinationExit;
+    string destinationName;
     float pickupDeadline, rideStarted, outOfCarSince = -1f;
     IVehicleController rideVehicle;
     GameObject mia;
@@ -119,7 +136,7 @@ public class MiaRideMission : MonoBehaviour
         EndScene();
         HideCarArrow();
         if (leaving != null) Destroy(leaving);
-        if (stage != Stage.Idle) CharacterSwitcher.BlockedReason = null;
+        if (stage != Stage.Idle) { CharacterSwitcher.BlockedReason = null; ClearMarker(); }
     }
 
     void ScheduleCall(Vector2 range)
@@ -128,11 +145,43 @@ public class MiaRideMission : MonoBehaviour
         nextCallAt = Random.Range(range.x, range.y);
     }
 
+    /// <summary>
+    /// A ride with no call: Jason came to Mia's "M" marker (MiaMissionMarker) and she is waiting right there. False when a ride is
+    /// on already or something else is going on (as for a call, except that his own waypoint, not a mission's, is cleared).
+    /// </summary>
+    public bool StartAt(Vector3 pickup)
+    {
+        if (stage != Stage.Idle) return false;
+        var gps = WaypointSystem.Instance;
+        if (gps != null && gps.HasMarker)
+        {
+            if (gps.Pinned) return false;
+            gps.ClearMarker();
+        }
+        if (!CanStart()) return false;
+        driver = GamePlayer.Current.transform.GetComponent<PlayerVehicleInteraction>();
+        if (driver == null) return false;
+        pickupSpot = Ground(pickup);
+        if (!FindStore(pickupSpot)) return false;
+        StartCoroutine(Run());
+        return true;
+    }
+
     /// <summary>Mia calls now (if nothing else is going on). For testing: right-click the component, Call Now.</summary>
     [ContextMenu("Call Now")]
     public void CallNow()
     {
         if (stage == Stage.Idle && CanStart()) StartCoroutine(Ring());
+    }
+
+    /// <summary>
+    /// The story's call: rings also while the player has his own route on the map (the story waits for this call, so his route must
+    /// not hold it up). His route stays until he answers. True once it is ringing.
+    /// </summary>
+    public bool CallForStory()
+    {
+        if (stage == Stage.Idle && CanStart(true)) StartCoroutine(Ring());
+        return stage != Stage.Idle;
     }
 
     // ---------- When ----------
@@ -146,7 +195,7 @@ public class MiaRideMission : MonoBehaviour
     }
 
     // Free roam as Jason, after the intro, with nothing else on (no mission, race, chase, menu, interior, call).
-    bool CanStart()
+    bool CanStart(bool overOwnRoute = false)
     {
         if (PlayerPrefs.GetInt("IntroMissionDone", 0) != 1) return false;
         if (PlayableCharacter.CurrentId != "jason" || GamePlayer.MenuOpen) return false;
@@ -156,7 +205,13 @@ public class MiaRideMission : MonoBehaviour
         if (WantedManager.Instance != null && WantedManager.Instance.Stars > 0) return false;
         var interiors = OpenworldCrime.Interiors.InteriorTravelManager.Instance;
         if (interiors != null && interiors.IsInside) return false;
-        if (WaypointSystem.Instance != null && WaypointSystem.Instance.HasMarker) return false;   // the player's own route
+        var gps = WaypointSystem.Instance;
+        if (gps != null && gps.HasMarker)   // the player's own route, a mission's (pinned) or a taxi trip's
+        {
+            var taxi = TaxiService.Instance;
+            bool taxiTrip = taxi != null && taxi.CurrentState > TaxiService.State.TaxiWaiting;
+            if (!overOwnRoute || gps.Pinned || taxiTrip) return false;
+        }
         var player = GamePlayer.Current;
         if (player == null) return false;
         var manager = player.transform.GetComponent<OpenworldCrime.Player.PlayerManager>();
@@ -212,12 +267,14 @@ public class MiaRideMission : MonoBehaviour
         while (true)
         {
             if (Dead()) { yield return Fail("You died", -1); yield break; }
+            bool wanted = WantedManager.IsPlayerWanted;
+            if (wanted) pickupDeadline += Time.deltaTime;   // the clock stands while the police chase him
             float left = pickupDeadline - Time.time;
             if (left <= 0f) { yield return Fail("Too late - Mia took a cab", FailLate); yield break; }
             timer.text = Clock(left);
             var vehicle = InCar();
-            bool wanted = WantedManager.Instance != null && WantedManager.Instance.Stars > 0;
             float near = Flat(driver.transform.position - pickupSpot).magnitude;
+            SetMarker(pickupSpot);
             if (wanted) SetObjective("Lose the cops first");
             else if (vehicle == null) SetObjective(driver.State == VehicleInteractionState.InVehicle ? "Mia needs a car, not a bike" : "Get a car");
             else if (near > 14f) SetObjective("Pick up Mia");
@@ -256,6 +313,7 @@ public class MiaRideMission : MonoBehaviour
                 // A pink arrow over the car: get back in.
                 if (carArrow == null && RideBody() != null) carArrow = OpenworldCrime.Story.Missions.MissionArrow.Show(RideBody(), 0.9f, 0.9f);
                 float left = leftAloneSeconds - (Time.time - outOfCarSince);
+                if (RideBody() != null) SetMarker(RideBody().position);   // the way back to the car
                 float away = RideBody() != null ? Flat(driver.transform.position - RideBody().position).magnitude : 0f;
                 SetObjective(away > leaveDistance * 0.6f ? "Go back to the car - Mia is waiting" : "Get back in the car");
                 timer.text = Clock(Mathf.Max(0f, left));
@@ -277,7 +335,7 @@ public class MiaRideMission : MonoBehaviour
                 if (chatAt > 0f && Time.time >= chatAt) { Say(RideFirst, RideFirst + 1); chatAt = -1f; chat2At = Time.time + 16f; }
                 else if (chat2At > 0f && Time.time >= chat2At) { Say(RideFirst + 2, RideFirst + 3); chat2At = -1f; }
             }
-            if (WaypointSystem.Instance != null && !WaypointSystem.Instance.HasMarker) SetMarker(storeStop);
+            SetMarker(storeStop);
             yield return null;
         }
 
@@ -288,10 +346,9 @@ public class MiaRideMission : MonoBehaviour
         if (talk != null) { StopCoroutine(talk); talk = null; }
         Say(DropFirst, DropFirst + 2);
         yield return DropOffScene();
-        int pay = reward + Mathf.RoundToInt(quickBonus * Mathf.Clamp01(1f - (Time.time - rideStarted) / quickSeconds));
-        var money = OpenworldCrime.Economy.MoneyManager.Instance;
-        if (money != null) money.Add(pay);
-        Banner("RIDE COMPLETE", "+$" + pay.ToString("N0"), 4f);
+        // No money for a ride: it is a favour for Mia.
+        Banner("RIDE COMPLETE", "Mia is happy", 4f);
+        OnRideCompleted?.Invoke();
         while (talk != null) yield return null;
         yield return new WaitForSeconds(3f);
         Finish(nextCallAfter);
@@ -373,6 +430,23 @@ public class MiaRideMission : MonoBehaviour
 
     bool FindStore(Vector3 from)
     {
+        if (destinationDoor != null)
+        {
+            storeDoor = destinationDoor.position;
+            Vector3 exit = destinationExit != null ? destinationExit.position : storeDoor;
+            storeStop = exit;
+            var roads = RoadNetwork.Instance;
+            if (roads != null)
+            {
+                // The kerb stop, or the plain nearest lane point when that is closer (a door by a crossing: the kerb search
+                // can jump to the far side of it).
+                float kerbDistance = float.MaxValue;
+                if (roads.TryFindCurbStop(exit, out RoadNetwork.RoadPoint kerb)) { storeStop = kerb.position; kerbDistance = Flat(kerb.position - exit).magnitude; }
+                if (roads.TryFindNearest(exit, out RoadNetwork.RoadPoint lane) && Flat(lane.position - exit).magnitude < kerbDistance) storeStop = lane.position;
+            }
+            storeName = string.IsNullOrEmpty(destinationName) ? "the drop-off" : destinationName;
+            return true;
+        }
         ClothingStoreEntrance best = null, farthest = null;
         float bestD = float.MaxValue, farD = -1f;
         foreach (var e in FindObjectsByType<ClothingStoreEntrance>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
@@ -571,7 +645,7 @@ public class MiaRideMission : MonoBehaviour
     {
         if (!inScene) return;
         inScene = false;
-        rideStarted += Time.time - sceneStarted;   // the scenes do not eat into the quick bonus
+        rideStarted += Time.time - sceneStarted;   // the scenes do not count as ride time
         shotLook = null;
         GamePlayer.MenuOpen = false;
         OpenworldCrime.Story.Missions.MissionHud.SetCutscene(false);
@@ -938,7 +1012,12 @@ public class MiaRideMission : MonoBehaviour
 
     // ---------- Talk ----------
 
-    AudioClip Voice(int line) => voices != null && line >= 0 && line < voices.Length ? voices[line] : null;
+    // The scene's recording of a line, else the story recordings' (the call, and a story's own lines for this ride).
+    AudioClip Voice(int line)
+    {
+        AudioClip clip = voices != null && line >= 0 && line < voices.Length ? voices[line] : null;
+        return clip != null || line < 0 || line >= Lines.Length ? clip : OpenworldCrime.Story.Missions.StoryVoices.Find(Lines[line]);
+    }
 
     // Lines first..last one after the other, each shown while it is said (a recording's length, or a reading time).
     void Say(int first, int last, bool overThePhone = false)
@@ -1002,8 +1081,9 @@ public class MiaRideMission : MonoBehaviour
 
     static string Clock(float seconds) => string.Format("{0}:{1:00}", Mathf.FloorToInt(seconds / 60f), Mathf.FloorToInt(seconds) % 60);
 
-    static void SetMarker(Vector3 at) { if (WaypointSystem.Instance != null) WaypointSystem.Instance.SetMarker(at); }
-    static void ClearMarker() { if (WaypointSystem.Instance != null) WaypointSystem.Instance.ClearMarker(); }
+    // Pinned: it stays until she is in (or out), also when he gets there and goes away again. Fine to call every frame.
+    static void SetMarker(Vector3 at) { if (WaypointSystem.Instance != null) WaypointSystem.Instance.KeepPinned(at); }
+    static void ClearMarker() { if (WaypointSystem.Instance != null) WaypointSystem.Instance.Unpin(); }
 
 
     static void Toast(string text)

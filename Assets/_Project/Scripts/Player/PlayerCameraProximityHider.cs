@@ -145,6 +145,24 @@ namespace OpenworldCrime.Player
             var animator = character.GetComponent<Animator>();
             if (animator != null && animator.isHuman) head = animator.GetBoneTransform(HumanBodyBones.Head);
             vehicle = character.GetComponent<PlayerVehicleInteraction>();
+            if (animator != null && animator.isHuman) WholeBodyBounds(animator);
+        }
+
+        // Some garments of the fitted models (the trousers, the feet and the shoes) came with culling bounds just around
+        // themselves, hung on a leg bone, in the rest pose: walking or turning the camera, a part could leave its own box and
+        // the camera stopped drawing it for a moment. Every skinned part of the played character gets one box for the whole
+        // body, on the hips (only culling uses it: the skinning is untouched).
+        private static void WholeBodyBounds(Animator animator)
+        {
+            Transform hips = animator.GetBoneTransform(HumanBodyBones.Hips);
+            if (hips == null) return;
+            var whole = new Bounds(new Vector3(0f, 0.15f, 0f), new Vector3(2.2f, 2.4f, 2.2f));
+            foreach (var part in animator.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (part.rootBone == hips && part.localBounds.size.x >= 1.8f) continue;
+                part.rootBone = hips;
+                part.localBounds = whole;
+            }
         }
 
         private static float DistanceToSegment(Vector3 point, Vector3 a, Vector3 b)

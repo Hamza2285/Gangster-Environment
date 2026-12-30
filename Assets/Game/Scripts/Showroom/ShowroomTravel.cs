@@ -58,6 +58,9 @@ public class ShowroomTravel : MonoBehaviour
             yield break;
         }
 
+        // The showroom's baked light probes join the city's: without this its cars and people stay dark.
+        LightProbes.TetrahedralizeAsync();
+
         Inside = true;
         // Hides the minimap and keeps the taxi away while inside.
         GamePlayer.MenuOpen = true;
@@ -86,6 +89,7 @@ public class ShowroomTravel : MonoBehaviour
         {
             var unloading = SceneManager.UnloadSceneAsync(loaded);
             while (unloading != null && !unloading.isDone) yield return null;
+            LightProbes.TetrahedralizeAsync();
         }
         Inside = false;
         GamePlayer.MenuOpen = false;

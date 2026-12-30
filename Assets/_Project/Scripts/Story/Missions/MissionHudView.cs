@@ -198,8 +198,24 @@ namespace OpenworldCrime.Story.Missions
             bannerRoutine = StartCoroutine(Banner(title, sub, seconds));
         }
 
+        private static bool PlayerDown()
+        {
+            var wanted = OpenworldCrime.Police.WantedManager.Instance;
+            if (wanted != null && wanted.IsBustInProgress) return true;
+            IGamePlayer player = GamePlayer.Current;
+            return player != null && player.transform != null && player.transform.TryGetComponent(out OpenworldCrime.Player.PlayerHealth health) && health.IsDead;
+        }
+
         private IEnumerator Banner(string title, string sub, float seconds)
         {
+            // Not on top of the WASTED / BUSTED screen: it waits until he is back on his feet.
+            float waited = 0f;
+            if (PlayerDown())
+            {
+                banner.SetActive(false);
+                while (PlayerDown() && waited < 20f) { waited += Time.unscaledDeltaTime; yield return null; }
+                yield return new WaitForSecondsRealtime(0.8f);
+            }
             bannerTitle.text = title;
             bannerSubtitle.text = sub ?? "";
             banner.SetActive(true);

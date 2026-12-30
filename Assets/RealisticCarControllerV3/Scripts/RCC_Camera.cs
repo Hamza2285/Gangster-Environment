@@ -634,12 +634,15 @@ public class RCC_Camera : MonoBehaviour{
 
 		}
 
-		if(orbitResetTimer > 0)
+		if(orbitResetTimer > -10f)
 			orbitResetTimer -= Time.deltaTime;
 
 		Mathf.Clamp (orbitResetTimer, 0f, 2f);
 
-		if (orbitReset && playerSpeed >= 25f && orbitResetTimer <= 0f && (orbitX != 0f || orbitY != 0f))
+		// Back behind the car on its own: at speed 2 s after the player last turned it, and also when slow or stopped (after a
+		// crash into a building the camera stayed turned away for good), 3 s later than that.
+		// (The timer keeps counting down below zero.)
+		if (orbitReset && orbitResetTimer <= (playerSpeed >= 25f ? 0f : -3f) && (orbitX != 0f || orbitY != 0f))
 			orbitReturning = true;
 
 	}

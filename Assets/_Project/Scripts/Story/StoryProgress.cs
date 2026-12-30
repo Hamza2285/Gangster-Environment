@@ -44,6 +44,30 @@ namespace OpenworldCrime.Story
         }
 
         /// <summary>Marks the opening mission as done, or to be played (testing: the mission saves its own flag when it is won).</summary>
+        public const string MiaMissionsKey = "Story.MiaMissionsUnlocked";
+
+        /// <summary>Mia's "M" marker is on the maps (rides with her from there): after her ride in Chapter 3.</summary>
+        public static bool MiaMissionsUnlocked => PlayerPrefs.GetInt(MiaMissionsKey, 0) == 1;
+
+        public static void SetMiaMissionsUnlocked(bool open)
+        {
+            if (open) PlayerPrefs.SetInt(MiaMissionsKey, 1);
+            else PlayerPrefs.DeleteKey(MiaMissionsKey);
+            PlayerPrefs.Save();
+        }
+
+        public const string FirstMealDoneKey = "Story.FirstMealDone";
+
+        /// <summary>After Mia's first call: Jason has eaten at a food cart (the food carts are on the maps from then on).</summary>
+        public static bool FirstMealDone => PlayerPrefs.GetInt(FirstMealDoneKey, 0) == 1;
+
+        public static void SetFirstMealDone(bool done)
+        {
+            if (done) PlayerPrefs.SetInt(FirstMealDoneKey, 1);
+            else PlayerPrefs.DeleteKey(FirstMealDoneKey);
+            PlayerPrefs.Save();
+        }
+
         public static void SetIntroMissionDone(bool done)
         {
             if (done) PlayerPrefs.SetInt(IntroMissionDoneKey, 1);
@@ -84,10 +108,17 @@ namespace OpenworldCrime.Story
         }
 
         /// <summary>Ids of the story missions played in the city, so a full reset clears them all.</summary>
-        public static readonly string[] MissionIds = { "chapter2_package_drop", GunShopMissionId, "chapter4_delivery" };
+        public static readonly string[] MissionIds = { "chapter2_package_drop", GunShopMissionId, "chapter4_delivery", ShowroomMissionId, MiaClubMissionId, "chapter6_betrayal" };
 
         /// <summary>The mission that opens the gun shops (Chapter 3).</summary>
         public const string GunShopMissionId = "chapter3_hit_list";
+        /// <summary>The mission that opens the car showroom (Chapter 5).</summary>
+        public const string ShowroomMissionId = "chapter5_showroom_race";
+        /// <summary>
+        /// Mia's ride to the night club, which opens the club (between Chapters 5 and 6). The id is from when this ride went to the
+        /// clothes store (Chapter 3's ride opens those now): kept so saved games still know it was played.
+        /// </summary>
+        public const string MiaClubMissionId = "mia_clothes_shop";
 
         public static bool IsMissionDone(string missionId) => PlayerPrefs.GetInt(MissionDonePrefix + missionId, 0) == 1;
 

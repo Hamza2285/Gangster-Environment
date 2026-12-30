@@ -81,6 +81,9 @@ public class RCC_Exhaust : RCC_Core {
 
 		}
 
+		if (flame)
+			ModernFlame();
+
 		lensFlare = GetComponentInChildren<LensFlare> ();
 
 		if (flameLight) {
@@ -159,6 +162,7 @@ public class RCC_Exhaust : RCC_Core {
 
 				flameTime += Time.deltaTime;
 				subEmission.enabled = true;
+				SetCore(true);
 
 				if(flameLight)
 					flameLight.intensity = flameSource.pitch * 3f * Random.Range(.25f, 1f) ;
@@ -179,6 +183,7 @@ public class RCC_Exhaust : RCC_Core {
 			}else{
 
 				subEmission.enabled = false;
+				SetCore(false);
 
 				if(flameLight)
 					flameLight.intensity = 0f;
@@ -193,6 +198,7 @@ public class RCC_Exhaust : RCC_Core {
 				emission.enabled = false;
 
 			subEmission.enabled = false;
+			SetCore(false);
 
 			if(flameLight)
 				flameLight.intensity = 0f;
@@ -200,6 +206,124 @@ public class RCC_Exhaust : RCC_Core {
 				flameSource.Stop();
 
 		}
+
+	}
+
+	// --- Exhaust flame look -------------------------------------------------------------------------------------------
+	// The kit's flame was one or two metre wide puffs of the smoke sprite tinted orange: it read as an old effect. It is
+	// rebuilt here on every car: a short, fast, animated flame jet (the car-fire flipbook, additive) stretched along the
+	// pipe, with a small blue-white core inside it, a warm-to-red fade and a shorter, livelier light.
+	private ParticleSystem flameCore;
+	private ParticleSystem.EmissionModule coreEmission;
+	private static Material flameMaterial;
+	private static bool flameMaterialLoaded;
+
+	private void SetCore(bool on){
+
+		if (flameCore)
+			coreEmission.enabled = on;
+
+	}
+
+	private void ModernFlame(){
+
+		if (!flameMaterialLoaded) {
+			flameMaterialLoaded = true;
+			flameMaterial = Resources.Load<Material>("Effects/M_ExhaustFlame");
+		}
+		if (!flameMaterial)
+			return;
+
+		flameColor = new Color(1f, .93f, .82f, 1f);			// the flipbook brings the colour: only a warm tint
+		boostFlameColor = new Color(.55f, .8f, 1f, 1f);		// nitro: blue flames
+
+		StyleFlame(flame, false);
+
+		GameObject coreObject = Instantiate(flame.gameObject, flame.transform);
+		coreObject.name = "RCCExhaustFlameCore";
+		coreObject.transform.localPosition = Vector3.zero;
+		coreObject.transform.localRotation = Quaternion.identity;
+		coreObject.transform.localScale = Vector3.one;
+		// The copy keeps no light of its own (the original's light still flickers with the flame).
+		foreach (Light l in coreObject.GetComponentsInChildren<Light>(true)) {
+			if (l.gameObject == coreObject)
+				l.enabled = false;
+			else
+				Destroy(l.gameObject);
+		}
+		foreach (Transform child in coreObject.transform)
+			if (child.GetComponent<ParticleSystem>() == null)
+				Destroy(child.gameObject);
+		flameCore = coreObject.GetComponent<ParticleSystem>();
+		StyleFlame(flameCore, true);
+		coreEmission = flameCore.emission;
+		coreEmission.enabled = false;
+		flameCore.Play();
+
+		if (flameLight) {
+			flameLight.range = 3.5f;
+			flameLight.color = new Color(1f, .55f, .2f);
+		}
+
+	}
+
+	private static void StyleFlame(ParticleSystem ps, bool core){
+
+		ParticleSystem.MainModule main = ps.main;
+		main.simulationSpace = ParticleSystemSimulationSpace.Local;
+		main.startLifetime = core ? new ParticleSystem.MinMaxCurve(.04f, .07f) : new ParticleSystem.MinMaxCurve(.07f, .13f);
+		main.startSpeed = core ? new ParticleSystem.MinMaxCurve(5f, 7f) : new ParticleSystem.MinMaxCurve(6f, 10f);
+		main.startSize = core ? new ParticleSystem.MinMaxCurve(.1f, .16f) : new ParticleSystem.MinMaxCurve(.26f, .46f);
+		main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+		main.maxParticles = core ? 24 : 40;
+		if (core)
+			main.startColor = new Color(.7f, .85f, 1f, 1f);
+
+		ParticleSystem.EmissionModule emission = ps.emission;
+		emission.rateOverTime = core ? 60f : 75f;
+
+		ParticleSystem.ShapeModule shape = ps.shape;
+		shape.enabled = true;
+		shape.shapeType = ParticleSystemShapeType.Cone;
+		shape.angle = core ? 2f : 7f;
+		shape.radius = .02f;
+
+		ParticleSystem.TextureSheetAnimationModule sheet = ps.textureSheetAnimation;
+		sheet.enabled = true;
+		sheet.mode = ParticleSystemAnimationMode.Grid;
+		sheet.numTilesX = 6;
+		sheet.numTilesY = 6;
+		sheet.animation = ParticleSystemAnimationType.WholeSheet;
+		sheet.startFrame = new ParticleSystem.MinMaxCurve(0f, 35f);
+		sheet.cycleCount = 1;
+
+		ParticleSystem.ColorOverLifetimeModule colour = ps.colorOverLifetime;
+		colour.enabled = true;
+		Gradient g = new Gradient();
+		if (core)
+			g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(.6f, .8f, 1f), 1f) },
+				new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(.8f, .5f), new GradientAlphaKey(0f, 1f) });
+		else
+			g.SetKeys(new[] { new GradientColorKey(new Color(1f, .95f, .75f), 0f), new GradientColorKey(new Color(1f, .6f, .2f), .45f), new GradientColorKey(new Color(.9f, .2f, .05f), 1f) },
+				new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, .1f), new GradientAlphaKey(.75f, .55f), new GradientAlphaKey(0f, 1f) });
+		colour.color = g;
+
+		ParticleSystem.SizeOverLifetimeModule size = ps.sizeOverLifetime;
+		size.enabled = true;
+		AnimationCurve curve = new AnimationCurve(new Keyframe(0f, .55f), new Keyframe(.35f, 1f), new Keyframe(1f, .35f));
+		size.size = new ParticleSystem.MinMaxCurve(1f, curve);
+
+		ParticleSystem.VelocityOverLifetimeModule velocity = ps.velocityOverLifetime;
+		velocity.enabled = false;
+
+		ParticleSystemRenderer r = ps.GetComponent<ParticleSystemRenderer>();
+		r.sharedMaterial = flameMaterial;
+		r.renderMode = ParticleSystemRenderMode.Stretch;
+		r.velocityScale = core ? .03f : .045f;
+		r.lengthScale = core ? 1.6f : 1.3f;
+		r.sortingFudge = core ? -1f : 0f;
+		r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+		r.receiveShadows = false;
 
 	}
 

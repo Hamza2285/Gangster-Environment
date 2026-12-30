@@ -18,8 +18,8 @@ public class TaxiService : MonoBehaviour
     public float taxiSpeed = 13.5f;
     public float tripSpeed = 13.5f;
     public float braking = 7f;
-    [Tooltip("Enter gets in the taxi when the player is this close to it.")]
-    public float enterDistance = 7f;
+    [Tooltip("The player can get in when he is this close (m) to the side of the parked taxi.")]
+    public float doorReach = 2.5f;
     [Tooltip("Most the parked taxi moves from the lane centre toward the footpath. It parks this far, or less where the kerb is closer.")]
     public float curbParkOffset = 2.3f;
     [Tooltip("Gap (m) the parked taxi's side keeps from the kerb face: the gutter and the yellow edge line run ~0.9 m inside it.")]
@@ -116,18 +116,14 @@ public class TaxiService : MonoBehaviour
         var player = GamePlayer.Current;
         var hud = TaxiHud.Instance;
         if (map == null || player == null || hud == null) return;
+        if (CurrentState != State.Idle && PlayerDown()) CallOff(map);
 
         switch (CurrentState)
         {
             case State.Idle:
-                // During a mission the taxi is off like every other side activity: no whistle, and no hint offering it.
-                if (SideActivityLock.Locked)
-                {
-                    map.SetHint("M: map" + GamePlayer.ExtraKeysHint);
-                    break;
-                }
-                map.SetHint("T: whistle for a taxi     M: map" + GamePlayer.ExtraKeysHint);
-                if (GameInput.WhistleDown && !map.IsMapOpen && !GamePlayer.MenuOpen && !GamePlayer.InVehicle) StartCoroutine(CallTaxi());
+                bool canWhistle = CanWhistle;
+                map.SetHint((canWhistle ? "T: whistle for a taxi     " : "") + "M: map" + GamePlayer.ExtraKeysHint);
+                if (canWhistle && GameInput.WhistleDown && !map.IsMapOpen && !GamePlayer.MenuOpen) StartCoroutine(CallTaxi());
                 break;
             case State.Whistling:
                 map.SetHint("");
@@ -179,6 +175,64 @@ public class TaxiService : MonoBehaviour
         cameraTransform.rotation = Quaternion.LookRotation(look - cameraTransform.position);
     }
 
+    /// <summary>A taxi is of use now: on foot and dry, and not during a mission (off then like every other side activity).</summary>
+    public static bool CanWhistle
+    {
+        get
+        {
+            var player = GamePlayer.Current;
+            if (player == null || GamePlayer.InVehicle || PlayerDown()) return false;
+            if (SideActivityLock.Locked || OpenworldCrime.Story.Missions.PackageDropMission.AtTheBoat) return false;
+            var manager = player.transform.GetComponent<OpenworldCrime.Player.PlayerManager>();
+            return manager == null || manager.CurrentState != OpenworldCrime.Player.PlayerState.Swim;
+        }
+    }
+
+    static bool PlayerDown()
+    {
+        var player = GamePlayer.Current;
+        var body = player != null ? player.transform.GetComponent<Invector.vCharacterController.vThirdPersonController>() : null;
+        return body != null && (body.isDead || body.currentHealth <= 0f);
+    }
+
+    // The player died: he comes back at the hospital, so the taxi here is of no use to him and he can call another one there.
+    void CallOff(GameMapUI map)
+    {
+        switch (CurrentState)
+        {
+            case State.TaxiComing:
+                map.TrackedTaxi = null;
+                if (taxi != null) Destroy(taxi);
+                taxi = null;   // CallTaxi sees it is gone and ends
+                break;
+            case State.TaxiWaiting:
+                TaxiLeaves(map, null);
+                break;
+            case State.ChoosingDestination:
+                map.CloseFullMap();   // EnterTaxi goes on from here
+                break;
+        }
+    }
+
+    /// <summary>The taxi is parked and the player stands beside it (the GET IN button and Enter).</summary>
+    public bool PlayerAtTaxi
+    {
+        get
+        {
+            var player = GamePlayer.Current;
+            if (CurrentState != State.TaxiWaiting || taxi == null || player == null) return false;
+            Vector3 to = player.transform.position - taxi.transform.position;
+            if (Mathf.Abs(to.y) > 3f) return false;
+            // Distance to the car's outline, not to its middle.
+            float side = Mathf.Max(0f, Mathf.Abs(Vector3.Dot(to, taxi.transform.right)) - taxiHalfWidth);
+            float along = Mathf.Max(0f, Mathf.Abs(Vector3.Dot(to, taxi.transform.forward)) - 2.3f);
+            return side * side + along * along <= doorReach * doorReach;
+        }
+    }
+
+    /// <summary>A taxi is parked but the player is not at it: another whistle brings it to him.</summary>
+    public bool CanWhistleAgain => CurrentState == State.TaxiWaiting && !PlayerAtTaxi && CanWhistle;
+
     void UpdateWaiting(GameMapUI map, IGamePlayer player)
     {
         if (map.IsMapOpen) return;
@@ -190,24 +244,23 @@ public class TaxiService : MonoBehaviour
         waitLeft -= Time.deltaTime;
         if (waitLeft <= 0f)
         {
-            TaxiLeaves(map);
+            TaxiLeaves(map, "Your taxi got tired of waiting");
             return;
         }
-        Vector3 offset = taxi.transform.position - player.transform.position;
-        offset.y = 0f;
-        bool inRange = offset.magnitude <= enterDistance;
+        bool inRange = PlayerAtTaxi;
         string leaving = "     Leaving in " + Mathf.CeilToInt(waitLeft) + "s";
-        map.SetHint((inRange ? "Enter: get in the taxi" : "Walk to the taxi     T: whistle again") + leaving);
+        bool canWhistle = CanWhistleAgain;
+        map.SetHint((inRange ? "Enter: get in the taxi" : canWhistle ? "Walk to the taxi     T: whistle again" : "Walk to the taxi") + leaving);
         if (inRange && GameInput.EnterDown) StartCoroutine(EnterTaxi());
-        else if (!inRange && GameInput.WhistleDown) StartCoroutine(CallTaxi());
+        else if (canWhistle && GameInput.WhistleDown && !GamePlayer.MenuOpen) StartCoroutine(CallTaxi());
     }
 
-    // Waited long enough: it pulls out and drives off down the road.
-    void TaxiLeaves(GameMapUI map)
+    // It pulls out and drives off down the road.
+    void TaxiLeaves(GameMapUI map, string message)
     {
         TaxiHud.Instance.SetTaxiLabel(null, null);
         map.TrackedTaxi = null;
-        map.ShowMessage("Your taxi got tired of waiting", 3.5f, "TAXI");
+        if (message != null) map.ShowMessage(message, 3.5f, "TAXI");
         var departLinks = new List<RoadNetwork.Link>();
         var departure = RoadNetwork.Instance.BuildDepartPath(taxiStop, 110f, departLinks);
         RoadNetwork.OffsetToCurb(departure, ParkOffset(taxiStop), 20f, 0f);
@@ -225,12 +278,27 @@ public class TaxiService : MonoBehaviour
         whistleSource.PlayOneShot(whistleClip);
         map.ShowMessage("*whistle*", 1.5f, "TAXI");
         yield return new WaitForSeconds(whistleClip.length + 0.2f);
+        if (PlayerDown())
+        {
+            if (taxi != null) TaxiLeaves(map, null);
+            CurrentState = State.Idle;
+            yield break;
+        }
 
         var network = RoadNetwork.Instance;
         if (network == null || !network.TryFindCurbStop(player.transform.position, out RoadNetwork.RoadPoint stop))
         {
             map.ShowMessage("No road nearby for a taxi", 3.5f, "TAXI");
             CurrentState = taxi != null ? State.TaxiWaiting : State.Idle;
+            yield break;
+        }
+
+        // Parked at his nearest kerb already: it just waits for him again.
+        if (taxi != null && FlatDistance(stop.position, taxiStop.position) < followThreshold)
+        {
+            map.ShowMessage("Your taxi is right here", 3.5f, "TAXI");
+            waitLeft = taxiWaitTime;
+            CurrentState = State.TaxiWaiting;
             yield break;
         }
 
@@ -245,6 +313,17 @@ public class TaxiService : MonoBehaviour
             yield return DriveAlong(taxi.transform, followPath, taxiSpeed, true, PlayerLeftStop, followLinks, followLane, null, followSpeed, followKeepHeading);
             if (taxi == null)
             {
+                CurrentState = State.Idle;
+                yield break;
+            }
+            if (stuckCar == taxi.transform)
+            {
+                stuckCar = null;
+                TaxiHud.Instance.SetTaxiLabel(null, null);
+                map.TrackedTaxi = null;
+                map.ShowMessage("Your taxi couldn't get through", 3.5f, "TAXI");
+                Destroy(taxi);
+                taxi = null;
                 CurrentState = State.Idle;
                 yield break;
             }
@@ -314,7 +393,8 @@ public class TaxiService : MonoBehaviour
     // Checked while the taxi drives over. True ends the current drive so CallTaxi can start the new one.
     bool PlayerLeftStop(float speed)
     {
-        if (Time.time < nextFollowCheck) return false;
+        if (taxi == null) return true;    // called off
+        if (passingCar == taxi.transform || Time.time < nextFollowCheck) return false;
         nextFollowCheck = Time.time + 0.5f;
         var network = RoadNetwork.Instance;
         if (!network.TryFindCurbStop(GamePlayer.Current.transform.position, out followStop)) return false;
@@ -350,6 +430,11 @@ public class TaxiService : MonoBehaviour
             map.SetHint("");
             map.OpenToChooseDestination();
             while (map.IsMapOpen) yield return null;
+            if (PlayerDown())
+            {
+                TaxiLeaves(map, null);
+                yield break;
+            }
 
             if (!waypoints.HasMarker)
             {
@@ -372,6 +457,16 @@ public class TaxiService : MonoBehaviour
             RoadNetwork.OffsetToCurb(tripPath, ParkOffset(destination), 25f, 30f);
             float length = PathLength(tripPath);
             tripFare = FareFor(length);
+            var money = OpenworldCrime.Economy.MoneyManager.Instance;
+            if (money != null && !money.CanAfford(Mathf.RoundToInt(tripFare)))
+            {
+                // Not enough cash for this trip: the taxi keeps waiting, a nearer place may do.
+                player.SetControl(true);
+                map.ShowMessage("You need " + TaxiHud.FormatFare(tripFare) + " for this trip", 3.5f, "TAXI");
+                waitLeft = taxiWaitTime;
+                CurrentState = State.TaxiWaiting;
+                yield break;
+            }
 
             // Let the player choose how to get there.
             tripWatch = tripSkip = tripBack = false;
@@ -379,8 +474,13 @@ public class TaxiService : MonoBehaviour
             player.LockCursor(false);
             hud.ShowOptions((length / 1000f).ToString("0.0") + " km     " + FormatTime(length / AverageSpeed()) + "     Fare " + TaxiHud.FormatFare(tripFare));
             yield return null;
-            while (!tripWatch && !tripSkip && !tripBack) yield return null;
+            while (!tripWatch && !tripSkip && !tripBack && !PlayerDown()) yield return null;
             hud.HideOptions();
+            if (PlayerDown())
+            {
+                TaxiLeaves(map, null);
+                yield break;
+            }
             if (tripBack) continue;
 
             // Without a drivable route there is nothing to watch.
@@ -396,9 +496,10 @@ public class TaxiService : MonoBehaviour
         return tripSpeed * 0.8f;
     }
 
+    // Whole dollars, like every price in the game: what the meter shows is what is paid.
     float FareFor(float metres)
     {
-        return baseFare + farePerKm * metres / 1000f;
+        return Mathf.Ceil(baseFare + farePerKm * metres / 1000f);
     }
 
     static float PathLength(List<Vector3> path)
@@ -475,7 +576,7 @@ public class TaxiService : MonoBehaviour
         }
         player.Teleport(FindFootpath(destination), Quaternion.LookRotation(destination.direction).eulerAngles.y);
         player.ResetLook();
-        waypoints.ClearMarker();
+        waypoints.EndTrip();
         map.TrackedTaxi = null;
 
         var leaving = taxi;
@@ -496,6 +597,8 @@ public class TaxiService : MonoBehaviour
         player.SetControl(true);
         player.LockCursor(true);
         yield return blink.Open(0.45f);
+        var money = OpenworldCrime.Economy.MoneyManager.Instance;
+        if (money != null) money.TrySpend(Mathf.Min(Mathf.RoundToInt(tripFare), money.Balance));
         map.ShowMessage("You have arrived     Fare " + TaxiHud.FormatFare(tripFare), 3.5f, "TAXI");
         CurrentState = State.Idle;
     }
@@ -584,6 +687,8 @@ public class TaxiService : MonoBehaviour
         float startSpeed = 0f, bool keepHeading = false)
     {
         if (path.Count < 2) yield break;
+        // Parked a little short of the stop (someone stood there): drive on from where it is, no jump.
+        if (Vector3.Dot(path[0] - car.position, car.forward) > 1f && FlatDistance(path[0], car.position) < 12f) path.Insert(0, car.position);
         var distance = new float[path.Count];
         for (int i = 1; i < path.Count; i++) distance[i] = distance[i - 1] + Vector3.Distance(path[i - 1], path[i]);
         float total = distance[path.Count - 1];
@@ -591,6 +696,8 @@ public class TaxiService : MonoBehaviour
         RoadUser = roadUser;
         float travelled = 0f, speed = startSpeed;
         int segment = 0;
+        float side = 0f, sideTarget = 0f;       // metres right of the path while it goes round something
+        float passedAt = 0f, blockedFor = 0f, stuckFor = 0f;
         car.position = path[0];
         Vector3 startAhead = SampleFrom(path, distance, 3f, 0);
         if (!keepHeading && (startAhead - path[0]).sqrMagnitude > 0.01f) car.rotation = Quaternion.LookRotation(startAhead - path[0]);
@@ -617,24 +724,71 @@ public class TaxiService : MonoBehaviour
             // Junction right of way and the queue ahead, through the same reservations traffic uses.
             target = Mathf.Min(target, roadUser.Tick(travelled, speed, braking, dt));
 
-            // Stop for anyone actually in the way: cars, people and the player.
-            if (!roadUser.GaveUpWaiting && SomeoneAhead(car, 4f + speed)) target = 0f;
+            // Stop for anyone actually in the way: cars, people and the player. While going round something, look along that line.
+            Vector3 along = near - here;
+            along = along.sqrMagnitude > 0.01f ? along.normalized : car.forward;
+            Vector3 right = new Vector3(along.z, 0f, -along.x).normalized;
+            bool passing = sideTarget != 0f || Mathf.Abs(side) > 0.05f;
+            float look = speed < 0.5f ? 5.5f : 4f + speed;   // once stopped it looks a little further, or it creeps at the edge of its sight
+            Ahead ahead = passing
+                ? LookAhead(car, here + right * sideTarget, along, look, out float gap)
+                : LookAhead(car, car.position, car.forward, look, out gap);
+            if (ahead != Ahead.Clear && !(ahead == Ahead.Traffic && roadUser.GaveUpWaiting)) target = 0f;
+
+            // A parked car or someone standing in the lane doesn't move on like traffic does: go round when there is room.
+            bool standing = speed < 0.5f && (ahead == Ahead.Person || ahead == Ahead.Vehicle);
+            blockedFor = standing ? blockedFor + dt : 0f;
+            stuckFor = standing ? stuckFor + dt : speed > 1f ? 0f : stuckFor;
+            if (blockedFor > PassAfter)
+            {
+                // As good as there: park behind whoever stands at the stop.
+                float left = total - travelled;
+                if (stopAtEnd && !passing && left < (ahead == Ahead.Person ? 8f : 5f)) break;
+                bool tooClose = gap < 3f;
+                if (tooClose && !passing && stuckFor < StuckAfter && travelled > 0f && LineClear(car, here, along, 0f, -6f, -2.7f, false))
+                {
+                    // No room to swing out: back up a little first.
+                    travelled = Mathf.Max(0f, travelled - 1.2f * dt);
+                    segment = 0;
+                }
+                else blockedFor -= 0.5f;   // no room now: look again in half a second
+                if (!tooClose && TryFindWayRound(car, here, along, right, 2.5f + gap + 8f, out float way))
+                {
+                    sideTarget = way;
+                    passedAt = travelled + 2.5f + gap + 7f;
+                    blockedFor = 0f;
+                }
+                else if (stuckFor > StuckAfter && progress == null)
+                {
+                    // Boxed in (a ride just waits: the player can skip it).
+                    stuckCar = car;
+                    roadUser.ReleaseAll();
+                    yield break;
+                }
+            }
+            if (sideTarget != 0f && travelled > passedAt && LineClear(car, here, along, 0f, -5f, 9f, false)) sideTarget = 0f;
+            if (passing) target = Mathf.Min(target, 5f);
+            if (taxi != null && car == taxi.transform) passingCar = passing ? car : null;
+            side = Mathf.MoveTowards(side, sideTarget, speed * 0.6f * dt);
 
             speed = Mathf.MoveTowards(speed, target, (target < speed ? braking * 2f : 5f) * dt);
             travelled = Mathf.Min(total, travelled + speed * dt);
 
             while (segment < path.Count - 2 && distance[segment + 1] < travelled) segment++;
-            Vector3 position = SampleFrom(path, distance, travelled, segment);
+            Vector3 position = SampleFrom(path, distance, travelled, segment) + right * side;
             car.position = position;
-            Vector3 ahead = SampleFrom(path, distance, travelled + 3f, segment);
-            if ((ahead - position).sqrMagnitude > 0.01f)
+            Vector3 next = passing
+                ? position + along * 3f + right * (Mathf.MoveTowards(side, sideTarget, 1.8f) - side)
+                : SampleFrom(path, distance, travelled + 3f, segment);
+            if ((next - position).sqrMagnitude > 0.01f)
             {
-                car.rotation = Quaternion.Slerp(car.rotation, Quaternion.LookRotation(ahead - position), 1f - Mathf.Exp(-8f * dt));
+                car.rotation = Quaternion.Slerp(car.rotation, Quaternion.LookRotation(next - position), 1f - Mathf.Exp(-8f * dt));
             }
             progress?.Invoke(travelled, total);
             yield return null;
         }
         // Parked: other cars may pass, or use the lane again once it has gone.
+        if (passingCar == car) passingCar = null;
         roadUser.ReleaseAll();
         if (stopAtEnd) yield return SettleAtKerb(car);
     }
@@ -663,8 +817,10 @@ public class TaxiService : MonoBehaviour
         }
         if (kerb < 0f) yield break; // no kerb in reach (open road edge): stay where it stopped
         float shift = Mathf.Clamp(kerb - taxiHalfWidth - curbGap, -2f, 2f);
+        shift = ShiftClearOfPlayer(car, left, shift);
         if (Mathf.Abs(shift) < 0.1f) yield break;
         Vector3 from = car.position, to = car.position + left * shift;
+        if (VehicleAt(car, to, forward)) yield break;   // a parked car has that spot
         Quaternion fromRotation = car.rotation;
         for (float t = 0f; t < 1f && car != null; t += Time.deltaTime / 0.6f)
         {
@@ -676,18 +832,136 @@ public class TaxiService : MonoBehaviour
         if (car != null) car.SetPositionAndRotation(to, Quaternion.LookRotation(forward));
     }
 
-    bool SomeoneAhead(Transform car, float range)
+    enum Ahead { Clear, Traffic, Person, Vehicle }
+
+    // Seconds the taxi stands behind a parked car or a person before it goes round.
+    const float PassAfter = 2.5f;
+    // Boxed in for this long on its way to the player, it gives up.
+    const float StuckAfter = 45f;
+    readonly Collider[] lineHits = new Collider[24];
+    Transform passingCar;   // the player's taxi while it goes round something: no new route until it is past
+    Transform stuckCar;
+
+    // The nearest thing in the way along a line, and how far off it is.
+    Ahead LookAhead(Transform car, Vector3 from, Vector3 direction, float range, out float gap)
     {
-        // High enough to clear the road surface, narrow enough to stay in the lane.
-        int count = Physics.SphereCastNonAlloc(car.position + car.forward * 2.5f + Vector3.up * 1.2f, 0.9f, car.forward, sensorHits, range, ~0, QueryTriggerInteraction.Ignore);
+        // People are looked for across the taxi's full width, vehicles only inside its lane.
+        Vector3 start = from + direction * 2.5f + Vector3.up * 1.4f;
+        Vector3 across = new Vector3(direction.z, 0f, -direction.x).normalized;
+        int count = Physics.SphereCastNonAlloc(start, 1.2f, direction, sensorHits, range, ~0, QueryTriggerInteraction.Ignore);
+        var found = Ahead.Clear;
+        gap = range;
         for (int i = 0; i < count; i++)
         {
-            var hit = sensorHits[i].collider;
-            if (hit.attachedRigidbody != null && hit.GetComponentInParent<TSTrafficAI>() != null) return true;
-            if (hit.GetComponentInParent<PedestrianWalker>() != null) return true;
-            if (hit is CharacterController) return true;
+            if (sensorHits[i].distance > gap) continue;
+            var kind = KindOf(car, sensorHits[i].collider);
+            if (kind == Ahead.Clear) continue;
+            if (kind != Ahead.Person)
+            {
+                // Already touching at the start of the sweep there is no hit point: take the collider's nearest one.
+                var hit = sensorHits[i].collider;
+                Vector3 point = sensorHits[i].distance > 0f ? sensorHits[i].point
+                    : hit is MeshCollider mesh && !mesh.convex ? hit.bounds.ClosestPoint(start) : hit.ClosestPoint(start);
+                if (Mathf.Abs(Vector3.Dot(point - start, across)) > 0.9f) continue;
+            }
+            found = kind;
+            gap = sensorHits[i].distance;
+        }
+        return found;
+    }
+
+    static Ahead KindOf(Transform car, Collider hit)
+    {
+        if (hit.transform.IsChildOf(car)) return Ahead.Clear;
+        // The player (Invector: a capsule on a rigidbody, no CharacterController): the taxi drove into him.
+        if (IsPlayer(hit) || hit is CharacterController || hit.GetComponentInParent<PedestrianWalker>() != null) return Ahead.Person;
+        var body = hit.attachedRigidbody;
+        if (body == null) return Ahead.Clear;
+        var traffic = hit.GetComponentInParent<TSTrafficAI>();
+        if (traffic != null && traffic.enabled) return Ahead.Traffic;
+        // The player's cars, parked or abandoned ones and wrecks; not bins, cones and other loose things.
+        return traffic != null || body.mass >= 100f || hit.GetComponentInParent<OpenworldCrime.Vehicles.IVehicleController>() != null
+            ? Ahead.Vehicle : Ahead.Clear;
+    }
+
+    // Room to pass on the right (away from the kerb), else on the left: free of cars, people and walls, and on the road.
+    bool TryFindWayRound(Transform car, Vector3 here, Vector3 along, Vector3 right, float length, out float way)
+    {
+        for (int direction = 1; direction >= -1; direction -= 2)
+        {
+            for (float offset = 2.2f; offset < 4.1f; offset += 0.6f)
+            {
+                way = offset * direction;
+                if (RoadUnder(here, along, right, way, length) && LineClear(car, here, along, way, -8f, length, true)) return true;
+            }
+        }
+        way = 0f;
+        return false;
+    }
+
+    // The outer wheels stay on the road all along the line: no kerb, footpath or drop.
+    bool RoadUnder(Vector3 here, Vector3 along, Vector3 right, float offset, float length)
+    {
+        float edge = offset + Mathf.Sign(offset) * taxiHalfWidth;
+        for (int i = 0; i <= 4; i++)
+        {
+            Vector3 middle = here + along * (length * i / 4f);
+            if (!GroundAt(middle, middle.y, out Collider lane, out float laneHeight)) return false;
+            if (!GroundAt(middle + right * edge, middle.y, out Collider ground, out float height)) return false;
+            if (Mathf.Abs(height - laneHeight) > 0.12f) return false;
+            if (roadColliders != null && lane.transform.IsChildOf(roadColliders) && !ground.transform.IsChildOf(roadColliders)) return false;
+        }
+        return true;
+    }
+
+    // Nothing stands in a car-wide strip beside the path, from "back" to "front" metres ahead.
+    bool LineClear(Transform car, Vector3 here, Vector3 along, float offset, float back, float front, bool walls)
+    {
+        Vector3 right = new Vector3(along.z, 0f, -along.x).normalized;
+        Vector3 centre = here + right * offset + along * ((front + back) * 0.5f) + Vector3.up * 1.1f;
+        int count = Physics.OverlapBoxNonAlloc(centre, new Vector3(taxiHalfWidth + 0.15f, 0.5f, (front - back) * 0.5f), lineHits,
+            Quaternion.LookRotation(along), ~0, QueryTriggerInteraction.Ignore);
+        if (count == lineHits.Length) return false;
+        for (int i = 0; i < count; i++)
+        {
+            var hit = lineHits[i];
+            if (KindOf(car, hit) != Ahead.Clear) return false;
+            if (walls && hit.attachedRigidbody == null && !hit.transform.IsChildOf(car)) return false;
+        }
+        return true;
+    }
+
+    bool VehicleAt(Transform car, Vector3 position, Vector3 forward)
+    {
+        int count = Physics.OverlapBoxNonAlloc(position + Vector3.up * 1f, new Vector3(taxiHalfWidth, 0.5f, 2.3f), lineHits,
+            Quaternion.LookRotation(forward), ~0, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
+        {
+            var kind = KindOf(car, lineHits[i]);
+            if (kind == Ahead.Vehicle || kind == Ahead.Traffic) return true;
         }
         return false;
+    }
+
+    static bool IsPlayer(Collider hit)
+    {
+        var player = GamePlayer.Current;
+        return player != null && hit.transform.IsChildOf(player.transform);
+    }
+
+    // The player standing in the spot the taxi is about to ease into (beside the kerb): how far it may still move sideways.
+    float ShiftClearOfPlayer(Transform car, Vector3 left, float shift)
+    {
+        var player = GamePlayer.Current;
+        if (player == null || Mathf.Abs(shift) < 0.01f) return shift;
+        Vector3 to = player.transform.position - car.position;
+        if (Mathf.Abs(to.y) > 2.5f) return shift;
+        Vector3 forward = Vector3.ProjectOnPlane(car.forward, Vector3.up).normalized;
+        if (Mathf.Abs(Vector3.Dot(to, forward)) > 3f) return shift;   // in front of or behind the car
+        float side = Vector3.Dot(to, left);                        // + : on the kerb side
+        float room = Mathf.Abs(side) - taxiHalfWidth - 0.6f;       // free space between the car's side and him
+        if (Mathf.Sign(side) != Mathf.Sign(shift) || room >= Mathf.Abs(shift)) return shift;
+        return Mathf.Sign(shift) * Mathf.Max(0f, room);
     }
 
     static Vector3 SampleFrom(List<Vector3> path, float[] distance, float at, int segment)

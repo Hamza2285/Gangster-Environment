@@ -96,6 +96,9 @@ public class AmbulanceMission : MonoBehaviour
 
     public bool Running => stage != Stage.Idle;
 
+    // The police are after him: the job stands still (time, the patient, pick-up and drop-off) until he has lost them.
+    static bool Chased => OpenworldCrime.Police.WantedManager.IsPlayerWanted;
+
     void Awake()
     {
         Instance = this;
@@ -129,7 +132,7 @@ public class AmbulanceMission : MonoBehaviour
 
         if (stage == Stage.Idle)
         {
-            bool offer = inAmbulance && !hidden && hasDropOff && !SideActivityLock.Locked;   // not during another mission
+            bool offer = inAmbulance && !hidden && hasDropOff && !SideActivityLock.Locked && !Chased;   // not during another mission, not with the police after him
             if (offer && !promptBox.activeSelf) PlacePrompt(MobileControls());
             if (offer && !promptBox.activeSelf) promptText.text = MobileControls()
                 ? "Tap <color=#FFC83D><b>START MISSION</b></color> for a paramedic mission"
@@ -143,25 +146,27 @@ public class AmbulanceMission : MonoBehaviour
 
         promptBox.SetActive(false);
         hudPanel.SetActive(!hidden);
-        float dt = Time.deltaTime;
+        bool chased = Chased;
+        float dt = chased ? 0f : Time.deltaTime;
         timeLeft -= dt;
 
         // Out of the ambulance: a short grace period.
         if (!inAmbulance || vehicle.transform != ambulance)
         {
-            outTimer += dt;
+            outTimer = Mathf.Max(0.001f, outTimer + dt);
             objective.text = "Get back in the ambulance  " + Mathf.CeilToInt(Mathf.Max(0f, outOfVehicleSeconds - outTimer)) + "s";
             if (outTimer > outOfVehicleSeconds) { Fail("You left the ambulance"); return; }
         }
         else outTimer = 0f;
+        Guide();
 
         float speed = vehicle != null ? vehicle.CurrentSpeed : 0f;
         switch (stage)
         {
             case Stage.ToPatient:
                 health -= waitingBleed * dt;
-                if (outTimer == 0f) objective.text = "Pick up the patient";
-                if (ambulance != null && Flat(ambulance.position - patientSpot) < 11f && speed < 2.5f && outTimer == 0f) StartBoarding();
+                if (outTimer == 0f) objective.text = chased ? "Lose the cops first" : "Pick up the patient";
+                if (ambulance != null && Flat(ambulance.position - patientSpot) < 11f && speed < 2.5f && outTimer == 0f && !chased) StartBoarding();
                 break;
             case Stage.Boarding:
                 health -= waitingBleed * 0.5f * dt;
@@ -170,10 +175,10 @@ public class AmbulanceMission : MonoBehaviour
             case Stage.ToHospital:
                 health -= onBoardBleed * dt;
                 bool inside = outTimer == 0f && InsideParkingRing();
-                if (outTimer == 0f) objective.text = inside ? "Stop here"
+                if (outTimer == 0f) objective.text = chased ? "Lose the cops first" : inside ? "Stop here"
                     : ambulance != null && Flat(ambulance.position - dropOff) < 45f ? "Park the ambulance inside the circle"
                     : "Take the patient to the hospital - drive carefully";
-                parkedFor = inside && speed < 0.6f ? parkedFor + dt : 0f;
+                parkedFor = inside && !chased && speed < 0.6f ? parkedFor + dt : 0f;
                 if (parkedFor >= parkSeconds) StartUnloading();
                 break;
             case Stage.Unloading:
@@ -192,6 +197,15 @@ public class AmbulanceMission : MonoBehaviour
         UpdateHud();
         PlacePanel(inAmbulance && vehicle.transform == ambulance);
         UpdateMessage();
+    }
+
+    // The GPS: where to go next, or back to the ambulance while he is out of it.
+    void Guide()
+    {
+        if (outTimer > 0f && ambulance != null) SetMarker(ambulance.position);
+        else if (stage == Stage.ToPatient) SetMarker(patientSpot);
+        else if (stage == Stage.ToHospital) SetMarker(dropOff);
+        else ClearMarker();
     }
 
     void Begin(Transform vehicle)
@@ -560,7 +574,7 @@ public class AmbulanceMission : MonoBehaviour
 
     static void SetMarker(Vector3 at)
     {
-        if (WaypointSystem.Instance != null) WaypointSystem.Instance.Pin(at);
+        if (WaypointSystem.Instance != null) WaypointSystem.Instance.KeepPinned(at);
     }
 
     static void ClearMarker()

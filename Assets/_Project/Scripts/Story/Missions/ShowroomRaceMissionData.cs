@@ -63,9 +63,10 @@ namespace OpenworldCrime.Story.Missions
         [Tooltip("Lines over play once Jason drives off in the new car.")]
         public MissionLine[] boughtLines = new MissionLine[0];
 
-        [Header("The paint shop")]
-        [Tooltip("The paint shop's bay (marker and GPS).")]
-        public Vector3 paintShopPosition;
+        [Tooltip("Seconds of the look at the showroom, and later at the garage, when they open.")]
+        [Min(0f)] public float unlockShotSeconds = 3.5f;
+
+        [Header("The paint (the petrol station garage nearest to the car)")]
         public MissionLine[] paintedLines = new MissionLine[0];
 
         [Header("The race")]
@@ -98,7 +99,7 @@ namespace OpenworldCrime.Story.Missions
         public string objectiveTalk = "Get out and talk to him.";
         public string objectiveShowroom = "Go to the car showroom.";
         public string objectivePickCar = "Pick a car. The Don pays.";
-        public string objectivePaint = "Take your new car to the paint shop.";
+        public string objectivePaint = "Take your new car to the garage.";
         public string objectivePaintPick = "Pick a colour.";
         public string objectiveRace = "Drive to the race start.";
         public string objectiveWin = "Win the race for the Don.";

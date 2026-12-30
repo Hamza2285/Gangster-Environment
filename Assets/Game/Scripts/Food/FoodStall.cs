@@ -40,6 +40,8 @@ public class FoodStall : MonoBehaviour, IPlayerInteractable
     public int bites = 3;
 
     static FoodStall busy;
+    /// <summary>A meal was eaten here (raised once the last bite is down).</summary>
+    public static event System.Action<FoodStall> OnMealEaten;
     static Material bunMaterial, sausageMaterial;
 
     public string InteractionPrompt => "Buy food ($" + price + ")";
@@ -156,6 +158,7 @@ public class FoodStall : MonoBehaviour, IPlayerInteractable
         player.SetMovementLocked(false);
         player.SetInputLocked(false);
         busy = null;
+        if (health == null || !health.IsDead) OnMealEaten?.Invoke(this);
     }
 
     void Pay(Vector3 at)

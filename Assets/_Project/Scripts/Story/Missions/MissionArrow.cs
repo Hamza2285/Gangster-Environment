@@ -3,9 +3,9 @@ using UnityEngine;
 namespace OpenworldCrime.Story.Missions
 {
     /// <summary>
-    /// A big pink arrow hovering over something the player should get into (the mission boat): it pops in with a little
+    /// A big arrow hovering over something the player should get into, pick up (pink) or hit (red): it pops in with a little
     /// overshoot, then bobs and turns slowly over its target. Visual only, built at run time (no prefab): a shaft and a
-    /// downward cone, lit pink with a glow so it reads at night too. The material comes from Resources/MissionArrow (so it is
+    /// downward cone, lit with a glow so it reads at night too. The material comes from Resources/MissionArrow (so it is
     /// in builds), with a plain URP Lit fallback.
     /// </summary>
     [DisallowMultipleComponent]
@@ -13,6 +13,10 @@ namespace OpenworldCrime.Story.Missions
     {
         private const string MaterialPath = "MissionArrow";
         private static readonly Color Pink = new Color(1f, 0.22f, 0.68f);
+        /// <summary>For a target to hit.</summary>
+        public static readonly Color Red = new Color(1f, 0.06f, 0.05f);
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         [SerializeField, Min(0f)] private float bobHeight = 0.35f;
         [SerializeField, Min(0f)] private float bobSpeed = 3.2f;
@@ -20,12 +24,15 @@ namespace OpenworldCrime.Story.Missions
         [SerializeField, Min(0.05f)] private float popSeconds = 0.4f;
 
         private Transform target;
+        /// <summary>Moves it off the target's pivot, in the target's own directions (behind a jet's tail).</summary>
+        public Vector3 Offset { get; set; }
         private float height;
         private float shownAt;
         private Transform visual;
 
-        /// <summary>Puts an arrow over <paramref name="follow"/>, <paramref name="aboveTop"/> metres over the top of its renderers.</summary>
-        public static MissionArrow Show(Transform follow, float aboveTop = 1.2f, float size = 1f)
+        /// <summary>Puts an arrow over <paramref name="follow"/>, <paramref name="aboveTop"/> metres over the top of its renderers
+        /// (<paramref name="fromFeet"/>: over its pivot instead, for something with a tall light beam). Pink without a colour.</summary>
+        public static MissionArrow Show(Transform follow, float aboveTop = 1.2f, float size = 1f, Color? color = null, bool fromFeet = false)
         {
             var go = new GameObject("Mission Arrow");
             var arrow = go.AddComponent<MissionArrow>();
@@ -38,15 +45,16 @@ namespace OpenworldCrime.Story.Missions
                 if (!r.enabled || r is ParticleSystemRenderer) continue;
                 if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
             }
-            if (any) top = b.max.y;
+            if (fromFeet) top = follow.position.y;
+            else if (any) top = b.max.y;
             arrow.height = top - follow.position.y + aboveTop;
-            arrow.Build(size);
+            arrow.Build(size, color);
             arrow.shownAt = Time.time;
             arrow.LateUpdate();
             return arrow;
         }
 
-        private void Build(float size)
+        private void Build(float size, Color? color)
         {
             var holder = new GameObject("Arrow Visual");
             holder.transform.SetParent(transform, false);
@@ -64,6 +72,13 @@ namespace OpenworldCrime.Story.Missions
                 material.SetColor("_EmissionColor", Pink * 0.6f);
             }
             renderer.sharedMaterial = material;
+            if (color.HasValue)
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetColor(BaseColorId, color.Value);
+                block.SetColor(EmissionColorId, color.Value * 1.2f);
+                renderer.SetPropertyBlock(block);
+            }
             visual.localScale = Vector3.zero;
         }
 
@@ -71,7 +86,7 @@ namespace OpenworldCrime.Story.Missions
         {
             if (target == null) { Destroy(gameObject); return; }
             float t = Time.time - shownAt;
-            transform.position = target.position + Vector3.up * (height + Mathf.Sin(t * bobSpeed) * bobHeight);
+            transform.position = target.position + target.rotation * Offset + Vector3.up * (height + Mathf.Sin(t * bobSpeed) * bobHeight);
             transform.rotation = Quaternion.Euler(0f, t * spinSpeed, 0f);
             // Pop in: up past full size and settle back.
             float k = Mathf.Clamp01(t / popSeconds);

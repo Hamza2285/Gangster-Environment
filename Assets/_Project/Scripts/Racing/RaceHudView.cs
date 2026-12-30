@@ -80,12 +80,50 @@ namespace OpenworldCrime.Racing
 
         private void OnDisable()
         {
+            BottomFromTop = 0f;
             if (manager == null) return;
             manager.OnPromptChanged -= HandlePrompt;
             manager.OnStateChanged -= HandleState;
             manager.OnCountdown -= HandleCountdown;
             manager.OnMessage -= ShowMessage;
             manager.OnFinished -= HandleFinished;
+        }
+
+        // ------------------------------------------------------------------ place on screen
+
+        /// <summary>Bottom edge of the race block (position, time, buttons) in pixels from the top of the screen while a race
+        /// is on, 0 otherwise: the objective panel goes under it.</summary>
+        public static float BottomFromTop { get; private set; }
+
+        private const float LeftEdge = 48f;      // in line with the health bars and the objective panel
+        private RectTransform[] block;
+        private Vector2[] blockAt;
+        private Canvas blockCanvas;
+
+        // The block sits under the health bars (on phones under the minimap), not over them.
+        private void LateUpdate()
+        {
+            bool on = racePanel != null && racePanel.activeInHierarchy && positionText != null;
+            if (!on) { BottomFromTop = 0f; return; }
+            if (block == null)
+            {
+                var info = (RectTransform)positionText.transform.parent;
+                block = new[] { info, respawnButton != null ? (RectTransform)respawnButton.transform : null, quitButton != null ? (RectTransform)quitButton.transform : null };
+                blockAt = new Vector2[block.Length];
+                for (int i = 0; i < block.Length; i++) if (block[i] != null) blockAt[i] = block[i].anchoredPosition;
+                blockCanvas = racePanel.GetComponentInParent<Canvas>().rootCanvas;
+            }
+            float scale = blockCanvas.scaleFactor > 0f ? blockCanvas.scaleFactor : 1f;
+            Vector2 shift = new Vector2(LeftEdge - blockAt[0].x, -ObjectivePanel.TopPixels / scale - blockAt[0].y);
+            float bottom = 0f;
+            for (int i = 0; i < block.Length; i++)
+            {
+                if (block[i] == null) continue;
+                Vector2 at = blockAt[i] + shift;
+                if (block[i].anchoredPosition != at) block[i].anchoredPosition = at;
+                bottom = Mathf.Max(bottom, block[i].sizeDelta.y - at.y);
+            }
+            BottomFromTop = bottom * scale;
         }
 
         private void Update()

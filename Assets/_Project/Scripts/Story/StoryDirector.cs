@@ -255,6 +255,13 @@ namespace OpenworldCrime.Story
         private void Leave()
         {
             string next = storyScene.nextScene;
+            // The room's voices, sounds and music go with the cutscene: they kept playing over the loading screen. The lines'
+            // player stops too, so no voice line can start under it.
+            if (leaving) return;
+            leaving = true;
+            if (playRoutine != null) StopCoroutine(playRoutine);
+            playRoutine = null;
+            StartCoroutine(FadeOutRoomAudio(0.4f));
             if (loadingScreen != null && LoadingScreenRoute.SetTarget(loadingScreen, next))
             {
                 loadingScreen.Begin(null);
@@ -262,6 +269,29 @@ namespace OpenworldCrime.Story
             }
             if (Application.CanStreamedLevelBeLoaded(next)) SceneManager.LoadScene(next);
             else Debug.LogError($"[{nameof(StoryDirector)}] Next scene '{next}' is not in the build settings.", this);
+        }
+
+        private bool leaving;
+
+        private IEnumerator FadeOutRoomAudio(float seconds)
+        {
+            var sources = new List<AudioSource>();
+            var volumes = new List<float>();
+            foreach (var source in FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
+            {
+                if (source == null || source.gameObject.scene != gameObject.scene || !source.isPlaying) continue;
+                if (loadingScreen != null && source.transform.IsChildOf(loadingScreen.transform)) continue;
+                sources.Add(source);
+                volumes.Add(source.volume);
+            }
+            for (float t = 0f; t < seconds; t += Time.unscaledDeltaTime)
+            {
+                float k = 1f - t / seconds;
+                for (int i = 0; i < sources.Count; i++) if (sources[i] != null) sources[i].volume = volumes[i] * k;
+                yield return null;
+            }
+            for (int i = 0; i < sources.Count; i++)
+                if (sources[i] != null) { sources[i].Stop(); sources[i].volume = volumes[i]; sources[i].enabled = false; }
         }
 
         private void OnDisable()

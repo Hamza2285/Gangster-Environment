@@ -2,14 +2,18 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Keeps the clothing stores and the car showroom shut until the story opens them (the gun shops have their own lock,
-// GunShopStoryLock, opened by Chapter 3). While shut a door cannot be used, has no map icon and no yellow marker.
+// Keeps the clothing stores, the car showroom, the petrol station garages and the night club shut until the story opens them (the
+// gun shops have their own lock, GunShopStoryLock, opened by Chapter 3). Chapter 3's ride with Mia opens the clothing stores, her
+// ride to the club before Chapter 6 the club, Chapter 5 the showroom and the garages. While shut a door cannot be used, has no map icon and no yellow marker.
 // Added at run time to every such door of each scene that loads; a mission opens a kind of shop with Unlock(kind),
 // which is saved. Testing: Tools > OpenworldCrime > Story > Unlock All Shops.
 [DisallowMultipleComponent]
 public class ShopStoryLock : MonoBehaviour
 {
-    public enum Kind { Clothing, Showroom }
+    public enum Kind { Clothing, Showroom, Garage, Club }
+
+    /// <summary>The night club's street door is a ShopEntrance into this scene.</summary>
+    public const string ClubScene = "Club_Interior";
 
     static readonly string[] DoorVisuals = { "Marker Column", "Marker Ring", "Entry Marker", "Wanted Notice", "Visual" };
 
@@ -23,6 +27,15 @@ public class ShopStoryLock : MonoBehaviour
     {
         if (IsOpen(kind)) return;
         PlayerPrefs.SetInt(Key(kind), 1);
+        PlayerPrefs.Save();
+        OnUnlocked?.Invoke();
+    }
+
+    /// <summary>Shut again until the story opens it (testing).</summary>
+    public static void Lock(Kind kind)
+    {
+        if (!IsOpen(kind)) return;
+        PlayerPrefs.DeleteKey(Key(kind));
         PlayerPrefs.Save();
         OnUnlocked?.Invoke();
     }
@@ -48,6 +61,9 @@ public class ShopStoryLock : MonoBehaviour
         {
             foreach (var door in root.GetComponentsInChildren<ClothingStoreEntrance>(true)) Add(door, Kind.Clothing);
             foreach (var door in root.GetComponentsInChildren<ShowroomEntrance>(true)) Add(door, Kind.Showroom);
+            foreach (var garage in root.GetComponentsInChildren<GarageRepairShop>(true)) Add(garage, Kind.Garage);
+            foreach (var door in root.GetComponentsInChildren<OpenworldCrime.Interiors.ShopEntrance>(true))
+                if (door.InteriorSceneName == ClubScene) Add(door, Kind.Club);
         }
     }
 
@@ -72,10 +88,16 @@ public class ShopStoryLock : MonoBehaviour
     void Apply()
     {
         bool open = IsOpen(kind);
-        var mapIcon = GetComponent<MapIcon>();
+        var mapIcon = GetComponentInChildren<MapIcon>(true);   // (a garage has its icon on a child)
         SetIcon(mapIcon, open);
         if (mapIcon != null) mapIcon.storyUnlocked = open;
         SetIcon(GetComponent<OpenworldCrime.UI.MapBlip>(), open);
+        if (kind == Kind.Club)
+        {
+            // The club's door has no story check of its own: shut, it is switched off. Its blip is on a child.
+            SetIcon(GetComponent<OpenworldCrime.Interiors.ShopEntrance>(), open);
+            foreach (var blip in GetComponentsInChildren<OpenworldCrime.UI.MapBlip>(true)) SetIcon(blip, open);
+        }
         foreach (string child in DoorVisuals)
         {
             Transform t = transform.Find(child);

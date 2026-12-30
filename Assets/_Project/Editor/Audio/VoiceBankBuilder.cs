@@ -57,17 +57,17 @@ namespace OpenworldCrime.EditorTools
             ("let's get this over with", new[] { VoiceLine.RaceStart }),
             ("You really think I'm scared", new[] { VoiceLine.FightStart, VoiceLine.ReplyThreat }),
             ("one hell of a day", new[] { VoiceLine.WantedRaised }),
-            ("Get in the car", new[] { VoiceLine.StealCar }),
+            ("Get in the car", new VoiceLine[0]),   // he is in it already by the time he speaks
             ("this city is crazy", new[] { VoiceLine.ReplyChaos, VoiceLine.ReplyCalm }),
             ("Nobody messes with me", new[] { VoiceLine.Brawl }),
             ("Stay outta my business", new[] { VoiceLine.ReplyThreat, VoiceLine.ReplyStare }),
             ("that was close", new[] { VoiceLine.CloseCall }),
-            ("let's move", new[] { VoiceLine.WantedRaised, VoiceLine.RaceStart }),
+            ("let's move", new[] { VoiceLine.WantedRaised, VoiceLine.RaceStart, VoiceLine.StealCar }),
             ("need a damn break", new[] { VoiceLine.WantedCleared }),
             // Mia
             ("wanna test me", new[] { VoiceLine.ReplyStare, VoiceLine.FightStart }),
             ("time for your nonsense", new[] { VoiceLine.ReplyRude }),
-            ("We're leaving", new[] { VoiceLine.StealCar }),
+            ("We're leaving", new VoiceLine[0]),   // ("Get in. We're leaving!")
             ("We've got work to do", new[] { VoiceLine.RaceStart }),
             ("I've seen worse", new[] { VoiceLine.RaceWin, VoiceLine.ReplyImpressed }),
             ("gotta be kidding me", new[] { VoiceLine.WantedRaised, VoiceLine.ReplyChaos }),
@@ -76,7 +76,7 @@ namespace OpenworldCrime.EditorTools
             ("See what happens", new[] { VoiceLine.ReplyThreat }),
             ("never sleeps", new[] { VoiceLine.ReplyCalm }),
             ("That was close", new[] { VoiceLine.CloseCall }),
-            ("Move it", new[] { VoiceLine.WantedRaised, VoiceLine.RaceStart }),
+            ("Move it", new[] { VoiceLine.WantedRaised, VoiceLine.RaceStart, VoiceLine.StealCar }),
         };
 
         private static readonly (string words, VoiceLine[] situations)[] Police =

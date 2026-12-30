@@ -271,7 +271,7 @@ namespace OpenworldCrime.Vehicles
         private IEnumerator SleepWreckRoutine()
         {
             yield return new WaitForSeconds(wreckSettleTime);
-            if (!IsOccupied) SetDormant(true);
+            if (!IsOccupied && IsWrecked) SetDormant(true);
         }
 
         // Two-step like the takeover manager's retirement: iTS' player sensors must lose the collider before it is destroyed.
@@ -579,6 +579,7 @@ namespace OpenworldCrime.Vehicles
         {
             if (GetComponent<VehicleHumanContactFx>() == null) gameObject.AddComponent<VehicleHumanContactFx>();
             if (GetComponent<VehicleParkedBumpFilter>() == null) gameObject.AddComponent<VehicleParkedBumpFilter>(); // no crash when someone runs into it parked
+            if (GetComponent<VehicleCrashLaunchGuard>() == null) gameObject.AddComponent<VehicleCrashLaunchGuard>(); // a hit on another car does not throw it into the air
             if (GetComponent<VehicleEngineAudioSmoother>() == null) gameObject.AddComponent<VehicleEngineAudioSmoother>(); // no engine-sound flutter at speed
             if (GetComponent<VehicleShiftAssist>() == null) gameObject.AddComponent<VehicleShiftAssist>(); // upshift before the rev limiter
             if (GetComponent<VehicleDriftAssist>() == null && GetComponent<BikeHandlingAssist>() == null) gameObject.AddComponent<VehicleDriftAssist>(); // calmer steering at speed, slides (cars only)

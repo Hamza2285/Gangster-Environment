@@ -164,6 +164,9 @@ namespace OpenworldCrime.Police
 
         private bool IsNeverStolen(string vehicleName)
         {
+            // His own car from the showroom, and what a story mission gives him ("Mission Jeep").
+            if (vehicleName.EndsWith(OpenworldCrime.Shops.ShowroomDealer.BoughtSuffix, StringComparison.Ordinal)) return true;
+            if (vehicleName.StartsWith("Mission ", StringComparison.Ordinal)) return true;
             for (int i = 0; i < notStolenNames.Length; i++)
                 if (!string.IsNullOrEmpty(notStolenNames[i]) && vehicleName.IndexOf(notStolenNames[i], StringComparison.OrdinalIgnoreCase) >= 0) return true;
             return false;

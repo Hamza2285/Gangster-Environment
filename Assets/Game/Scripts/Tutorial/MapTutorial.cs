@@ -23,11 +23,23 @@ public class MapTutorial : MonoBehaviour
 
     Vector3 target;
     string who;
+    string mark = "?";          // what glows on the map at the target
+    string waiting = " is waiting there";
     TutorialOverlay overlay;
     Step step = Step.Waiting;
     bool mobile;
     float startAt, followUntil;
     bool wrongSpot;
+
+    /// <summary>The same for a place with its own map icon: <paramref name="mark"/> names the icon ("food icon"), <paramref name="what"/>
+    /// what is there ("Food refills your health").</summary>
+    public static MapTutorial Begin(GameObject host, Vector3 target, string who, string mark, string what, float delay = 1.5f)
+    {
+        var tutorial = Begin(host, target, who, delay);
+        tutorial.mark = mark;
+        tutorial.waiting = " - " + what;
+        return tutorial;
+    }
 
     public static MapTutorial Begin(GameObject host, Vector3 target, string who, float delay = 1.5f)
     {
@@ -85,7 +97,7 @@ public class MapTutorial : MonoBehaviour
             case Step.SetWaypoint:
                 if (entering) map.FocusFullMap(target);
                 overlay.Prompt(mobile ? "TAP ON THE LOCATION TO SET A WAYPOINT" : "CLICK ON THE LOCATION TO SET A WAYPOINT",
-                               wrong ? "Not there - tap the glowing  ?" : "The glowing  ?  - " + Capital(who) + " is waiting there");
+                               wrong ? "Not there - tap the glowing  " + mark : mark == "?" ? "The glowing  ?  - " + Capital(who) + waiting : "The glowing " + mark + waiting);
                 overlay.GlowAt(() => map.TryFullMapScreenPoint(target, out Vector2 at) ? at : (Vector2?)null, new Vector2(150f, 150f));
                 break;
             case Step.CloseMap:
@@ -96,7 +108,7 @@ public class MapTutorial : MonoBehaviour
                 PlayerPrefs.SetInt(DoneKey, 1);
                 PlayerPrefs.Save();
                 followUntil = Time.unscaledTime + 6f;
-                overlay.Prompt("FOLLOW THE ROUTE", "The green arrows on the road lead to " + who);
+                overlay.Prompt("FOLLOW THE ROUTE", "The arrows on the road lead to " + who);
                 break;
         }
     }

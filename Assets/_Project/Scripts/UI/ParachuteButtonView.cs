@@ -22,6 +22,12 @@ namespace OpenworldCrime.UI
         [SerializeField] private GameObject releaseKeyHint;
         [SerializeField] private ControlsModeManager controlsMode;
 
+        /// <summary>The touch button (a tutorial points at it).</summary>
+        public RectTransform TouchButton => touchButton != null ? touchButton.transform as RectTransform : null;
+
+        /// <summary>The key hint on the HUD (a tutorial points at it).</summary>
+        public RectTransform KeyHint => keyHint != null ? keyHint.transform as RectTransform : null;
+
         private bool available;
         private bool release;
         private bool mobile;

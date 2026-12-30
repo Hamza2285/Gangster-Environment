@@ -44,7 +44,7 @@ namespace OpenworldCrime.EditorTools.Story
         // Places measured in the city (ground 27.75 at the airport, the runway runs north along x -705).
         private static readonly Vector3 JeepAtGate = new Vector3(-505f, 27.7f, -134f);   // the causeway just outside the airport gate (x -519)
         private const float JeepYaw = 270f;
-        private static readonly Vector3 JetStart = new Vector3(-652f, 27.75f, -95f);      // the north end of the taxiway, clear of the parked jet
+        private static readonly Vector3 JetStart = new Vector3(-652f, 27.75f, -245f);     // on the taxiway, south of the gate: it is on the runway when the jeep gets there
         private const float JetStartYaw = 180f;
         private static readonly Vector3[] TaxiPath =
         {
@@ -58,8 +58,20 @@ namespace OpenworldCrime.EditorTools.Story
         private static readonly Vector3 CrashedJet = new Vector3(-703f, 27.75f, -250f);
         private static readonly Vector3 PortHeli = new Vector3(-254.6f, 28.0f, -764.0f);
         private const float PortHeliYaw = 22f;
-        // Pad 4 of the City 15 rooftop helipads: the roof is at y 71.94, ~24 m north, 26 m south, 10 m west and 38 m east of it.
-        private static readonly Vector3 Helipad = new Vector3(-36.7f, 71.94f, -220.4f);
+        // The tallest roofs in the city are the twin towers "hivizcayne" (roof 141.7, walls up to 146.1). The west one of
+        // hivizcayne (3) (x -51..-9, z 144..160) has nothing on it: the helicopter deck lies on top of its walls. South of it,
+        // east of x -28, is open ground all the way down, so that is where he leaps.
+        private static readonly Vector3 DeckTop = new Vector3(-30f, 146.7f, 152f);
+        private static readonly Vector3 DeckSize = new Vector3(44f, 0.5f, 28f);
+        private const string HelideckPath = PrefabFolder + "/TowerHelideck.prefab";
+        private const string PistolModelPath = PrefabFolder + "/CutscenePistol.prefab";
+        private const string PadMeshPath = "Assets/Scenes/Oasis/YachtPortAtlas/RooftopHelipads/Shared Rooftop Helipad.asset";
+        private const string PadMaterialPath = "Assets/Scenes/Oasis/YachtPortAtlas/RooftopHelipads/Helipad H Night Glow.mat";
+        private const string DeckMaterialFolder = "Assets/_Project/Materials/Story";
+        private const string PosesPath = "Assets/Invector-3rdPersonController/Shooter/3DModels/Animations/Shooter_UpperBodyPoses.fbx";
+        private const string AimLegsPath = "Assets/Invector-3rdPersonController/Shooter/3DModels/Animations/Shooter_StrafeMoveset.fbx";
+        private const string RunPath = "Assets/Invector-3rdPersonController/Basic Locomotion/3D Models/Animations/Basic_FreeMovement.fbx";
+        private const string PistolDisplayPath = "Assets/_Project/Prefabs/Weapons/Display/pistol_Display.prefab";
 
         [MenuItem("Tools/OpenworldCrime/Story/Build Chapter 6 Mission (The Betrayal)")]
         public static void Menu() => Debug.Log(Build());
@@ -84,6 +96,7 @@ namespace OpenworldCrime.EditorTools.Story
             }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
+            log.AppendLine(OpenworldCrime.EditorTools.StoryVoiceAssigner.Apply());   // the lines were written anew: their recordings again
             return log.ToString();
         }
 
@@ -147,8 +160,8 @@ namespace OpenworldCrime.EditorTools.Story
                 copy.name = "EscapeHelicopter";
                 copy.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                 Strip(copy, new[] { "Camera", "Interaction Trigger", "EnterPoint", "ExitPoint" });
-                // No colliders: it lifts straight out of Jason's way.
-                foreach (Collider c in copy.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                // Solid like the one it stands in for (fuselage, tail boom, skids); only the boarding triggers go.
+                foreach (Collider c in copy.GetComponentsInChildren<Collider>(true)) if (c.isTrigger) Object.DestroyImmediate(c);
                 var body = copy.GetComponent<Rigidbody>() ?? copy.AddComponent<Rigidbody>();
                 body.isKinematic = true;
                 body.useGravity = false;
@@ -319,7 +332,7 @@ namespace OpenworldCrime.EditorTools.Story
             {
                 L("EMELIO", "Ferro?"),
                 L("JASON", "Sleeping. He talked about a helicopter at the port."),
-                L("EMELIO", "...Then bring it to me. The helipad on the tower downtown. I'll be waiting."),
+                L("EMELIO", "...Then bring it to me. The helipad on top of the tallest tower in the city. I'll be waiting."),
             };
 
             data.sceneHelicopterName = "Helicopter - Yatch_Port";
@@ -340,20 +353,11 @@ namespace OpenworldCrime.EditorTools.Story
                 L("POLICE", "Hey! Step away from the helicopter!"),
             };
 
-            data.helipadPosition = Helipad;
-            data.landRadius = 8f;
             data.flightLines = new[]
             {
                 L("JASON", "Full load of the Don's money under my feet. Easy, Jason."),
             };
 
-            data.emelioRoofPosition = new Vector3(-30.2f, 71.94f, -229.5f);
-            data.dexRoofPosition = new Vector3(-28.2f, 71.94f, -227.6f);
-            data.jasonRoofPosition = new Vector3(-33.6f, 71.94f, -225.6f);
-            data.roofCamera = new Vector3(-42.5f, 74.6f, -236.5f);
-            data.roofLookAt = new Vector3(-31.2f, 72.9f, -227.2f);
-            data.liftOffCamera = new Vector3(-26.5f, 73.4f, -233.5f);
-            data.escapeTarget = new Vector3(900f, 180f, -700f);
             data.betrayalLines = new[]
             {
                 L("EMELIO", "Jason. Right on time. As always."),
@@ -371,39 +375,178 @@ namespace OpenworldCrime.EditorTools.Story
             };
 
             data.countdownSeconds = 20f;
-            data.parachutePosition = new Vector3(-38f, 71.94f, -208f); // on the solid top roof, clear of the terrace edge
-            data.roofRadius = 45f;
-            data.roofDrop = 5f;
-            data.landedDrop = 12f;
-            // Corners and edges of the roof first, then the lower terrace and down the walls (all measured on the
-            // building's colliders so no blast hangs in mid-air).
-            float roof = Helipad.y + 0.6f;
-            data.explosionPoints = new[]
-            {
-                new Vector3(-36.7f, roof, -220.4f),
-                new Vector3(-44f, roof, -238f),
-                new Vector3(-38f, roof, -201f),
-                new Vector3(-30f, roof, -228f),
-                new Vector3(-45f, roof, -220f),
-                new Vector3(-20f, 68.2f, -220f),
-                new Vector3(-6f, 69.9f, -214f),
-                new Vector3(-47.3f, 62f, -223.2f),
-                new Vector3(-19.6f, 58f, -243f),
-                new Vector3(-44.9f, 52f, -215.5f),
-                new Vector3(-9.6f, 54f, -234.2f),
-            };
-            data.endingCamera = new Vector3(-70f, 31f, -300f);
-            data.endingLookAt = new Vector3(-30f, 62f, -222f);
             data.endingLines = new[]
             {
                 L("JASON", "He gave me twenty seconds."),
                 L("JASON", "He should have made it ten."),
             };
+            Tower(data, log);
             data.endCaptionTitle = "ALL NIGHT";
             data.endCaptionText = "Emelio got away. Jason didn't run.";
             EditorUtility.SetDirty(data);
             log.AppendLine("  " + DataPath);
             return data;
+        }
+
+        // ---------------------------------------------------------------- the tower: helideck, roof scene, leap
+
+        [MenuItem("Tools/OpenworldCrime/Story/Chapter 6: Rebuild Tower Helideck And Roof Scene")]
+        public static void TowerMenu() => Debug.Log(BuildTower());
+
+        /// <summary>Only the helicopter deck, the poses and the places on the roof (the rest of the mission's data stays).</summary>
+        public static string BuildTower()
+        {
+            var log = new StringBuilder("[BetrayalMissionBuilder] Tower\n");
+            var data = AssetDatabase.LoadAssetAtPath<BetrayalMissionData>(DataPath);
+            if (data == null) return "no " + DataPath + ": build the mission first";
+            Tower(data, log);
+            EditorUtility.SetDirty(data);
+            AssetDatabase.SaveAssets();
+            return log.ToString();
+        }
+
+        private static void Tower(BetrayalMissionData data, StringBuilder log)
+        {
+            float y = DeckTop.y;
+            data.helideckPrefab = Helideck(log);
+            data.helideckPosition = DeckTop;
+            data.helipadPosition = DeckTop + new Vector3(-10f, 0f, 0f);
+            data.landRadius = 9f;
+            // Everybody stands east of the pad; Emelio's helicopter faces south, so the shots from the east see the side on
+            // which POLICE reads the right way round (the model has it mirrored on the other one).
+            data.escapeHelicopterYaw = 180f;
+            data.emelioRoofPosition = new Vector3(-24.4f, y, 149.2f);
+            data.dexRoofPosition = new Vector3(-24.8f, y, 151.1f);
+            data.jasonRoofPosition = new Vector3(-28.6f, y, 149.7f);
+            data.roofCamera = new Vector3(-21.4f, y + 3.06f, 157.2f);
+            data.roofLookAt = new Vector3(-28.8f, y + 0.96f, 150.1f);
+            data.liftOffCamera = new Vector3(-24.9f, y + 1.46f, 145.2f);
+            data.escapeTarget = new Vector3(900f, 260f, -700f);
+            data.parachutePosition = new Vector3(-15f, y, 154f);
+            data.roofRadius = 45f;
+            data.roofDrop = 5f;
+            data.landedDrop = 12f;
+            data.leapPoint = new Vector3(-15f, y, DeckTop.z - DeckSize.z * 0.5f);
+            data.leapYaw = 180f;
+            data.leapRunUp = 14f;
+            data.leapRunSpeed = 8.2f;
+            data.guideFallSpeed = 13f;
+            // Over the deck first (the ones where he leaps), then down the south wall of the tower.
+            data.explosionPoints = new[]
+            {
+                new Vector3(-18f, y + 0.6f, 146f),
+                new Vector3(-10f, y + 0.6f, 143f),
+                new Vector3(-26f, y + 0.6f, 142f),
+                new Vector3(-20f, y + 0.6f, 158f),
+                new Vector3(-38f, y + 0.6f, 150f),
+                new Vector3(-48f, y + 0.6f, 141f),
+                new Vector3(-12f, 131f, 141f),
+                new Vector3(-46f, 131f, 141f),
+                new Vector3(-28f, 121f, 139f),
+                new Vector3(-16f, 111f, 139f),
+                new Vector3(-40f, 101f, 139f),
+            };
+            data.endingCamera = new Vector3(38f, 118f, 72f);
+            data.endingLookAt = new Vector3(-26f, 138f, 148f);
+
+            data.pistolModel = PistolModel(log);
+            data.aimArmsClip = Clip(PosesPath, "Aiming@Pistol", log);
+            data.aimLegsClip = Clip(AimLegsPath, "AimedIdle", log);
+            data.runClip = Clip(RunPath, "Sprint", log);   // he sprints to the edge
+        }
+
+        private static AnimationClip Clip(string path, string name, StringBuilder log)
+        {
+            foreach (Object o in AssetDatabase.LoadAllAssetsAtPath(path))
+                if (o is AnimationClip clip && clip.name == name) return clip;
+            log.AppendLine("  missing clip " + name + " in " + path);
+            return null;
+        }
+
+        // The pistol's model only, pivot and barrel as Invector holds it.
+        private static GameObject PistolModel(StringBuilder log)
+        {
+            var source = AssetDatabase.LoadAssetAtPath<GameObject>(PistolDisplayPath);
+            if (source == null) { log.AppendLine("  missing " + PistolDisplayPath); return null; }
+            GameObject copy = Object.Instantiate(source);
+            try
+            {
+                copy.name = "CutscenePistol";
+                foreach (Transform child in copy.GetComponentsInChildren<Transform>(true))
+                    if (child != null && child != copy.transform && child.GetComponentInChildren<MeshRenderer>(true) == null) Object.DestroyImmediate(child.gameObject);
+                return PrefabUtility.SaveAsPrefabAsset(copy, PistolModelPath);
+            }
+            finally { Object.DestroyImmediate(copy); }
+        }
+
+        // A helicopter deck on top of the tower's walls: slab, steel rim, yellow edge line, the H pad, corner lights, struts. Pivot
+        // in the middle of its top.
+        private static GameObject Helideck(StringBuilder log)
+        {
+            ProceduralArt.EnsureFolder(DeckMaterialFolder);
+            Material concrete = DeckMaterial("M_Helideck_Concrete", new Color(0.36f, 0.37f, 0.39f), 0.15f, 0f);
+            Material steel = DeckMaterial("M_Helideck_Steel", new Color(0.16f, 0.17f, 0.19f), 0.35f, 0f);
+            Material yellow = DeckMaterial("M_Helideck_Yellow", new Color(0.95f, 0.72f, 0.08f), 0.2f, 0.25f);
+            Material light = DeckMaterial("M_Helideck_Light", new Color(1f, 0.12f, 0.08f), 0.2f, 2.5f);
+            var root = new GameObject("TowerHelideck");
+            try
+            {
+                float hx = DeckSize.x * 0.5f, hz = DeckSize.z * 0.5f;
+                Box(root, "Slab", new Vector3(0f, -DeckSize.y * 0.5f, 0f), DeckSize, concrete, true);
+                foreach (float s in new[] { -1f, 1f })
+                {
+                    Box(root, "Rim Z", new Vector3(0f, -0.5f, s * (hz + 0.1f)), new Vector3(DeckSize.x + 0.4f, 0.9f, 0.2f), steel, false);
+                    Box(root, "Rim X", new Vector3(s * (hx + 0.1f), -0.5f, 0f), new Vector3(0.2f, 0.9f, DeckSize.z), steel, false);
+                    Box(root, "Line Z", new Vector3(0f, 0.01f, s * (hz - 0.6f)), new Vector3(DeckSize.x - 0.8f, 0.02f, 0.3f), yellow, false);
+                    Box(root, "Line X", new Vector3(s * (hx - 0.6f), 0.01f, 0f), new Vector3(0.3f, 0.02f, DeckSize.z - 0.8f), yellow, false);
+                    for (float x = -18f; x <= 18.1f; x += 12f)
+                        Box(root, "Beam", new Vector3(x, -0.8f, s * (hz - 4f)), new Vector3(0.4f, 0.6f, 8f), steel, false);
+                    foreach (float s2 in new[] { -1f, 1f })
+                        Box(root, "Corner Light", new Vector3(s * (hx - 0.25f), 0.12f, s2 * (hz - 0.25f)), new Vector3(0.3f, 0.24f, 0.3f), light, false);
+                }
+                var pad = new GameObject("Pad H");
+                pad.transform.SetParent(root.transform, false);
+                pad.transform.localPosition = new Vector3(-10f, 0.03f, 0f);
+                pad.transform.localScale = new Vector3(12.64f, 1f, 12.64f);
+                pad.AddComponent<MeshFilter>().sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(PadMeshPath);
+                pad.AddComponent<MeshRenderer>().sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(PadMaterialPath);
+                GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, HelideckPath);
+                log.AppendLine("  " + HelideckPath);
+                return prefab;
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
+        private static void Box(GameObject root, string name, Vector3 at, Vector3 size, Material material, bool solid)
+        {
+            GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.name = name;
+            box.transform.SetParent(root.transform, false);
+            box.transform.localPosition = at;
+            box.transform.localScale = size;
+            box.GetComponent<MeshRenderer>().sharedMaterial = material;
+            if (!solid) Object.DestroyImmediate(box.GetComponent<Collider>());
+        }
+
+        private static Material DeckMaterial(string name, Color color, float smoothness, float glow)
+        {
+            string path = DeckMaterialFolder + "/" + name + ".mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                AssetDatabase.CreateAsset(material, path);
+            }
+            material.SetColor("_BaseColor", color);
+            material.SetFloat("_Smoothness", smoothness);
+            if (glow > 0f)
+            {
+                material.EnableKeyword("_EMISSION");
+                material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                material.SetColor("_EmissionColor", color * glow);
+            }
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         private static Vector3 Ground(Vector3 p)

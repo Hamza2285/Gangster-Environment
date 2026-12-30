@@ -81,6 +81,7 @@ namespace OpenworldCrime.EditorTools.Story
             }
             finally { Object.DestroyImmediate(root); }
             AssetDatabase.SaveAssets();
+            log.AppendLine(OpenworldCrime.EditorTools.StoryVoiceAssigner.Apply());   // the lines were written anew: their recordings again
             return log.ToString();
         }
 
@@ -318,7 +319,29 @@ namespace OpenworldCrime.EditorTools.Story
             finally { Object.DestroyImmediate(root); }
         }
 
-        // A render-only copy of the airport jet (white Phenom 100) from the open scene, nose +z.
+        // Solid: the boxes of the same jet in Chapter 6 (fuselage, wing, tail, engines) on a kinematic body.
+        private static void AddPlaneColliders(GameObject root)
+        {
+            var jet = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabFolder + "/RunawayJet.prefab");
+            if (jet == null) return;
+            var body = root.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+            foreach (BoxCollider source in jet.GetComponentsInChildren<BoxCollider>(true))
+            {
+                if (source.isTrigger) continue;
+                var part = new GameObject(source.name) { layer = jet.layer };
+                part.transform.SetParent(root.transform, false);
+                part.transform.localPosition = jet.transform.InverseTransformPoint(source.transform.position);
+                part.transform.localRotation = Quaternion.Inverse(jet.transform.rotation) * source.transform.rotation;
+                part.transform.localScale = source.transform.lossyScale;
+                var box = part.AddComponent<BoxCollider>();
+                box.center = source.center;
+                box.size = source.size;
+            }
+        }
+
+        // A copy of the airport jet (white Phenom 100) from the open scene, nose +z.
         private static DropPlaneFlyover Plane(StringBuilder log)
         {
             string path = PrefabFolder + "/DropPlane.prefab";
@@ -365,6 +388,8 @@ namespace OpenworldCrime.EditorTools.Story
                     }
                     r.sharedMaterials = mats;
                 }
+
+                AddPlaneColliders(root);
 
                 var audioGo = new GameObject("Engine Audio");
                 audioGo.transform.SetParent(root.transform, false);

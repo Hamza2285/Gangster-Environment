@@ -248,7 +248,7 @@ public class IntroMission : MonoBehaviour
     // After the wheel scripts (Update): the spin angle of each model is replaced, steering, camber and suspension kept.
     void LateUpdate()
     {
-        if (driveClip == null) SeatMiaLegs();
+        if (!PoseMiaLikeFigure() && driveClip == null) SeatMiaLegs();
         if (spinWheels.Count == 0) return;
         float dt = Time.deltaTime;
         foreach (var w in spinWheels)
@@ -383,6 +383,7 @@ public class IntroMission : MonoBehaviour
         StartCoroutine(EndInvulnerability(carHealth, TakeoverGrace));
         StartCoroutine(EndProtection(TakeoverGrace));
         StartCoroutine(MiaSplitsOff());
+        StartCoroutine(CoastDown());
 
         // 2. Lose the cops, then the drive.
         var wanted = WantedManager.Instance;
@@ -416,7 +417,9 @@ public class IntroMission : MonoBehaviour
         CharacterSwitcher.BlockedReason = null;
         yield return new WaitForSeconds(5f);
 
-        // Mia calls.
+        // Mia calls (dead in the meantime: once he is back on his feet).
+        var caller = driver != null ? driver.GetComponent<OpenworldCrime.Player.PlayerManager>() : null;
+        while (caller != null && caller.CurrentState == OpenworldCrime.Player.PlayerState.Dead) yield return null;
         bool callOver = false;
         var phone = PhoneUI.Ensure();
         var callTutorial = CallTutorial.Begin(gameObject);   // the first call: how to answer it and how to hang up
@@ -500,8 +503,6 @@ public class IntroMission : MonoBehaviour
                 if (unit == null) continue;
                 var cop = new ChaseCop { unit = unit, body = unit.GetComponent<Rigidbody>(), gap = gaps[i], side = side, phase = i * 1.7f, distance = d, followsMia = behindMia };
                 cops.Add(cop);
-                IgnoreCop(unit.gameObject, true);
-                IgnoreBetween(miaCar, unit.gameObject, true);
             }
         }
         return true;
@@ -656,7 +657,6 @@ public class IntroMission : MonoBehaviour
         var health = miaCar.GetComponent<VehicleHealth>();
         if (health != null) health.Invulnerable = true;
         ProtectCar(miaCar, false);
-        IgnoreBetween(car, miaCar, true);
         miaGone = false;
         miaSplit = false;
         miaLateral = miaLateralWanted = 0f;
@@ -1073,42 +1073,14 @@ public class IntroMission : MonoBehaviour
         }
     }
 
-    void IgnoreCop(GameObject cop, bool ignore)
-    {
-        if (cop == null || car == null) return;
-        var mine = car.GetComponentsInChildren<Collider>();
-        foreach (var theirs in cop.GetComponentsInChildren<Collider>())
-        {
-            foreach (var c in mine) if (c != null && theirs != null) Physics.IgnoreCollision(c, theirs, ignore);
-            foreach (var other in cops)
-                if (other.unit != null && other.unit.gameObject != cop)
-                    foreach (var c in other.unit.GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(c, theirs, ignore);
-        }
-    }
-
-    static void IgnoreBetween(GameObject a, GameObject b, bool ignore)
-    {
-        if (a == null || b == null) return;
-        var theirs = b.GetComponentsInChildren<Collider>();
-        foreach (var x in a.GetComponentsInChildren<Collider>())
-            foreach (var y in theirs)
-                if (x != null && y != null) Physics.IgnoreCollision(x, y, ignore);
-    }
-
-    // The player has had the wheel a moment: everything is solid again (a cruiser on top of the car right now waits).
-    // Mia's car stays out of reach: it is on rails, a knock would only look wrong.
+    // The player has had the wheel a moment: crashes leave marks again. (The cars are solid to each other all along, also in
+    // the cutscene and Mia's: nothing drives through anything.)
     IEnumerator EndProtection(float seconds)
     {
         yield return new WaitForSeconds(seconds);
         foreach (var exhaust in quietExhausts) if (exhaust != null) exhaust.enabled = true;
         quietExhausts.Clear();
         if (carRcc != null) carRcc.useDamage = carDamage;
-        foreach (var cop in cops.ToArray())
-        {
-            if (cop.followsMia && miaCar != null) continue;
-            while (cop.unit != null && car != null && (cop.unit.transform.position - car.transform.position).sqrMagnitude < 30f) yield return null;
-            if (cop.unit != null) IgnoreCop(cop.unit.gameObject, false);
-        }
     }
 
     // ---------- Mia ----------
@@ -1156,6 +1128,7 @@ public class IntroMission : MonoBehaviour
     void SeatMia()
     {
         if (mia == null || miaCar == null || miaVehicle == null || !mia.activeSelf) return;
+        if (FindMiaFigure()) return;    // LateUpdate seats her like her own car's driver figure
         var jason = driver != null ? driver.GetComponent<Animator>() : null;
         var her = mia.GetComponent<Animator>();
         Transform jSeat = vehicle != null ? vehicle.GetDriverSeat() : null, mSeat = miaVehicle.GetDriverSeat();
@@ -1169,6 +1142,81 @@ public class IntroMission : MonoBehaviour
 
     // Without the driving pose (no clip set): her bench-sitting clip lets the legs hang straight down, through the floor of a
     // low car. Thighs forward, knees bent, set over the animation every frame while she drives.
+    // Her car has a driver figure fitted to its own seat, wheel and floor (hidden here): she takes its pose, bone for bone.
+    // Measuring her seat from Jason's in his car put her too high and too far forward, the two cars being different models.
+    Transform miaFigure;
+    GameObject miaFigureCar;
+    readonly List<KeyValuePair<Transform, Transform>> miaPose = new List<KeyValuePair<Transform, Transform>>();   // hers, the figure's
+    Transform miaHips, figureHips;
+    readonly Transform[] miaArms = new Transform[6], figureHands = new Transform[2];
+
+    bool FindMiaFigure()
+    {
+        if (mia == null || miaCar == null) return false;
+        if (miaFigureCar == miaCar && (miaFigure == null || miaHips != null)) return miaFigure != null;
+        miaFigureCar = miaCar;
+        miaFigure = miaHips = figureHips = null;
+        miaPose.Clear();
+        foreach (Transform t in miaCar.GetComponentsInChildren<Transform>(true))
+            if (t.name == "CarPlayer" && !t.IsChildOf(mia.transform)) { miaFigure = t; break; }
+        if (miaFigure == null) return false;
+
+        var figure = new Dictionary<string, Transform>();
+        foreach (Transform t in miaFigure.GetComponentsInChildren<Transform>(true))
+            if (t.name.StartsWith("mixamorig") && !figure.ContainsKey(t.name)) figure[t.name] = t;
+        var hers = new Dictionary<string, Transform>();
+        foreach (Transform t in mia.GetComponentsInChildren<Transform>(true))   // parents come before their children
+        {
+            if (!figure.TryGetValue(t.name, out Transform like) || hers.ContainsKey(t.name)) continue;
+            hers[t.name] = t;
+            if (t.name == "mixamorig:Hips") { miaHips = t; figureHips = like; }
+            else miaPose.Add(new KeyValuePair<Transform, Transform>(t, like));
+        }
+        for (int side = 0; side < 2; side++)
+        {
+            string name = "mixamorig:" + (side == 0 ? "Left" : "Right");
+            hers.TryGetValue(name + "Arm", out miaArms[side * 3]);
+            hers.TryGetValue(name + "ForeArm", out miaArms[side * 3 + 1]);
+            hers.TryGetValue(name + "Hand", out miaArms[side * 3 + 2]);
+            figure.TryGetValue(name + "Hand", out figureHands[side]);
+        }
+        if (miaHips == null) miaFigure = null;
+        return miaFigure != null;
+    }
+
+    bool PoseMiaLikeFigure()
+    {
+        if (mia == null || !mia.activeSelf || !FindMiaFigure() || !mia.transform.IsChildOf(miaCar.transform)) return false;
+        mia.transform.SetPositionAndRotation(miaFigure.position, miaFigure.rotation);
+        miaHips.SetPositionAndRotation(figureHips.position + miaCar.transform.TransformVector(passengerOffset), figureHips.rotation);
+        foreach (var pair in miaPose) pair.Key.localRotation = pair.Value.localRotation;
+        // Her arms are shorter than the figure's: the hands go on to where its hands hold the wheel.
+        for (int side = 0; side < 2; side++)
+        {
+            Transform upper = miaArms[side * 3], fore = miaArms[side * 3 + 1], hand = miaArms[side * 3 + 2];
+            if (upper != null && fore != null && hand != null && figureHands[side] != null) Reach(upper, fore, hand, figureHands[side].position);
+        }
+        return true;
+    }
+
+    // Two-bone reach: the hand to the target (as far as the arm goes), the elbow staying on its side, the hand keeping its turn.
+    static void Reach(Transform upper, Transform fore, Transform hand, Vector3 target)
+    {
+        Quaternion turn = hand.rotation;
+        float a = Vector3.Distance(upper.position, fore.position), b = Vector3.Distance(fore.position, hand.position);
+        Vector3 to = target - upper.position;
+        if (a < 0.01f || b < 0.01f || to.sqrMagnitude < 0.0001f) return;
+        float d = Mathf.Clamp(to.magnitude, Mathf.Abs(a - b) + 0.001f, (a + b) * 0.995f);
+        Vector3 axis = to.normalized;
+        Vector3 bend = Vector3.ProjectOnPlane(fore.position - (upper.position + hand.position) * 0.5f, axis);
+        if (bend.sqrMagnitude < 0.000001f) bend = Vector3.ProjectOnPlane(Vector3.down, axis);
+        float along = (a * a - b * b + d * d) / (2f * d);
+        Vector3 elbow = upper.position + axis * along + bend.normalized * Mathf.Sqrt(Mathf.Max(0f, a * a - along * along));
+        upper.rotation = Quaternion.FromToRotation(fore.position - upper.position, elbow - upper.position) * upper.rotation;
+        fore.rotation = Quaternion.FromToRotation(hand.position - fore.position, upper.position + axis * d - fore.position) * fore.rotation;
+        hand.rotation = turn;
+    }
+
     void SeatMiaLegs()
     {
         if (mia == null || miaCar == null || !mia.transform.IsChildOf(miaCar.transform)) return;
@@ -1572,6 +1620,8 @@ public class IntroMission : MonoBehaviour
         {
             var health = car.GetComponent<VehicleHealth>();
             if (health != null && health.IsDestroyed) why = "The car was wrecked";
+            // Driven into the sea (or swimming after jumping out): the chase cannot go on, it starts again on the road.
+            else if (phase == Phase.LoseCops && InTheSea()) why = "You drove into the sea";
             // Right after the takeover (the car is still invulnerable then) a hit from a cruiser could throw him out before he
             // has even touched the controls: he is put straight back behind the wheel. (Later, getting out is his call.)
             else if (phase == Phase.LoseCops && driver != null && Time.time - takeoverTime < TakeoverGrace
@@ -1579,6 +1629,37 @@ public class IntroMission : MonoBehaviour
                 driver.EnterInstant(vehicle);
         }
         return why != null;
+    }
+
+    // The player gets the car at speed. With no pedal pressed it rolled on for minutes (the car's own engine braking is very
+    // light), as if it drove itself: off the pedals it slows down like a real car and stops.
+    IEnumerator CoastDown()
+    {
+        var wait = new WaitForFixedUpdate();
+        while (phase == Phase.LoseCops && car != null)
+        {
+            yield return wait;
+            if (carRcc == null || carBody == null || carRcc.externalController || (tutorial != null && !tutorial.Finished)) continue;
+            if (driver == null || driver.State != VehicleInteractionState.InVehicle) continue;
+            if (Mathf.Abs(carRcc.throttleInput) > 0.05f || carRcc.brakeInput > 0.05f) continue;
+            Vector3 v = carBody.linearVelocity;
+            Vector3 flat = new Vector3(v.x, 0f, v.z);
+            float speed = flat.magnitude;
+            if (speed < 0.3f) continue;
+            float slow = Mathf.Min(speed, 3.5f * Time.fixedDeltaTime);   // about 3.5 m/s each second
+            carBody.linearVelocity = v - flat / speed * slow;
+        }
+    }
+
+    OpenworldCrime.Environment.WaterManager water;
+    bool InTheSea()
+    {
+        var swim = driver != null ? driver.GetComponent<PlayerSwimController>() : null;
+        if (swim != null && swim.IsInWater) return true;
+        if (water == null) water = FindFirstObjectByType<OpenworldCrime.Environment.WaterManager>();
+        if (water == null || car == null) return false;
+        Vector3 at = car.transform.position;
+        return water.TryGetSurface(at, out float surface) && at.y < surface - 0.4f;
     }
 
     // Failed: the banner, then everything is put back and the chase starts again (no cutscene).
@@ -1607,6 +1688,8 @@ public class IntroMission : MonoBehaviour
         }
         var health = driver != null ? driver.GetComponent<Invector.vCharacterController.vThirdPersonController>() : null;
         if (health != null && !health.isDead) health.ResetHealth();
+        var swim = driver != null ? driver.GetComponent<PlayerSwimController>() : null;
+        if (swim != null) swim.ForceDry();
         StartCoroutine(Run(false));
     }
 

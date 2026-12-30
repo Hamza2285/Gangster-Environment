@@ -414,7 +414,7 @@ public class PedestrianSpawner : MonoBehaviour
         amount = matchCarDensity && carSpawner != null
             ? Mathf.Min(_maxAmount, Mathf.CeilToInt(carSpawner.amount * peoplePerCar))
             : Mathf.Min(amount, _maxAmount);
-        if (!matchCarDensity) _targetActive = amount;
+        if (!matchCarDensity) _targetActive = _targetInView = amount;
     }
 
     // Only people this close to the camera cast shadows (graphics quality profiles; 0 = none).

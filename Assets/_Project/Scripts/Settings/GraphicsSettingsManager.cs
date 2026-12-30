@@ -92,6 +92,7 @@ namespace OpenworldCrime.Settings
             originalMaxDeltaTime = Time.maximumDeltaTime;
 #endif
             Apply(GetStartupProfile());
+            if (Application.isMobilePlatform) gameObject.AddComponent<PhoneFrameRateGuard>();
         }
 
         private void Start()
@@ -204,6 +205,8 @@ namespace OpenworldCrime.Settings
         {
             if (p == null) return;
             CurrentProfile = p;
+            // The crowd was never assigned in the city scene, so phones ran the full crowd with shadows out to 60 m.
+            if (p == mobileProfile && pedestrianSpawner == null) pedestrianSpawner = FindFirstObjectByType<PedestrianSpawner>();
 
             if (p.QualityLevel < QualitySettings.names.Length && QualitySettings.GetQualityLevel() != p.QualityLevel)
                 QualitySettings.SetQualityLevel(p.QualityLevel, true);
@@ -231,6 +234,20 @@ namespace OpenworldCrime.Settings
                 data.antialiasingQuality = p.AntialiasingQuality;
             }
 
+            // The list above was left empty in the scene, so no camera ever got the profile's anti-aliasing: every view (on
+            // foot, the car, helicopter and jet cameras) drew raw jagged edges that shimmered and flickered as the camera moved.
+            // Every camera that draws to the screen gets it now (render-texture cameras such as the inventory preview and the
+            // sun-shadow mask are left alone).
+            foreach (Camera cam in FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (cam.targetTexture != null || cam.cameraType != CameraType.Game) continue;
+                UniversalAdditionalCameraData data = cam.GetUniversalAdditionalCameraData();
+                if (data.renderType != CameraRenderType.Base) continue;
+                data.renderPostProcessing = p.PostProcessing;
+                data.antialiasing = p.Antialiasing;
+                data.antialiasingQuality = p.AntialiasingQuality;
+            }
+
             ApplyTraffic(p);
             if (trafficViewRadius != null) trafficViewRadius.SetVisibleRadius(p.TrafficVisibleRadius, p.TrafficHideMargin);
             if (trafficSimulationLOD != null) trafficSimulationLOD.SetDistances(p.TrafficPhysicsDistance, p.TrafficBehindPhysicsDistance);
@@ -250,6 +267,27 @@ namespace OpenworldCrime.Settings
 
             Debug.Log($"[{nameof(GraphicsSettingsManager)}] Applied graphics profile '{p.DisplayName}' (RAM {SystemInfo.systemMemorySize} MB, VRAM {SystemInfo.graphicsMemorySize} MB).", this);
             OnProfileApplied?.Invoke(p);
+        }
+
+        /// <summary>Scales the applied profile's crowd and view load down (1 = as in the profile). See <see cref="PhoneFrameRateGuard"/>.</summary>
+        public void ScaleLoad(float traffic, float people, float props)
+        {
+            GraphicsProfile p = CurrentProfile;
+            if (p == null) return;
+            if (trafficSpawner != null)
+            {
+                int cars = Mathf.RoundToInt(p.TrafficAmount * traffic);
+                if (trafficStarted) trafficSpawner.Amount = Mathf.Min(cars, trafficSpawner.totalAmountOfCars);
+                else { trafficSpawner.totalAmountOfCars = cars; trafficSpawner.amount = cars; }
+            }
+            if (pedestrianSpawner != null)
+            {
+                pedestrianSpawner.SetDensity(p.PeoplePerCar * people, Mathf.RoundToInt(p.MaxPedestrians * people));
+                pedestrianSpawner.SetShadowDistance(p.PedestrianShadowDistance * people);
+            }
+            if (environmentVisibility != null)
+                environmentVisibility.SetDistances(p.SmallPropDistance * props, p.MediumPropDistance * props, p.VegetationDistance * props);
+            QualitySettings.lodBias = p.LodBias * props;
         }
 
         private void ApplyTraffic(GraphicsProfile p)

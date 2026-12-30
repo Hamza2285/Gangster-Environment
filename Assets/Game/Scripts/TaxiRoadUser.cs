@@ -15,7 +15,13 @@ public sealed class TaxiRoadUser
     const float QueueGap = 3f;
     // Cars on the priority road can hold a request for a long time. After this wait the taxi may
     // take its turn, but only when nobody is actually inside the junction.
-    const float JunctionPatience = 15f;
+    const float JunctionPatience = 4f;
+    // A junction can also stay reserved with nobody in it (the taxi stood 15 s and more at an empty one). After this wait it
+    // goes when the way is clear; TaxiService.LookAhead still stops it for any car or person in front.
+    const float ReservedPatience = 7f;
+    // A stretch of lane can stay reserved by a car that is long gone. After this wait the taxi trusts its own eyes instead
+    // (TaxiService.LookAhead still stops it for anything that is really there).
+    const float LanePatience = 2.5f;
     // Traffic can lock up on its own. Only after this long does the taxi stop waiting for anything.
     const float GridlockPatience = 45f;
 
@@ -49,6 +55,7 @@ public sealed class TaxiRoadUser
     readonly List<TSPoints> points = new List<TSPoints>();
     readonly List<float> pointAt = new List<float>();
     readonly HashSet<int> held = new HashSet<int>();
+    readonly HashSet<int> ignored = new HashSet<int>();
     float waited;
 
     public int JunctionsGranted { get; private set; }
@@ -137,7 +144,7 @@ public sealed class TaxiRoadUser
                         gate.granted = true;
                         JunctionsGranted++;
                     }
-                    else if (gaveUp || (waited > JunctionPatience && JunctionIsClear(gate.connector)))
+                    else if (gaveUp || (waited > JunctionPatience && JunctionIsClear(gate.connector)) || waited > ReservedPatience)
                     {
                         gate.granted = true;
                         JunctionsForced++;
@@ -188,13 +195,14 @@ public sealed class TaxiRoadUser
                 if (held.Remove(i)) points[i].TryUnReservePoint(ReservationId);
                 continue;
             }
-            if (held.Contains(i)) continue;
+            if (held.Contains(i) || ignored.Contains(i)) continue;
             if (points[i].TryReservePoint(ReservationId, null, false))
             {
                 held.Add(i);
             }
             else if (!gaveUp && at > travelled)
             {
+                if (waited > LanePatience) { ignored.Add(i); continue; }
                 // Someone is on that stretch: stop behind them.
                 limit = Mathf.Min(limit, Mathf.Sqrt(2f * braking * Mathf.Max(0f, at - travelled - BumperToCentre - QueueGap)));
             }

@@ -98,6 +98,48 @@ namespace OpenworldCrime.Player
             SetState(EvaluateState());
         }
 
+        // Slower than this (m/s) is the physics engine's own creep, not a push: a character standing on the ground slid about 2 cm
+        // a second, always the same way (any plain capsule does).
+        private const float CreepSpeed = 0.05f;
+        // A body this far (m) from its transform is being placed by another script this frame.
+        private const float PlacedDistance = 0.002f;
+        private bool standing;
+        private Vector3 standingAt;
+
+        // Standing still keeps him on his spot. Anything faster than the creep (a car, a crowd, a blast, a teleport) moves him as
+        // usual and he then stands where that left him.
+        private void FixedUpdate()
+        {
+            if (!StandsStill())
+            {
+                standing = false;
+                return;
+            }
+            Vector3 now = body.position;
+            Vector3 moved = now - standingAt;
+            moved.y = 0f;
+            if (!standing || moved.magnitude > CreepSpeed * Time.fixedDeltaTime)
+            {
+                standing = true;
+                standingAt = now;
+                return;
+            }
+            if (moved != Vector3.zero) body.position = new Vector3(standingAt.x, now.y, standingAt.z);
+        }
+
+        private bool StandsStill()
+        {
+            if (IsInVehicle || body.isKinematic || controller.isDead || controller.ragdolled || !controller.isGrounded
+                || controller.customAction || controller.isSliding || controller.useRootMotion) return false;
+            if (CurrentState == PlayerState.Swim || controller.input.sqrMagnitude > 0.0001f) return false;
+            // On a car roof or a boat he goes along with it.
+            if (controller.groundHit.collider == null || controller.groundHit.rigidbody != null) return false;
+            Vector3 velocity = body.linearVelocity;
+            velocity.y = 0f;
+            if (velocity.sqrMagnitude > CreepSpeed * CreepSpeed) return false;
+            return (transform.position - body.position).sqrMagnitude < PlacedDistance * PlacedDistance;
+        }
+
         /// <summary>
         /// Locks/unlocks all player input (used by vehicles, cutscenes, menus). Stops the character when locking.
         /// </summary>

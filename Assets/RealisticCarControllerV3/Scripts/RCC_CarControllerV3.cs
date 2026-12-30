@@ -987,6 +987,29 @@ public class RCC_CarControllerV3 : RCC_Core {
 
 	}
 
+	// Touch steering went from centre to full lock in a fifth of a second at any speed, so the car darted at speed. The
+	// player's steering now eases towards the button / stick: quick when slow (parking), gentler as speed rises, and it
+	// comes back to centre faster than it turns in. AI, external (scripted) and counter-steer values are not touched.
+	private float smoothedSteer;
+	private bool? aiDriven;
+	private void SmoothPlayerSteering(){
+
+		if (aiDriven == null)
+			aiDriven = GetComponent<RCC_AICarController>() != null;
+
+		if (externalController || aiDriven.Value || !canControl) {
+			smoothedSteer = steerInput;
+			return;
+		}
+
+		float speed01 = Mathf.Clamp01(Mathf.Abs(speed) / 120f);
+		bool returning = Mathf.Abs(steerInput) < Mathf.Abs(smoothedSteer) || Mathf.Sign(steerInput) != Mathf.Sign(smoothedSteer);
+		float rate = returning ? 7f : Mathf.Lerp(5f, 2.2f, speed01);
+		smoothedSteer = Mathf.MoveTowards(smoothedSteer, steerInput, rate * Time.deltaTime);
+		steerInput = smoothedSteer;
+
+	}
+
 	private void Inputs() {
 
 		if (canControl) {
@@ -1052,6 +1075,7 @@ public class RCC_CarControllerV3 : RCC_Core {
 		throttleInput = Mathf.Clamp01(throttleInput);
 		brakeInput = Mathf.Clamp01(brakeInput);
 		steerInput = Mathf.Clamp(steerInput, -1f, 1f);
+		SmoothPlayerSteering();
 		boostInput = Mathf.Clamp01(boostInput);
 		handbrakeInput = Mathf.Clamp01(handbrakeInput);
 
@@ -1440,8 +1464,9 @@ public class RCC_CarControllerV3 : RCC_Core {
 	/// </summary>
 	private void Audio(){
 
-		windSound.volume = Mathf.Lerp (0f, RCCSettings.maxWindSoundVolume, speed / 300f);
-		windSound.pitch = UnityEngine.Random.Range(.9f, 1f);
+		// (A new random pitch every frame made the wind flutter; it drifts slowly instead, and stays under the engine.)
+		windSound.volume = Mathf.Lerp (0f, RCCSettings.maxWindSoundVolume * .4f, speed / 300f);
+		windSound.pitch = Mathf.Lerp(.9f, 1f, Mathf.PerlinNoise(Time.time * .3f, 0f));
 		
 		if (brakeClipOverride != null) {
 			float pressure = canControl ? Mathf.Max(brakeInput, handbrakeInput * .6f) : 0f;
@@ -2191,8 +2216,15 @@ public class RCC_CarControllerV3 : RCC_Core {
 				if(resetTime > 3){
 					transform.rotation = Quaternion.Euler (0f, transform.eulerAngles.y, 0f);
 					transform.position = new Vector3(transform.position.x, transform.position.y + 3, transform.position.z);
+					// The body too: moving only the transform, physics put the car back on its roof.
+					rigid.rotation = transform.rotation;
+					rigid.position = transform.position;
+					rigid.linearVelocity = Vector3.zero;
+					rigid.angularVelocity = Vector3.zero;
 					resetTime = 0f;
 				}
+			} else {
+				resetTime = 0f;
 			}
 			
 		}
@@ -2273,7 +2305,7 @@ public class RCC_CarControllerV3 : RCC_Core {
 
 					if (collision.contacts[0].thisCollider.gameObject.transform != transform.parent){
 
-						crashSound = NewAudioSource(RCCSettings.audioMixer, gameObject, "Crash Sound AudioSource", 5, 20, RCCSettings.maxCrashSoundVolume, crashClips[UnityEngine.Random.Range(0, crashClips.Length)], false, true, true);
+						crashSound = NewAudioSource(RCCSettings.audioMixer, gameObject, "Crash Sound AudioSource", 5, 20, RCCSettings.maxCrashSoundVolume * Mathf.Lerp(.3f, 1f, collision.relativeVelocity.magnitude / 16f), crashClips[UnityEngine.Random.Range(0, crashClips.Length)], false, true, true);
 
 						if(!crashSound.isPlaying)
 							crashSound.Play();

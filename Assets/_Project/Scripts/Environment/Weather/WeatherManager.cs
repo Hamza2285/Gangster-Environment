@@ -426,7 +426,7 @@ namespace OpenworldCrime.Environment
         private void UpdateAudio()
         {
             if (rainLoop == null) return;
-            float vol = Intensity * 0.75f;
+            float vol = Intensity * 0.45f;
             if (vol > 0.001f && !rainLoop.isPlaying) rainLoop.Play();
             rainLoop.volume = vol;
             if (vol <= 0.001f && rainLoop.isPlaying) rainLoop.Stop();
