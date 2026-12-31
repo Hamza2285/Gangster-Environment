@@ -316,15 +316,9 @@ namespace OpenworldCrime.EditorTools
 
         // ---------------------------------------------------------------- shop menu
 
-        private const float ShopPanelWidth = 600f;
-        private const float ShopHeaderHeight = 104f;
-        private const float ShopCategoryHeight = 72f;
-        private const float ShopRowHeight = 52f;
-        private const float ShopDetailsHeight = 304f;
-
         /// <summary>
-        /// Rebuilds only the gun shop side panel, the range HUD and the sniper scope overlay in the open city scene and wires
-        /// them (UIManager, WeaponShopController framing area, SniperScopeView), leaving the rest of the city setup alone.
+        /// Rebuilds only the gun shop menu, the range HUD and the sniper scope overlay in the open city scene and wires
+        /// them (UIManager, SniperScopeView), leaving the rest of the city setup alone.
         /// </summary>
         [MenuItem("Tools/OpenworldCrime/Gun Shop/Rebuild Shop, Range, Scope And Wheel UI (city scene)")]
         public static void RebuildUiMenu() => Debug.Log(RebuildUi());
@@ -361,7 +355,7 @@ namespace OpenworldCrime.EditorTools
                 if (canvasTransform != null) AddHiddenDuringMenus(uiManager, canvasTransform.gameObject);
             }
             EditorSceneManager.MarkSceneDirty(scene);
-            return "[GunShopCitySetup] shop side panel, range HUD (Quit button), sniper scope overlay and weapon wheel rebuilt. Save the scene.";
+            return "[GunShopCitySetup] shop menu, range HUD (Quit button), sniper scope overlay and weapon wheel rebuilt. Save the scene.";
         }
 
         private static GameObject BuildShop(Transform uiRoot, WeaponShopController controller)
@@ -374,161 +368,7 @@ namespace OpenworldCrime.EditorTools
             canvas.sortingOrder = 900;
             root.AddComponent<GraphicRaycaster>();
 
-            // Free screen area the selected weapon is framed in (no graphic: presses there browse the wall).
-            var framing = new GameObject("FramingArea", typeof(RectTransform));
-            framing.transform.SetParent(root.transform, false);
-            var framingRect = (RectTransform)framing.transform;
-            framingRect.anchorMin = Vector2.zero;
-            framingRect.anchorMax = Vector2.one;
-            framingRect.offsetMin = new Vector2(48f + ShopPanelWidth + 40f, 120f);
-            framingRect.offsetMax = new Vector2(-150f, -150f);
-
-            // Side panel (top-left, GTA style); its height follows the category's row count.
-            Image panel = NewImage("Panel", root.transform, null, new Color(0.02f, 0.02f, 0.03f, 0.8f));
-            Place(panel.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(48, -40), new Vector2(ShopPanelWidth, 600));
-            panel.rectTransform.pivot = new Vector2(0, 1);
-            panel.raycastTarget = true; // presses on the panel never browse the wall behind it
-
-            Image header = NewImage("Header", panel.transform, null, new Color(0.07f, 0.07f, 0.08f, 0.97f));
-            TopBlock(header.rectTransform, 0f, ShopHeaderHeight);
-            Image strip = NewImage("AccentStrip", header.transform, null, Accent);
-            Place(strip.rectTransform, new Vector2(0, 0), new Vector2(1, 0), Vector2.zero, new Vector2(0, 6));
-            strip.rectTransform.pivot = new Vector2(0.5f, 0);
-            Text title = NewText("Title", header.transform, "GANGFIRE", 50, TextAnchor.MiddleLeft, Color.white);
-            Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -8), new Vector2(360, 62));
-            title.rectTransform.pivot = new Vector2(0, 1);
-            title.fontStyle = FontStyle.BoldAndItalic;
-            Text subtitle = NewText("Subtitle", header.transform, "GUNS  &  AMMO", 20, TextAnchor.MiddleLeft, new Color(1f, 0.45f, 0.45f));
-            Place(subtitle.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(26, -66), new Vector2(360, 28));
-            subtitle.rectTransform.pivot = new Vector2(0, 1);
-            subtitle.fontStyle = FontStyle.Bold;
-            Text money = NewText("Money", header.transform, "$0", 38, TextAnchor.MiddleRight, new Color(0.45f, 1f, 0.45f));
-            Place(money.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-22, 2), new Vector2(260, 60));
-            money.rectTransform.pivot = new Vector2(1, 0.5f);
-            money.fontStyle = FontStyle.Bold;
-
-            // Category bar: < CATEGORY  n / m >
-            Image bar = NewImage("CategoryBar", panel.transform, null, new Color(0f, 0f, 0f, 0.85f));
-            TopBlock(bar.rectTransform, ShopHeaderHeight, ShopCategoryHeight);
-            Button previous = NewButton("Previous", bar.transform, "<", 38, new Color(1f, 1f, 1f, 0.12f));
-            Place((RectTransform)previous.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8, 0), new Vector2(64, 60));
-            ((RectTransform)previous.transform).pivot = new Vector2(0, 0.5f);
-            Button next = NewButton("Next", bar.transform, ">", 38, new Color(1f, 1f, 1f, 0.12f));
-            Place((RectTransform)next.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(64, 60));
-            ((RectTransform)next.transform).pivot = new Vector2(1, 0.5f);
-            Text category = NewText("Category", bar.transform, "", 30, TextAnchor.MiddleCenter, Color.white);
-            Place(category.rectTransform, new Vector2(0, 0), new Vector2(1, 1), new Vector2(-30, 0), new Vector2(-200, 0));
-            category.fontStyle = FontStyle.Bold;
-            Text count = NewText("Count", bar.transform, "", 22, TextAnchor.MiddleRight, new Color(1f, 1f, 1f, 0.55f));
-            Place(count.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-84, 0), new Vector2(90, 40));
-            count.rectTransform.pivot = new Vector2(1, 0.5f);
-
-            // Weapon rows
-            var content = new GameObject("Rows", typeof(RectTransform));
-            content.transform.SetParent(panel.transform, false);
-            var contentRect = (RectTransform)content.transform;
-            TopBlock(contentRect, ShopHeaderHeight + ShopCategoryHeight, 0f);
-            Button row = NewButton("RowTemplate", content.transform, "", 26, new Color(0, 0, 0, 0.55f));
-            var rowRect = (RectTransform)row.transform;
-            rowRect.anchorMin = new Vector2(0, 1);
-            rowRect.anchorMax = new Vector2(1, 1);
-            rowRect.pivot = new Vector2(0.5f, 1);
-            rowRect.sizeDelta = new Vector2(0, ShopRowHeight - 2f);
-            row.transition = Selectable.Transition.None; // the view colours the selected row
-            Object.DestroyImmediate(row.transform.Find("Label").gameObject);
-            Text rowName = NewText("Name", row.transform, "", 26, TextAnchor.MiddleLeft, Color.white);
-            Place(rowName.rectTransform, new Vector2(0, 0), new Vector2(1, 1), Vector2.zero, Vector2.zero);
-            rowName.rectTransform.offsetMin = new Vector2(22, 0);
-            rowName.rectTransform.offsetMax = new Vector2(-180, 0);
-            rowName.fontStyle = FontStyle.Bold;
-            Text rowPrice = NewText("Price", row.transform, "", 24, TextAnchor.MiddleRight, new Color(0.45f, 1f, 0.45f));
-            Place(rowPrice.rectTransform, new Vector2(1, 0), new Vector2(1, 1), new Vector2(-22, 0), new Vector2(170, 0));
-            rowPrice.rectTransform.pivot = new Vector2(1, 0.5f);
-            rowPrice.fontStyle = FontStyle.Bold;
-            row.gameObject.SetActive(false);
-
-            // Details: stats, ammo line, Buy / Ammo / Fill (moved under the last row by the view)
-            var detailsGo = new GameObject("Details", typeof(RectTransform));
-            detailsGo.transform.SetParent(panel.transform, false);
-            var details = (RectTransform)detailsGo.transform;
-            TopBlock(details, ShopHeaderHeight + ShopCategoryHeight, ShopDetailsHeight);
-            string[] statNames = { "DAMAGE", "FIRE RATE", "ACCURACY", "RANGE" };
-            var bars = new RectTransform[4];
-            for (int i = 0; i < 4; i++)
-            {
-                float y = -12 - i * 36;
-                Text label = NewText("Stat" + i, details, statNames[i], 21, TextAnchor.MiddleLeft, new Color(0.82f, 0.82f, 0.82f));
-                Place(label.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, y), new Vector2(170, 30));
-                label.rectTransform.pivot = new Vector2(0, 1);
-                label.fontStyle = FontStyle.Bold;
-                Image back = NewImage("Bar" + i, details, null, new Color(1, 1, 1, 0.14f));
-                back.rectTransform.anchorMin = new Vector2(0, 1);
-                back.rectTransform.anchorMax = new Vector2(1, 1);
-                back.rectTransform.pivot = new Vector2(0, 1);
-                back.rectTransform.offsetMin = new Vector2(196, y - 23);
-                back.rectTransform.offsetMax = new Vector2(-22, y - 9);
-                Image fill = NewImage("Fill", back.transform, null, new Color(0.95f, 0.95f, 0.95f, 0.95f));
-                Stretch(fill.rectTransform);
-                fill.rectTransform.pivot = new Vector2(0, 0.5f);
-                bars[i] = fill.rectTransform;
-            }
-            Text ammoText = NewText("Ammo", details, "", 22, TextAnchor.MiddleLeft, new Color(1f, 0.85f, 0.35f));
-            Place(ammoText.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(22, -160), new Vector2(-44, 36));
-            ammoText.rectTransform.pivot = new Vector2(0, 1);
-            ammoText.fontStyle = FontStyle.Bold;
-            Button buy = NewButton("Buy", details, "BUY", 28, new Color(0.13f, 0.55f, 0.2f, 0.97f));
-            Place((RectTransform)buy.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(16, 16), new Vector2(294, 84));
-            ((RectTransform)buy.transform).pivot = Vector2.zero;
-            Button ammo = NewButton("BuyAmmo", details, "AMMO", 22, new Color(0.22f, 0.22f, 0.27f, 0.97f));
-            Place((RectTransform)ammo.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(318, 16), new Vector2(129, 84));
-            ((RectTransform)ammo.transform).pivot = Vector2.zero;
-            Button fillAmmo = NewButton("FillAmmo", details, "FILL", 22, new Color(0.22f, 0.22f, 0.27f, 0.97f));
-            Place((RectTransform)fillAmmo.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(455, 16), new Vector2(129, 84));
-            ((RectTransform)fillAmmo.transform).pivot = Vector2.zero;
-            foreach (Button b in new[] { ammo, fillAmmo }) b.GetComponentInChildren<Text>().horizontalOverflow = HorizontalWrapMode.Overflow;
-
-            // Close (top-right), purchase message (under the framed weapon), controls hint (bottom-right).
-            Button close = NewButton("Close", root.transform, "X", 46, Accent);
-            Place((RectTransform)close.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-36, -36), new Vector2(100, 100));
-            ((RectTransform)close.transform).pivot = new Vector2(1, 1);
-            Text message = NewText("Message", framing.transform, "", 38, TextAnchor.MiddleCenter, Color.white);
-            Place(message.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, -20), new Vector2(900, 64));
-            message.rectTransform.pivot = new Vector2(0.5f, 0);
-            message.fontStyle = FontStyle.Bold;
-            message.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.9f);
-            Text hint = NewText("Hint", root.transform, "A / D  category      W / S  weapon      Enter  buy      Esc  leave", 22, TextAnchor.LowerRight, new Color(1, 1, 1, 0.6f));
-            Place(hint.rectTransform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 30), new Vector2(900, 36));
-            hint.rectTransform.pivot = new Vector2(1, 0);
-            hint.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
-
-            var view = root.AddComponent<WeaponShopView>();
-            var so = new SerializedObject(view);
-            so.FindProperty("controller").objectReferenceValue = controller;
-            so.FindProperty("panel").objectReferenceValue = panel.rectTransform;
-            so.FindProperty("details").objectReferenceValue = details;
-            so.FindProperty("listTop").floatValue = ShopHeaderHeight + ShopCategoryHeight;
-            so.FindProperty("categoryText").objectReferenceValue = category;
-            so.FindProperty("categoryCountText").objectReferenceValue = count;
-            so.FindProperty("previousCategoryButton").objectReferenceValue = previous;
-            so.FindProperty("nextCategoryButton").objectReferenceValue = next;
-            so.FindProperty("rowTemplate").objectReferenceValue = row;
-            so.FindProperty("rowContainer").objectReferenceValue = contentRect;
-            so.FindProperty("rowHeight").floatValue = ShopRowHeight;
-            so.FindProperty("ammoText").objectReferenceValue = ammoText;
-            so.FindProperty("messageText").objectReferenceValue = message;
-            so.FindProperty("moneyText").objectReferenceValue = money;
-            SerializedProperty statBars = so.FindProperty("statBars");
-            statBars.arraySize = 4;
-            for (int i = 0; i < 4; i++) statBars.GetArrayElementAtIndex(i).objectReferenceValue = bars[i];
-            so.FindProperty("buyButton").objectReferenceValue = buy;
-            so.FindProperty("buyLabel").objectReferenceValue = buy.GetComponentInChildren<Text>();
-            so.FindProperty("ammoButton").objectReferenceValue = ammo;
-            so.FindProperty("ammoLabel").objectReferenceValue = ammo.GetComponentInChildren<Text>();
-            so.FindProperty("fillButton").objectReferenceValue = fillAmmo;
-            so.FindProperty("fillLabel").objectReferenceValue = fillAmmo.GetComponentInChildren<Text>();
-            so.FindProperty("closeButton").objectReferenceValue = close;
-            so.ApplyModifiedPropertiesWithoutUndo();
-            SetRef(controller, "framingArea", framingRect);
+            SetRef(root.AddComponent<WeaponShopView>(), "controller", controller); // builds the menu itself when it first opens
             root.SetActive(false);
             return root;
         }
@@ -541,16 +381,6 @@ namespace OpenworldCrime.EditorTools
             list.arraySize++;
             list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = target;
             so.ApplyModifiedPropertiesWithoutUndo();
-        }
-
-        // Full-width block of the side panel, <paramref name="top"/> units below its top edge.
-        private static void TopBlock(RectTransform rect, float top, float height)
-        {
-            rect.anchorMin = new Vector2(0, 1);
-            rect.anchorMax = new Vector2(1, 1);
-            rect.pivot = new Vector2(0.5f, 1);
-            rect.anchoredPosition = new Vector2(0, -top);
-            rect.sizeDelta = new Vector2(0, height);
         }
 
         // ---------------------------------------------------------------- sniper scope
