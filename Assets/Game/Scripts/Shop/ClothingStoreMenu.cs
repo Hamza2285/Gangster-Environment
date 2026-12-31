@@ -2,11 +2,14 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using OpenworldCrime.Shop;
 using UnityEngine.UI;
 
 // The clothing store's fitting room: pick a category, browse what is on sale, try things on before buying and keep what
 // you like. Selecting an item puts it on straight away; leaving without buying puts back what you came in wearing.
 // Lives in the store scene, so clothes can only be changed here.
+// Laid out like the gun shop menu (WeaponShopView): title and slanted tabs at the top left, the list under them, cash and X at
+// the top right, the buy / wear button at the bottom right. The store and the player stay in view.
 public class ClothingStoreMenu : MonoBehaviour
 {
     public static ClothingStoreMenu Instance { get; private set; }
@@ -14,24 +17,24 @@ public class ClothingStoreMenu : MonoBehaviour
 
     public ClothingCatalog catalog;
     [Header("Look")]
-    public Color accent = new Color(1f, 0.78f, 0.24f, 1f);
-    public Color highlight = new Color(0.88f, 0.25f, 0.98f, 1f);
-    public Color panel = new Color(0.035f, 0.035f, 0.05f, 0.9f);
-    [Tooltip("Background of the side panel (Assets/Cloth-Panel.png, made for its 600 x 900 size). Empty: plain dark blocks.")]
+    [Tooltip("Not used by the current layout (it was the side panel's picture).")]
     public Sprite panelSprite;
-    [Tooltip("Titles, tabs, prices and buttons (Anton). Empty: Unity's built-in font.")]
+    [Tooltip("Not used by the current layout.")]
     public Font headingFont;
-    [Tooltip("Everything else (Bebas Kai). Empty: Unity's built-in font.")]
+    [Tooltip("Title, tabs, cash and buttons (Bebas Kai, as in the gun shop). Empty: Unity's built-in font.")]
     public Font textFont;
     [Header("Camera")]
     public float turnSpeed = 90f;
     public float dragTurn = 0.35f;
     public float cameraSmoothing = 6f;
 
-    static readonly Color Muted = new Color(1f, 1f, 1f, 0.55f);
-    static readonly Color Good = new Color(0.36f, 0.9f, 0.45f, 1f);
-    static readonly Color Bad = new Color(1f, 0.36f, 0.33f, 1f);
-    const float RowHeight = 92f, PanelWidth = 600f;
+    static readonly Color Pink = new Color(1f, 0.47f, 0.67f);
+    static readonly Color Good = new Color(0.49f, 0.95f, 0.55f);
+    static readonly Color Bad = new Color(1f, 0.42f, 0.38f);
+    static readonly Color Ink = new Color(0.07f, 0.07f, 0.09f);
+    static readonly Color Soft = new Color(0.9f, 0.9f, 0.92f);
+    static readonly Color Dark = new Color(0.16f, 0.16f, 0.2f, 0.88f);
+    const float Margin = 40f, ListWidth = 560f, RowHeight = 66f, ListTop = 168f, ListBottom = 104f;
 
     PlayerWardrobe wardrobe;
     IGamePlayer player;
@@ -40,16 +43,14 @@ public class ClothingStoreMenu : MonoBehaviour
     readonly List<Renderer> hiddenWeapon = new List<Renderer>();
     GameObject root;
     Font font, heading;
-    // On the panel picture the blocks are only a light shade over it; without it they are the old solid dark blocks.
-    Color Block(float darkAlpha) => panelSprite != null ? new Color(0.06f, 0.02f, 0.08f, darkAlpha * 0.35f) : new Color(0.05f, 0.04f, 0.08f, darkAlpha);
-    Color ListBack => panelSprite != null ? Color.clear : panel;
+    Sprite disc;
 
     int categoryIndex, itemIndex;
     readonly List<Button> tabs = new List<Button>();
     readonly List<Row> rows = new List<Row>();
-    RectTransform listContent, tabStrip;
+    RectTransform listContent, safe;
     ScrollRect scroll;
-    Text cashText, categoryTitle, countText, itemTitle, itemDetail, actionText, toastText, hintText;
+    Text cashText, itemDetail, actionText, toastText;
     Image actionButton;
     float toastUntil;
 
@@ -61,16 +62,16 @@ public class ClothingStoreMenu : MonoBehaviour
     sealed class Row
     {
         public RectTransform rect;
-        public Image background, stripe, icon;
+        public Image background;
+        public GameObject dot;
         public Text name, price;
     }
 
     void Awake()
     {
         Instance = this;
-        var builtIn = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        font = textFont != null ? textFont : builtIn;
-        heading = headingFont != null ? headingFont : font;
+        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        heading = textFont != null ? textFont : font;
     }
 
     void OnDestroy()
@@ -315,10 +316,9 @@ public class ClothingStoreMenu : MonoBehaviour
         for (int i = 0; i < tabs.Count; i++)
         {
             bool on = i == index;
-            tabs[i].GetComponent<Image>().color = on ? accent : new Color(1f, 1f, 1f, 0.06f);
-            tabs[i].GetComponentInChildren<Text>().color = on ? Color.black : Muted;
+            tabs[i].GetComponent<Image>().color = on ? Color.white : Dark;
+            tabs[i].GetComponentInChildren<Text>().color = on ? Ink : Color.white;
         }
-        categoryTitle.text = category.displayName.ToUpperInvariant();
         BuildRows(category);
         int worn = 0;
         for (int i = 0; i < category.items.Length; i++) if (category.items[i].id == wardrobe.EquippedId(category.id)) worn = i;
@@ -332,8 +332,6 @@ public class ClothingStoreMenu : MonoBehaviour
         var item = CurrentItem;
         wardrobe.Preview(CurrentCategory, item);
         RefreshRows();
-        countText.text = (index + 1) + " / " + CurrentCategory.items.Length;
-        itemTitle.text = item.displayName.ToUpperInvariant();
         itemDetail.text = item.description;
         ScrollTo(index);
     }
@@ -347,7 +345,7 @@ public class ClothingStoreMenu : MonoBehaviour
         {
             case PlayerWardrobe.Result.Bought: Toast("Purchased  " + item.displayName + "  -$" + item.price.ToString("N0"), Good); break;
             case PlayerWardrobe.Result.Worn: Toast("Now wearing  " + item.displayName, Good); break;
-            case PlayerWardrobe.Result.AlreadyWearing: Toast("Already wearing this", Muted); break;
+            case PlayerWardrobe.Result.AlreadyWearing: Toast("Already wearing this", Soft); break;
             case PlayerWardrobe.Result.DoesNotFit: Toast(item.displayName + " is not available right now", Bad); break;
             case PlayerWardrobe.Result.NotEnoughCash: Toast("Not enough cash for  " + item.displayName, Bad); break;
         }
@@ -376,26 +374,21 @@ public class ClothingStoreMenu : MonoBehaviour
             var item = category.items[i];
             var row = rows[i];
             bool selected = i == itemIndex, wearing = item.id == worn, owned = wardrobe.Owns(item);
-            row.background.color = selected ? new Color(1f, 1f, 1f, 0.16f) : new Color(1f, 1f, 1f, i % 2 == 0 ? 0.035f : 0.06f);
-            row.stripe.enabled = selected;
-            row.name.color = selected ? Color.white : new Color(1f, 1f, 1f, 0.82f);
-            if (wearing) { row.price.text = "WEARING"; row.price.color = Good; }
-            else if (owned) { row.price.text = "OWNED"; row.price.color = Muted; }
-            else { row.price.text = "$" + item.price.ToString("N0"); row.price.color = wardrobe.Cash >= item.price ? accent : Bad; }
+            bool canBuy = !wearing && !owned && wardrobe.Cash >= item.price;
+            row.background.color = selected ? Color.white : Color.clear;
+            row.dot.SetActive(canBuy);
+            row.name.color = selected ? Ink : Soft;
+            row.price.text = wearing ? "WEARING" : owned ? "OWNED" : "$" + item.price.ToString("N0");
+            row.price.color = selected ? Color.white : wearing ? Good : owned || canBuy ? Soft : Bad;
         }
 
         var current = CurrentItem;
         if (current == null) return;
         bool currentWorn = current.id == worn, currentOwned = wardrobe.Owns(current);
-        if (currentWorn) { actionText.text = "WEARING"; actionButton.color = new Color(1f, 1f, 1f, 0.12f); actionText.color = Good; }
-        else if (currentOwned) { actionText.text = "WEAR"; actionButton.color = accent; actionText.color = Color.black; }
-        else
-        {
-            bool afford = wardrobe.Cash >= current.price;
-            actionText.text = "BUY   $" + current.price.ToString("N0");
-            actionButton.color = afford ? accent : new Color(Bad.r, Bad.g, Bad.b, 0.35f);
-            actionText.color = afford ? Color.black : Color.white;
-        }
+        bool usable = !currentWorn && (currentOwned || wardrobe.Cash >= current.price);
+        actionText.text = currentWorn ? "WEARING" : currentOwned ? "WEAR" : "BUY   $" + current.price.ToString("N0");
+        actionButton.color = usable ? Color.white : Dark;
+        actionText.color = usable ? Ink : new Color(1f, 1f, 1f, 0.6f);
     }
 
     void ScrollTo(int index)
@@ -424,132 +417,84 @@ public class ClothingStoreMenu : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
         root.AddComponent<GraphicRaycaster>();
 
-        // A soft shade behind the panel so text reads against the bright store.
-        var shade = Rect("Shade", root.transform, new Vector2(0f, 0f), new Vector2(0f, 1f));
-        shade.pivot = new Vector2(0f, 0.5f);
-        shade.sizeDelta = new Vector2(PanelWidth + 260f, 0f);
-        var shadeImage = shade.gameObject.AddComponent<Image>();
-        shadeImage.sprite = Gradient();
-        shadeImage.color = new Color(0f, 0f, 0f, 0.55f);
-        shadeImage.raycastTarget = false;
+        // Soft shades behind the list and along the bottom so text reads against the bright store.
+        Shade(new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(ListWidth + 420f, 0f), Gradient(false), 0.86f);
+        Shade(new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 230f), Gradient(true), 0.7f);
 
-        var side = Rect("Panel", root.transform, new Vector2(0f, 0f), new Vector2(0f, 1f));
-        side.pivot = new Vector2(0f, 0.5f);
-        side.anchoredPosition = new Vector2(56f, 0f);
-        side.offsetMin = new Vector2(56f, 120f);
-        side.offsetMax = new Vector2(56f + PanelWidth, -56f);
-        if (panelSprite != null)
-        {
-            var back = side.gameObject.AddComponent<Image>();
-            back.sprite = panelSprite;
-            back.type = panelSprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
-            back.raycastTarget = false;
-        }
+        // Words and buttons stay off a phone's notch and rounded corners.
+        safe = Rect("Content", root.transform, Vector2.zero, Vector2.one);
+        UnityEngine.Rect area = Screen.safeArea;
+        safe.anchorMin = new Vector2(area.xMin / Screen.width, area.yMin / Screen.height);
+        safe.anchorMax = new Vector2(area.xMax / Screen.width, area.yMax / Screen.height);
 
-        BuildHeader(side);
-        BuildTabs(side);
-        BuildList(side);
-        BuildFooter(side);
-        BuildCash();
-        BuildHints();
-
-        toastText = Label("Toast", root.transform, 30, TextAnchor.MiddleCenter, Good);
-        var toast = toastText.rectTransform;
-        toast.anchorMin = toast.anchorMax = new Vector2(0.62f, 1f);
-        toast.anchoredPosition = new Vector2(0f, -150f);
-        toast.sizeDelta = new Vector2(1000f, 50f);
-        toastText.fontStyle = FontStyle.Bold;
-        var outline = toastText.gameObject.AddComponent<Outline>();
-        outline.effectColor = new Color(0f, 0f, 0f, 0.8f);
-        outline.effectDistance = new Vector2(2f, -2f);
-        toastText.enabled = false;
-        UseFonts(root.transform);
+        disc = Disc();
+        BuildHeader();
+        BuildList();
+        BuildFooter();
     }
 
-    // The heading font for titles, tabs, prices and buttons, the text font for the rest. The fonts are already heavy, so no
-    // faked bold on them.
-    void UseFonts(Transform under)
+    void Shade(Vector2 anchorMin, Vector2 anchorMax, Vector2 size, Sprite sprite, float strength)
     {
-        foreach (var text in under.GetComponentsInChildren<Text>(true))
-        {
-            bool isHeading = text.fontStyle == FontStyle.Bold;
-            text.font = isHeading ? heading : font;
-            if (text.font != Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf")) text.fontStyle = FontStyle.Normal;
-        }
+        var rect = Rect("Shade", root.transform, anchorMin, anchorMax);
+        rect.pivot = Vector2.zero;
+        rect.sizeDelta = size;
+        var image = rect.gameObject.AddComponent<Image>();
+        image.sprite = sprite;
+        image.color = new Color(0.02f, 0.02f, 0.035f, strength);
+        image.raycastTarget = false;
     }
 
-    void BuildHeader(RectTransform side)
+    void BuildHeader()
     {
-        var header = Rect("Header", side, new Vector2(0f, 1f), new Vector2(1f, 1f));
-        header.pivot = new Vector2(0.5f, 1f);
-        header.sizeDelta = new Vector2(0f, 150f);
-        header.gameObject.AddComponent<Image>().color = Block(0.96f);
-
-        var bar = Rect("Accent", header, new Vector2(0f, 0f), new Vector2(1f, 0f));
-        bar.pivot = new Vector2(0.5f, 0f);
-        bar.sizeDelta = new Vector2(0f, 6f);
-        var barImage = bar.gameObject.AddComponent<Image>();
-        barImage.color = highlight;
-
-        var title = Label("Title", header, 46, TextAnchor.UpperLeft, Color.white);
+        var title = Label("Title", safe, heading, 54, TextAnchor.MiddleLeft, Color.white);
         title.text = catalog.storeName.ToUpperInvariant();
-        title.fontStyle = FontStyle.Bold;
-        Place(title.rectTransform, 30f, -26f, PanelWidth - 60f, 60f);
-        var tagline = Label("Tagline", header, 22, TextAnchor.UpperLeft, accent);
-        tagline.text = "WEAR A BETTER YOU";
-        Place(tagline.rectTransform, 32f, -88f, PanelWidth - 60f, 30f);
-    }
+        Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(Margin, -18f), new Vector2(900f, 60f));
 
-    void BuildTabs(RectTransform side)
-    {
-        tabStrip = Rect("Tabs", side, new Vector2(0f, 1f), new Vector2(1f, 1f));
-        tabStrip.pivot = new Vector2(0.5f, 1f);
-        tabStrip.anchoredPosition = new Vector2(0f, -150f);
-        tabStrip.sizeDelta = new Vector2(0f, 64f);
-        tabStrip.gameObject.AddComponent<Image>().color = ListBack;
-        var layout = tabStrip.gameObject.AddComponent<HorizontalLayoutGroup>();
-        layout.padding = new RectOffset(10, 10, 10, 10);
-        layout.spacing = 6f;
-        layout.childForceExpandWidth = layout.childForceExpandHeight = true;
-        layout.childControlWidth = layout.childControlHeight = true;
-
+        int count = catalog.categories.Length;
+        float x = Margin;
+        ArrowButton("Previous Tab", "<", x, count - 1);
+        x += 72f;
         tabs.Clear();
-        for (int i = 0; i < catalog.categories.Length; i++)
+        for (int i = 0; i < count; i++)
         {
             int index = i;
-            var tab = Rect("Tab " + catalog.categories[i].displayName, tabStrip, Vector2.zero, Vector2.one);
-            var image = tab.gameObject.AddComponent<Image>();
-            var button = tab.gameObject.AddComponent<Button>();
-            button.targetGraphic = image;
-            button.onClick.AddListener(() => ShowCategory(index, false));
-            var label = Label("Label", tab, 17, TextAnchor.MiddleCenter, Muted);
+            var button = MakeButton("Tab " + catalog.categories[i].displayName, 34, out var label);
             label.text = catalog.categories[i].displayName.ToUpperInvariant();
-            label.fontStyle = FontStyle.Bold;
-            label.resizeTextForBestFit = true;
-            label.resizeTextMinSize = 11;
-            label.resizeTextMaxSize = 17;
-            Stretch(label.rectTransform, 4f);
+            button.gameObject.AddComponent<UiQuadStyle>().Set(8f, Color.white, Color.white);
+            float width = label.preferredWidth + 48f;
+            Place((RectTransform)button.transform, new Vector2(0f, 1f), new Vector2(x, -86f), new Vector2(width, 56f));
+            button.onClick.AddListener(() => ShowCategory(index, false));
             tabs.Add(button);
+            x += width + 8f;
         }
+        ArrowButton("Next Tab", ">", x + 8f, 1);
 
-        var titleBar = Rect("Category", side, new Vector2(0f, 1f), new Vector2(1f, 1f));
-        titleBar.pivot = new Vector2(0.5f, 1f);
-        titleBar.anchoredPosition = new Vector2(0f, -214f);
-        titleBar.sizeDelta = new Vector2(0f, 56f);
-        titleBar.gameObject.AddComponent<Image>().color = Block(0.95f);
-        categoryTitle = Label("Name", titleBar, 26, TextAnchor.MiddleLeft, Color.white);
-        categoryTitle.fontStyle = FontStyle.Bold;
-        Place(categoryTitle.rectTransform, 24f, 0f, 360f, 56f, true);
-        countText = Label("Count", titleBar, 22, TextAnchor.MiddleRight, Muted);
-        Place(countText.rectTransform, PanelWidth - 184f, 0f, 160f, 56f, true);
+        var close = MakeButton("Close", 40, out var closeLabel);
+        Place((RectTransform)close.transform, new Vector2(1f, 1f), new Vector2(-Margin, -24f), new Vector2(76f, 76f));
+        close.targetGraphic.color = Dark;
+        closeLabel.text = "X";
+        closeLabel.color = Color.white;
+        close.onClick.AddListener(Close);
+
+        cashText = Label("Cash", safe, heading, 52, TextAnchor.MiddleRight, Color.white);
+        Place(cashText.rectTransform, new Vector2(1f, 1f), new Vector2(-Margin - 100f, -30f), new Vector2(420f, 64f));
+        Shadowed(cashText);
     }
 
-    void BuildList(RectTransform side)
+    void ArrowButton(string name, string sign, float x, int step)
     {
-        var area = Rect("List", side, Vector2.zero, Vector2.one);
-        area.offsetMin = new Vector2(0f, 230f);
-        area.offsetMax = new Vector2(0f, -270f);
-        area.gameObject.AddComponent<Image>().color = ListBack;
+        var button = MakeButton(name, 34, out var label);
+        Place((RectTransform)button.transform, new Vector2(0f, 1f), new Vector2(x, -86f), new Vector2(56f, 56f));
+        label.text = sign;
+        button.onClick.AddListener(() => ShowCategory((categoryIndex + step) % catalog.categories.Length, false));
+    }
+
+    void BuildList()
+    {
+        var area = Rect("List", safe, new Vector2(0f, 0f), new Vector2(0f, 1f));
+        area.offsetMin = new Vector2(Margin, ListBottom);
+        area.offsetMax = new Vector2(Margin + ListWidth, -ListTop);
+        area.gameObject.AddComponent<Image>().color = Color.clear;   // takes the finger that scrolls the list
         area.gameObject.AddComponent<RectMask2D>();
         scroll = area.gameObject.AddComponent<ScrollRect>();
         scroll.horizontal = false;
@@ -577,8 +522,9 @@ public class ClothingStoreMenu : MonoBehaviour
             row.rect = Rect("Row " + item.displayName, listContent, new Vector2(0f, 1f), new Vector2(1f, 1f));
             row.rect.pivot = new Vector2(0.5f, 1f);
             row.rect.anchoredPosition = new Vector2(0f, -i * RowHeight);
-            row.rect.sizeDelta = new Vector2(0f, RowHeight - 4f);
+            row.rect.sizeDelta = new Vector2(0f, RowHeight);
             row.background = row.rect.gameObject.AddComponent<Image>();
+            row.background.gameObject.AddComponent<UiQuadStyle>().Set(0f, Color.white, new Color(0.3f, 0.3f, 0.33f));
             var button = row.rect.gameObject.AddComponent<Button>();
             button.targetGraphic = row.background;
             button.transition = Selectable.Transition.None;
@@ -588,119 +534,76 @@ public class ClothingStoreMenu : MonoBehaviour
                 else SelectItem(index);
             });
 
-            var stripe = Rect("Selected", row.rect, new Vector2(0f, 0f), new Vector2(0f, 1f));
-            stripe.pivot = new Vector2(0f, 0.5f);
-            stripe.sizeDelta = new Vector2(6f, 0f);
-            row.stripe = stripe.gameObject.AddComponent<Image>();
-            row.stripe.color = accent;
+            var line = Rect("Line", row.rect, new Vector2(0f, 0f), new Vector2(1f, 0f));
+            line.sizeDelta = new Vector2(0f, 2f);
+            var lineImage = line.gameObject.AddComponent<Image>();
+            lineImage.color = new Color(1f, 1f, 1f, 0.28f);
+            lineImage.raycastTarget = false;
+            line.gameObject.AddComponent<UiQuadStyle>().Set(0f, Color.white, new Color(1f, 1f, 1f, 0f));
 
-            var frame = Rect("Icon Frame", row.rect, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
-            frame.pivot = new Vector2(0f, 0.5f);
-            frame.anchoredPosition = new Vector2(18f, 0f);
-            frame.sizeDelta = new Vector2(76f, 76f);
-            frame.gameObject.AddComponent<Image>().color = new Color(1f, 1f, 1f, 0.07f);
-            var icon = Rect("Icon", frame, Vector2.zero, Vector2.one);
-            icon.offsetMin = icon.offsetMax = Vector2.zero;
-            row.icon = icon.gameObject.AddComponent<Image>();
-            row.icon.sprite = item.icon;
-            row.icon.preserveAspect = true;
-            row.icon.raycastTarget = false;
-            row.icon.enabled = item.icon != null;
+            var dot = Rect("Dot", row.rect, Vector2.zero, Vector2.zero);
+            Place(dot, new Vector2(0f, 0.5f), new Vector2(16f, 0f), new Vector2(22f, 22f));
+            var dotImage = dot.gameObject.AddComponent<Image>();
+            dotImage.sprite = disc;
+            dotImage.color = Pink;
+            dotImage.raycastTarget = false;
+            row.dot = dot.gameObject;
 
-            row.name = Label("Name", row.rect, 24, TextAnchor.MiddleLeft, Color.white);
+            var picture = Rect("Icon", row.rect, Vector2.zero, Vector2.zero);
+            Place(picture, new Vector2(0f, 0.5f), new Vector2(48f, 0f), new Vector2(58f, 58f));
+            var icon = picture.gameObject.AddComponent<Image>();
+            icon.sprite = item.icon;
+            icon.preserveAspect = true;
+            icon.raycastTarget = false;
+            icon.enabled = item.icon != null;
+
+            row.name = Label("Name", row.rect, font, 28, TextAnchor.MiddleLeft, Soft);
             row.name.text = item.displayName;
-            Place(row.name.rectTransform, 112f, 0f, 330f, RowHeight - 4f, true);
-            row.price = Label("Price", row.rect, 22, TextAnchor.MiddleRight, accent);
-            row.price.fontStyle = FontStyle.Bold;
-            Place(row.price.rectTransform, PanelWidth - 186f, 0f, 160f, RowHeight - 4f, true);
+            row.name.resizeTextForBestFit = true;   // a long name gets smaller instead of running into the price
+            row.name.resizeTextMinSize = 18;
+            row.name.resizeTextMaxSize = 28;
+            row.name.verticalOverflow = VerticalWrapMode.Truncate;
+            Place(row.name.rectTransform, new Vector2(0f, 0.5f), new Vector2(118f, 0f), new Vector2(ListWidth - 118f - 160f, 40f));
+            row.price = Label("Price", row.rect, font, 26, TextAnchor.MiddleRight, Soft);
+            Place(row.price.rectTransform, new Vector2(1f, 0.5f), new Vector2(-20f, 0f), new Vector2(150f, RowHeight));
             rows.Add(row);
         }
-        UseFonts(listContent);
     }
 
-    void BuildFooter(RectTransform side)
+    void BuildFooter()
     {
-        var footer = Rect("Details", side, new Vector2(0f, 0f), new Vector2(1f, 0f));
-        footer.pivot = new Vector2(0.5f, 0f);
-        footer.sizeDelta = new Vector2(0f, 222f);
-        footer.gameObject.AddComponent<Image>().color = Block(0.96f);
+        itemDetail = Label("About", safe, font, 28, TextAnchor.MiddleLeft, Soft);
+        itemDetail.horizontalOverflow = HorizontalWrapMode.Overflow;
+        Place(itemDetail.rectTransform, new Vector2(0f, 0f), new Vector2(Margin, 40f), new Vector2(900f, 40f));
+        Shadowed(itemDetail);
 
-        itemTitle = Label("Item", footer, 28, TextAnchor.UpperLeft, Color.white);
-        itemTitle.fontStyle = FontStyle.Bold;
-        Place(itemTitle.rectTransform, 24f, -18f, PanelWidth - 48f, 36f);
-        itemDetail = Label("About", footer, 19, TextAnchor.UpperLeft, Muted);
-        Place(itemDetail.rectTransform, 24f, -58f, PanelWidth - 48f, 60f);
+        var action = MakeButton("Buy", 40, out actionText);
+        Place((RectTransform)action.transform, new Vector2(1f, 0f), new Vector2(-Margin, 36f), new Vector2(330f, 82f));
+        actionButton = (Image)action.targetGraphic;
+        action.onClick.AddListener(BuyOrWear);
 
-        var action = Rect("Buy", footer, new Vector2(0f, 0f), new Vector2(1f, 0f));
-        action.pivot = new Vector2(0.5f, 0f);
-        action.offsetMin = new Vector2(20f, 20f);
-        action.offsetMax = new Vector2(-20f, 92f);
-        actionButton = action.gameObject.AddComponent<Image>();
-        var button = action.gameObject.AddComponent<Button>();
-        button.targetGraphic = actionButton;
-        button.onClick.AddListener(BuyOrWear);
-        actionText = Label("Label", action, 28, TextAnchor.MiddleCenter, Color.black);
-        actionText.fontStyle = FontStyle.Bold;
-        Stretch(actionText.rectTransform, 0f);
-
-        var leave = Rect("Leave", root.transform, new Vector2(1f, 0f), new Vector2(1f, 0f));
-        leave.pivot = new Vector2(1f, 0f);
-        leave.anchoredPosition = new Vector2(-56f, 40f);
-        leave.sizeDelta = new Vector2(220f, 64f);
-        var leaveImage = leave.gameObject.AddComponent<Image>();
-        PanelLook(leaveImage);
-        var leaveButton = leave.gameObject.AddComponent<Button>();
-        leaveButton.targetGraphic = leaveImage;
-        leaveButton.onClick.AddListener(Close);
-        var leaveText = Label("Label", leave, 24, TextAnchor.MiddleCenter, Color.white);
-        leaveText.text = "DONE";
-        leaveText.fontStyle = FontStyle.Bold;
-        Stretch(leaveText.rectTransform, 0f);
+        toastText = Label("Toast", safe, font, 30, TextAnchor.MiddleRight, Good);
+        Place(toastText.rectTransform, new Vector2(1f, 0f), new Vector2(-Margin, 126f), new Vector2(900f, 40f));
+        Shadowed(toastText);
+        toastText.enabled = false;
     }
 
-    void BuildCash()
+    Button MakeButton(string name, int size, out Text label)
     {
-        var box = Rect("Cash", root.transform, new Vector2(1f, 1f), new Vector2(1f, 1f));
-        box.pivot = new Vector2(1f, 1f);
-        box.anchoredPosition = new Vector2(-56f, -56f);
-        box.sizeDelta = new Vector2(320f, 96f);
-        PanelLook(box.gameObject.AddComponent<Image>());
-        var label = Label("Label", box, 18, TextAnchor.UpperRight, Muted);
-        label.text = "CASH";
-        Place(label.rectTransform, 20f, -12f, 280f, 26f);
-        cashText = Label("Amount", box, 40, TextAnchor.LowerRight, Good);
-        cashText.fontStyle = FontStyle.Bold;
-        Place(cashText.rectTransform, 20f, -40f, 280f, 48f);
+        var rect = Rect(name, safe, Vector2.zero, Vector2.zero);
+        var image = rect.gameObject.AddComponent<Image>();
+        var button = rect.gameObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        button.transition = Selectable.Transition.None;
+        label = Label("Label", rect, heading, size, TextAnchor.MiddleCenter, Ink);
+        label.horizontalOverflow = HorizontalWrapMode.Overflow;
+        label.rectTransform.anchorMin = Vector2.zero;
+        label.rectTransform.anchorMax = Vector2.one;
+        label.rectTransform.sizeDelta = Vector2.zero;
+        return button;
     }
 
-    void BuildHints()
-    {
-        var bar = Rect("Hints", root.transform, new Vector2(0f, 0f), new Vector2(1f, 0f));
-        bar.pivot = new Vector2(0.5f, 0f);
-        bar.offsetMin = new Vector2(56f, 40f);
-        bar.offsetMax = new Vector2(-300f, 104f);
-        hintText = Label("Text", bar, 20, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.8f));
-        hintText.supportRichText = true;
-        Stretch(hintText.rectTransform, 0f);
-        // Phones: what to touch instead of which keys to press.
-        hintText.text = GameInput.MobileControls
-            ? Key("Tap") + " an item to select    " + Key("Tap") + " the button to buy / wear    " + Key("Drag") + " to turn    " + Key("DONE") + " to leave"
-            : Key("W S") + " Select    " + Key("A D") + " Category    " + Key("Enter") + " Buy / Wear    "
-              + Key("Q E") + " / Drag  Turn    " + Key("Scroll") + " Zoom    " + Key("Esc") + " Done";
-        var shadow = hintText.gameObject.AddComponent<Outline>();
-        shadow.effectColor = new Color(0f, 0f, 0f, 0.7f);
-    }
-
-    // The small boxes (cash, done) in the panel's own look, or the plain dark colour without it.
-    void PanelLook(Image image)
-    {
-        image.color = panelSprite != null ? Color.white : panel;
-        if (panelSprite == null) return;
-        image.sprite = panelSprite;
-        image.type = panelSprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
-    }
-
-    string Key(string key) => "<color=#" + ColorUtility.ToHtmlStringRGB(accent) + "><b>" + key + "</b></color>";
+    static void Shadowed(Text text) => text.gameObject.AddComponent<Shadow>().effectColor = new Color(0f, 0f, 0f, 0.85f);
 
     // ---------- Small helpers ----------
 
@@ -715,7 +618,7 @@ public class ClothingStoreMenu : MonoBehaviour
         return rect;
     }
 
-    Text Label(string name, Transform parent, int size, TextAnchor anchor, Color color)
+    static Text Label(string name, Transform parent, Font font, int size, TextAnchor anchor, Color color)
     {
         var text = new GameObject(name, typeof(RectTransform)).AddComponent<Text>();
         text.transform.SetParent(parent, false);
@@ -725,39 +628,41 @@ public class ClothingStoreMenu : MonoBehaviour
         text.color = color;
         text.raycastTarget = false;
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
-        // Anton / Bebas sit taller than their size: never clip a line to nothing.
+        // Bebas sits taller than their size: never clip a line to nothing.
         text.verticalOverflow = VerticalWrapMode.Overflow;
         return text;
     }
 
-    // From the top-left corner of the parent, or its middle-left when centred is set.
-    static void Place(RectTransform rect, float x, float y, float width, float height, bool centred = false)
+    // Anchored and pivoted at the same corner, edge or centre of its parent.
+    static void Place(RectTransform rect, Vector2 corner, Vector2 position, Vector2 size)
     {
-        rect.anchorMin = rect.anchorMax = centred ? new Vector2(0f, 0.5f) : new Vector2(0f, 1f);
-        rect.pivot = centred ? new Vector2(0f, 0.5f) : new Vector2(0f, 1f);
-        rect.anchoredPosition = new Vector2(x, y);
-        rect.sizeDelta = new Vector2(width, height);
+        rect.anchorMin = rect.anchorMax = rect.pivot = corner;
+        rect.anchoredPosition = position;
+        rect.sizeDelta = size;
     }
 
-    static void Stretch(RectTransform rect, float inset)
+    // Solid on the left (or at the bottom), clear on the right (or at the top).
+    static Sprite Gradient(bool upwards)
     {
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = new Vector2(inset, inset);
-        rect.offsetMax = new Vector2(-inset, -inset);
-    }
-
-    // Dark on the left, clear on the right.
-    static Sprite Gradient()
-    {
-        var tex = new Texture2D(64, 4, TextureFormat.RGBA32, false);
+        const int length = 64;
+        int width = upwards ? 1 : length, height = upwards ? length : 1;
+        var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
         tex.wrapMode = TextureWrapMode.Clamp;
-        for (int x = 0; x < 64; x++)
-        {
-            float a = 1f - Mathf.SmoothStep(0.55f, 1f, x / 63f);
-            for (int y = 0; y < 4; y++) tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-        }
+        for (int i = 0; i < length; i++)
+            tex.SetPixel(upwards ? 0 : i, upwards ? i : 0, new Color(1f, 1f, 1f, 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(upwards ? 0f : 0.35f, 1f, i / (length - 1f)))));
         tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, 64, 4), new Vector2(0.5f, 0.5f));
+        return Sprite.Create(tex, new UnityEngine.Rect(0, 0, width, height), new Vector2(0.5f, 0.5f));
+    }
+
+    static Sprite Disc()
+    {
+        const int size = 48;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(size * 0.5f - 1f - Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), Vector2.one * size * 0.5f))));
+        tex.Apply();
+        return Sprite.Create(tex, new UnityEngine.Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
     }
 }
