@@ -86,14 +86,15 @@ public class SideActivityLock : MonoBehaviour
         if (delivery == null) delivery = FindFirstObjectByType<DeliveryMission>();
         if (showroomRace == null) showroomRace = FindFirstObjectByType<ShowroomRaceMission>();
         if (betrayal == null) betrayal = FindFirstObjectByType<BetrayalMission>();
-        return IntroMission.Active
-            || packageDrop != null && packageDrop.IsRunning
+        if (IntroMission.Active || MiaRideMission.Riding || AmbulanceMission.Instance != null && AmbulanceMission.Instance.Running) return true;
+        // One of the Don's jobs waiting at its "EM" marker has not started: the city stays open until the player goes there.
+        // (Waiting is part of its run, so without this the shops stayed shut nearly all the time between two jobs.)
+        if (DonJobMeeting.WaitingAt.HasValue) return false;
+        return packageDrop != null && packageDrop.IsRunning
             || hitList != null && hitList.InProgress
             || delivery != null && delivery.InProgress
             || showroomRace != null && showroomRace.InProgress
-            || betrayal != null && betrayal.IsRunning
-            || MiaRideMission.Riding
-            || AmbulanceMission.Instance != null && AmbulanceMission.Instance.Running;
+            || betrayal != null && betrayal.IsRunning;
     }
 
     Needs MissionNeeds()

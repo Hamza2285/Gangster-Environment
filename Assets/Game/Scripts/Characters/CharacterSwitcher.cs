@@ -152,10 +152,7 @@ public class CharacterSwitcher : MonoBehaviour
 
     // No switching during a mission. (Someone else played while one is on may still go back to Jason: only he can finish it.)
     const string MissionReason = "You can't switch character during a mission";
-    static bool OnMission => SideActivityLock.Locked && PlayableCharacter.CurrentId == "jason" && !OnlyAJobWaiting;
-    // A job that waits at Don Emelio's marker has not started yet (a ride with Mia or the paramedic job may be on meanwhile).
-    static bool OnlyAJobWaiting => OpenworldCrime.Story.Missions.DonJobMeeting.WaitingAt.HasValue && !MiaRideMission.Riding
-                                   && !(AmbulanceMission.Instance != null && AmbulanceMission.Instance.Running);
+    static bool OnMission => SideActivityLock.Locked && PlayableCharacter.CurrentId == "jason";
 
     // Null when switching is fine right now; otherwise the reason, shown to the player.
     string WhyNot()
