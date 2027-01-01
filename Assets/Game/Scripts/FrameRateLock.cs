@@ -2,13 +2,14 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// Forces 60 fps everywhere (menu, loading, gameplay, interiors): V-Sync off and Application.targetFrameRate = 60, applied
+/// Forces the phone's frame rate everywhere (menu, loading, gameplay, interiors): 60, or 40 on 4 GB phones (PhoneTier).
+/// V-Sync off and Application.targetFrameRate set, applied
 /// before the first scene, after every scene load and re-asserted every frame, so no graphics profile, scene component or
 /// plugin can drop the cap to 30. The game still has to be light enough to reach 60 on the device.
 /// </summary>
 public sealed class FrameRateLock : MonoBehaviour
 {
-    public const int TargetFps = 60;
+    public static int TargetFps => OpenworldCrime.Settings.PhoneTier.TargetFps;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Install()

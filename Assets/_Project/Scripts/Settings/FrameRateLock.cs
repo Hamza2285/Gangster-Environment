@@ -4,12 +4,12 @@ using UnityEngine.SceneManagement;
 namespace OpenworldCrime.Settings
 {
     /// <summary>
-    /// Locks the game to 60 fps in every scene (menus and loading too, where no graphics profile exists). vSync is off so the
+    /// Locks the game to 60 fps (40 on 4 GB phones, see <see cref="PhoneTier"/>) in every scene (menus and loading too, where no graphics profile exists). vSync is off so the
     /// target is used; physics already steps at 60 per second, so one frame is one physics step. Put back after play in the editor.
     /// </summary>
     public static class FrameRateLock
     {
-        private const int TargetFps = 60;
+        private static int TargetFps => PhoneTier.TargetFps;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Initialize()

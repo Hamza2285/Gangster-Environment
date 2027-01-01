@@ -5,7 +5,7 @@ namespace OpenworldCrime.Settings
 {
     /// <summary>
     /// Phones only (added by <see cref="GraphicsSettingsManager"/>): watches the real frame rate during play and, when the phone
-    /// cannot hold 60 (FrameRateLock), lowers the load one step at a time: picture resolution, shadow distance, traffic, people
+    /// cannot hold its target (60, or 40 on 4 GB phones: PhoneTier), lowers the load one step at a time: picture resolution, shadow distance, traffic, people
     /// and prop distances. The step is remembered per game version, so the next start is light from the beginning.
     /// </summary>
     [DisallowMultipleComponent]
@@ -35,7 +35,6 @@ namespace OpenworldCrime.Settings
         private GraphicsSettingsManager manager;
         private UniversalRenderPipelineAsset pipeline;
         private float baseScale, baseShadows;
-        private int baseCascades;
         private float settle, windowTime;
         private int windowFrames, slowWindows;
 
@@ -55,7 +54,9 @@ namespace OpenworldCrime.Settings
                 pipeline = Instantiate(source);
                 baseScale = pipeline.renderScale;
                 baseShadows = pipeline.shadowDistance;
-                baseCascades = pipeline.shadowCascadeCount;
+                // Always one shadow cascade on a phone: Android builds leave the two-cascade shaders out (AndroidShaderStripper),
+                // so a pipeline asset set to two cascades would draw broken shadows.
+                pipeline.shadowCascadeCount = 1;
                 QualitySettings.renderPipeline = pipeline;
             }
             SetStep(Mathf.Clamp(PlayerPrefs.GetInt(StepKey, 0), 0, Steps.Length - 1));
@@ -88,7 +89,6 @@ namespace OpenworldCrime.Settings
             {
                 pipeline.renderScale = baseScale * s.Resolution;
                 pipeline.shadowDistance = baseShadows * s.Shadows;
-                pipeline.shadowCascadeCount = step >= 2 ? 1 : baseCascades;
             }
             if (step > 0) manager.ScaleLoad(s.Traffic, s.People, s.Props);
             settle = SettleSeconds;

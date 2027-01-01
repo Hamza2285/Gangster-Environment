@@ -58,6 +58,18 @@ namespace OpenworldCrime.Settings
         public IReadOnlyList<GraphicsProfile> Profiles => profiles;
 
         private bool trafficStarted;
+        private GraphicsProfile lowMemoryProfile;
+
+        /// <summary>The phone profile for this phone: the 4 GB one on phones with little memory (<see cref="PhoneTier"/>).</summary>
+        private GraphicsProfile PhoneProfile
+        {
+            get
+            {
+                if (!PhoneTier.IsLowMemory) return mobileProfile;
+                if (lowMemoryProfile == null) lowMemoryProfile = Resources.Load<GraphicsProfile>(PhoneTier.LowMemoryProfilePath);
+                return lowMemoryProfile != null ? lowMemoryProfile : mobileProfile;
+            }
+        }
 
 #if UNITY_EDITOR
         private struct LevelState
@@ -167,7 +179,7 @@ namespace OpenworldCrime.Settings
         public GraphicsProfile GetRecommendedProfile()
         {
             // Phones report shared memory as graphics memory, so the desktop memory thresholds don't apply to them.
-            if (Application.isMobilePlatform && mobileProfile != null) return mobileProfile;
+            if (Application.isMobilePlatform && mobileProfile != null) return PhoneProfile;
             int systemMemory = SystemInfo.systemMemorySize;
             int graphicsMemory = SystemInfo.graphicsMemorySize;
             for (int i = profiles.Length - 1; i >= 0; i--)
@@ -187,6 +199,7 @@ namespace OpenworldCrime.Settings
             {
                 for (int i = 0; i < profiles.Length; i++)
                     if (profiles[i] != null && (profiles[i].name == forced || profiles[i].DisplayName == forced)) return profiles[i];
+                if (forced == PhoneTier.LowMemoryProfileName) return PhoneProfile;
                 if (mobileProfile != null && (mobileProfile.name == forced || mobileProfile.DisplayName == forced)) return mobileProfile;
             }
             if (editorTestProfile != null) return editorTestProfile;
@@ -196,7 +209,7 @@ namespace OpenworldCrime.Settings
             {
                 for (int i = 0; i < profiles.Length; i++)
                     if (profiles[i] != null && profiles[i].name == saved) return profiles[i];
-                if (mobileProfile != null && mobileProfile.name == saved) return mobileProfile;
+                if (mobileProfile != null && mobileProfile.name == saved) return PhoneProfile;
             }
             return GetRecommendedProfile();
         }
@@ -206,7 +219,7 @@ namespace OpenworldCrime.Settings
             if (p == null) return;
             CurrentProfile = p;
             // The crowd was never assigned in the city scene, so phones ran the full crowd with shadows out to 60 m.
-            if (p == mobileProfile && pedestrianSpawner == null) pedestrianSpawner = FindFirstObjectByType<PedestrianSpawner>();
+            if ((p == mobileProfile || p == lowMemoryProfile) && pedestrianSpawner == null) pedestrianSpawner = FindFirstObjectByType<PedestrianSpawner>();
 
             if (p.QualityLevel < QualitySettings.names.Length && QualitySettings.GetQualityLevel() != p.QualityLevel)
                 QualitySettings.SetQualityLevel(p.QualityLevel, true);
