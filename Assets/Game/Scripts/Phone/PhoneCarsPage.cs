@@ -25,7 +25,7 @@ public class PhoneCarsPage : MonoBehaviour
         font = gameFont;
         var info = NewText(page, "Info", "Tap a car to have it brought to you", 19, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.75f));
         Stretch(info.rectTransform, -100f, 28f);
-        status = NewText(page, "Status", "", 17, FontStyle.Bold, TextAnchor.MiddleLeft, Blue);
+        status = NewText(page, "Status", "", 17, FontStyle.Normal, TextAnchor.MiddleLeft, Blue);
         Stretch(status.rectTransform, -126f, 24f);
 
         var view = new GameObject("List", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -49,7 +49,7 @@ public class PhoneCarsPage : MonoBehaviour
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.scrollSensitivity = 30f;
 
-        hint = NewText(page, "Hint", "", 17, FontStyle.Bold, TextAnchor.MiddleCenter, Pink);
+        hint = NewText(page, "Hint", "", 17, FontStyle.Normal, TextAnchor.MiddleCenter, Pink);
         var h = hint.rectTransform;
         h.anchorMin = new Vector2(0f, 0f);
         h.anchorMax = new Vector2(1f, 0f);
@@ -93,7 +93,7 @@ public class PhoneCarsPage : MonoBehaviour
         IReadOnlyList<OwnedCars.Car> owned = OwnedCars.All;
         if (owned.Count == 0)
         {
-            var none = NewText(content, "None", "No cars yet.\nBuy one at the car showroom.", 22, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
+            var none = NewText(content, "None", "No cars yet.\nBuy one at the car showroom.", 22, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
             var r = none.rectTransform;
             r.anchorMin = new Vector2(0f, 1f);
             r.anchorMax = new Vector2(1f, 1f);
@@ -131,7 +131,7 @@ public class PhoneCarsPage : MonoBehaviour
         icon.preserveAspect = true;
         icon.raycastTarget = false;
 
-        var name = NewText(rect, "Name", car.name, 20, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+        var name = NewText(rect, "Name", car.name, 20, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
         name.rectTransform.anchorMin = new Vector2(0f, 0f);
         name.rectTransform.anchorMax = new Vector2(1f, 1f);
         name.rectTransform.offsetMin = new Vector2(168f, 8f);
@@ -148,7 +148,7 @@ public class PhoneCarsPage : MonoBehaviour
         pill.pixelsPerUnitMultiplier = 2.4f;
         pill.color = Blue;
         pill.raycastTarget = false;
-        var action = NewText(pill.rectTransform, "Label", "CALL", 17, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        var action = NewText(pill.rectTransform, "Label", "CALL", 17, FontStyle.Normal, TextAnchor.MiddleCenter, Color.white);
         action.rectTransform.anchorMin = Vector2.zero;
         action.rectTransform.anchorMax = Vector2.one;
         action.rectTransform.offsetMin = action.rectTransform.offsetMax = Vector2.zero;

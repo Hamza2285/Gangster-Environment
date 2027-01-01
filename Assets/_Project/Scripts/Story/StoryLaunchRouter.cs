@@ -23,7 +23,12 @@ namespace OpenworldCrime.Story
 
         private static void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (scene.name != MenuScene) return;
+            if (scene.name == MenuScene) Route(scene);
+        }
+
+        /// <summary>Points the menu's loading screen at the prologue when that is due (again after NEW GAME cleared the story).</summary>
+        public static void Route(Scene scene)
+        {
             var config = StoryConfig.Load();
             if (config == null || !config.IsPrologueDue) return;
             string room = config.Chapters[0].roomScene;

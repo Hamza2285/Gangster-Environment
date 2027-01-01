@@ -50,7 +50,7 @@ namespace OpenworldCrime.EditorTools
             var shadow = caption.gameObject.AddComponent<Shadow>();
             shadow.effectColor = new Color(0f, 0f, 0f, 0.8f);
 
-            Button pro = NewButton("Pro", crt, pill, font, "PRO", -(ButtonSize.x + Gap) * 0.5f, out Image proImage, out Text proText);
+            Button pro = NewButton("Pro", crt, pill, font, "DRIFT", -(ButtonSize.x + Gap) * 0.5f, out Image proImage, out Text proText);
             Button simple = NewButton("Simple", crt, pill, font, "SIMPLE", (ButtonSize.x + Gap) * 0.5f, out Image simpleImage, out Text simpleText);
 
             root.AddComponent<DriveStyleSwitch>().EditorSetup(content, pro, simple, proImage, simpleImage, proText, simpleText);

@@ -137,15 +137,30 @@ public class CharacterSwitcher : MonoBehaviour
         int chosen = GameInput.CancelDown ? current : wheel.Selected;
         wheel.Close();
         if (chosen < 0 || chosen == current || characters[chosen] == null) { GamePlayer.Current.SetControl(true); return; }
+        // A mission started while the wheel was open.
+        if (!string.IsNullOrEmpty(BlockedReason) || OnMission)
+        {
+            wheel.Flash(OnMission ? MissionReason : BlockedReason);
+            GamePlayer.Current.SetControl(true);
+            return;
+        }
         StartCoroutine(SwitchTo(chosen));
     }
 
     // A mission that needs the other character where it is (e.g. Mia riding along in the intro) sets this to its reason.
     public static string BlockedReason;
 
+    // No switching during a mission. (Someone else played while one is on may still go back to Jason: only he can finish it.)
+    const string MissionReason = "You can't switch character during a mission";
+    static bool OnMission => SideActivityLock.Locked && PlayableCharacter.CurrentId == "jason" && !OnlyAJobWaiting;
+    // A job that waits at Don Emelio's marker has not started yet (a ride with Mia or the paramedic job may be on meanwhile).
+    static bool OnlyAJobWaiting => OpenworldCrime.Story.Missions.DonJobMeeting.WaitingAt.HasValue && !MiaRideMission.Riding
+                                   && !(AmbulanceMission.Instance != null && AmbulanceMission.Instance.Running);
+
     // Null when switching is fine right now; otherwise the reason, shown to the player.
     string WhyNot()
     {
+        if (OnMission) return MissionReason;
         if (!string.IsNullOrEmpty(BlockedReason)) return BlockedReason;
         if (GamePlayer.MenuOpen || ClothingStoreMenu.IsOpen) return "Close the menu to switch character";
         if (GamePlayer.InVehicle) return "Get out of the vehicle to switch character";

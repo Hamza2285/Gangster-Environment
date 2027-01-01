@@ -7,7 +7,7 @@ using UnityEngine.UI;
 using UnityStandardAssets.CrossPlatformInput;
 
 // The game's own on-screen buttons for phones, next to the combat and driving controls (Touch Controls, RCC):
-// ENTER CAR / STEAL CAR / RIDE BIKE when standing at a vehicle, TAXI and SWITCH (character) on foot, MAP and START MISSION (in an ambulance, when a mission is on offer) in a vehicle,
+// ENTER CAR / STEAL CAR / RIDE BIKE when standing at a vehicle, TAXI and the character picture (hold to switch) on foot, MAP and START MISSION (in an ambulance, when a mission is on offer) in a vehicle,
 // CLOSE while the map is open, and the taxi's GET IN / WATCH / SKIP / BACK / CAMERA when the taxi asks for them. Each button
 // presses the same action as its key through CrossPlatformInputManager (see GameInput). Only the buttons that make sense right
 // now are shown, and only in mobile mode. Styled like the Touch Controls buttons; starts by itself with the touch controls.
@@ -128,11 +128,13 @@ public class MobileGameButtons : MonoBehaviour
         actionButton = Add("ACTION", "M_Interact", new Vector2(0.5f, 0f), new Vector2(0f, 330f), 160f, new Color(0.85f, 0.45f, 0.1f, 0.8f), 22,
             () => Free() && !MapOpen() && !GamePlayer.InVehicle && FocusPrompt() != null && !GamePromptShown());
         // On foot, beside the minimap (top left; tapping the minimap opens the full map).
-        besideMinimap.Add(Add("TAXI", "M_Taxi", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20, () => Free() && !MapOpen() && !GamePlayer.InVehicle && (TaxiIdle() ? TaxiService.CanWhistle : taxi.CanWhistleAgain)));
+        var taxiButton = Add("TAXI", "M_Taxi", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20, () => Free() && !MapOpen() && !GamePlayer.InVehicle && (TaxiIdle() ? TaxiService.CanWhistle : taxi.CanWhistleAgain));
+        Draw(taxiButton, Art("Taxi"));
+        besideMinimap.Add(taxiButton);
         besideMinimap.Add(Add("HORN", "M_Horn", new Vector2(0f, 1f), new Vector2(395f, -170f), 100f, yellow, 20,
-            () => Free() && !MapOpen() && GamePlayer.InVehicle));
-        // Hold SWITCH: the character wheel opens; drag onto a character and let go to switch.
-        switchButton = Add("SWITCH", "M_Switch", new Vector2(0f, 1f), new Vector2(395f, -285f), 100f, pink, 18,
+            () => Free() && !MapOpen() && GamePlayer.InVehicle && !OpenworldCrime.UI.CarTouchLayout.HornOnBar));   // cars and bikes: on the quick bar
+        // The picture of whoever is being played. Hold it: the character wheel opens; drag onto a character and let go to switch.
+        switchButton = Add("SWITCH", "M_Switch", new Vector2(0f, 1f), new Vector2(395f, -285f), 96f, pink, 18,
             () => (Free() || WheelOpen()) && !MapOpen() && !GamePlayer.InVehicle && CanSwitch());
         switchButton.reportsPointer = true;
         besideMinimap.Add(switchButton);
@@ -152,6 +154,33 @@ public class MobileGameButtons : MonoBehaviour
         Add("BACK", "M_Cancel", new Vector2(0.5f, 0f), new Vector2(190f, 200f), 140f, dark, 22, () => TaxiStateIs(TaxiService.State.ChoosingTrip));
         Add("SKIP\nRIDE", "M_Enter", new Vector2(0.5f, 0f), new Vector2(-110f, 200f), 140f, green, 22, () => TaxiStateIs(TaxiService.State.Watching));
         Add("CAMERA", "M_Camera", new Vector2(0.5f, 0f), new Vector2(110f, 200f), 140f, dark, 20, () => TaxiStateIs(TaxiService.State.Watching));
+    }
+
+    // ------------------------------------------------------------------ the button art (Assets/Game_Play_Final.png)
+
+    static Sprite Art(string name) => Resources.Load<Sprite>("UI/HudButtons/" + name);
+
+    // The button's own picture instead of the labelled disc (which stays when the picture is missing).
+    static void Draw(TapButton button, Sprite sprite)
+    {
+        if (sprite == null) return;
+        var image = button.GetComponent<Image>();
+        image.sprite = sprite;
+        image.preserveAspect = true;
+        image.color = new Color(1f, 1f, 1f, 0.92f);
+        button.GetComponentInChildren<Text>(true).enabled = false;
+    }
+
+    PlayableCharacter pictured;
+
+    // SWITCH shows the character being played.
+    void UpdateSwitchPicture()
+    {
+        var switcher = CharacterSwitcher.Instance;
+        var who = switcher != null ? switcher.Current : null;
+        if (switchButton == null || who == null || who == pictured) return;
+        pictured = who;
+        Draw(switchButton, Art(who.id + "_on"));
     }
 
     TapButton switchButton, scopeButton, minimapHotspot, enterButton, actionButton;
@@ -209,6 +238,7 @@ public class MobileGameButtons : MonoBehaviour
         UpdateEnterButton();
         UpdateActionButton();
         UpdateOnFootControls();
+        UpdateSwitchPicture();
         // The finger on SWITCH steers the character wheel.
         CharacterWheelUI.TouchPoint = switchButton != null && switchButton.Held ? switchButton.Pointer : (Vector2?)null;
         foreach (var b in buttons)
@@ -345,6 +375,10 @@ public class MobileGameButtons : MonoBehaviour
             if (onFoot == null) return;
             onFootGroup = onFoot.GetComponent<CanvasGroup>();
             if (onFootGroup == null) onFootGroup = onFoot.gameObject.AddComponent<CanvasGroup>();
+            var jump = onFoot.Find("Jump");
+            var jumpImage = jump != null ? jump.GetComponent<Image>() : null;
+            var jumpArt = Art("Jump");
+            if (jumpImage != null && jumpArt != null) jumpImage.sprite = jumpArt;
         }
         // Sitting in the club keeps the player's control on (the club's own buttons work then): asked separately.
         if (clubSeating == null && Time.unscaledTime >= nextSeatLookup)

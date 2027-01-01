@@ -88,6 +88,9 @@ namespace OpenworldCrime.Story.Missions
                 StartCoroutine(ShowShots());
         }
 
+        /// <summary>A new game: no unlock shots left over from the last one.</summary>
+        public static void Forget() => PlayerPrefs.DeleteKey(PendingKey);
+
         // ------------------------------------------------------------------ open / shut
 
         private void Apply(bool isOpen)

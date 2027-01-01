@@ -24,6 +24,13 @@ public static class WeaponLoadout
         Changed = null;
     }
 
+    /// <summary>A new game: nothing picked yet.</summary>
+    public static void Forget()
+    {
+        ids = null;
+        PlayerPrefs.DeleteKey(Key);
+    }
+
     static string[] Ids
     {
         get

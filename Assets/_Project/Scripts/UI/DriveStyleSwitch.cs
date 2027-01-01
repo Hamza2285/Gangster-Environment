@@ -6,7 +6,7 @@ using UnityEngine.UI;
 namespace OpenworldCrime.UI
 {
     /// <summary>
-    /// PRO / SIMPLE buttons on the right of the driving controls: picks the car handling (<see cref="DrivingStyleSetting"/>), also
+    /// DRIFT / SIMPLE buttons, used only when the CarQuickBar (which has its own pair) could not be built: picks the car handling (<see cref="DrivingStyleSetting"/>), also
     /// while driving. The chosen one is lit. Shown only while the player sits in a car (not on a bike, boat or aircraft, which
     /// handle on their own). Lives on the in-vehicle touch controls, so only in mobile mode; added at run time by
     /// <see cref="OpenworldCrime.Gameplay.GameplayRuntimeAddons"/> from the Resources prefab (built by DriveStyleSwitchBuilder).
@@ -33,6 +33,7 @@ namespace OpenworldCrime.UI
 
         private void Awake()
         {
+            if (proLabel != null) proLabel.text = "DRIFT";
             if (proButton != null) proButton.onClick.AddListener(() => DrivingStyleSetting.Set(DriveStyle.Pro));
             if (simpleButton != null) simpleButton.onClick.AddListener(() => DrivingStyleSetting.Set(DriveStyle.Simple));
         }

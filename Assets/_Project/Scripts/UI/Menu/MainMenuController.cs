@@ -54,6 +54,7 @@ namespace OpenworldCrime.UI.Menu
         [SerializeField] private TermsScreen termsScreen;
 
         private RenderTexture videoTexture;
+        private ContinueOrNewGame returning;   // CONTINUE / NEW GAME, for a player who has played before
 
         /// <summary>The background video has its first frame and is fading in (the splash waits for this before revealing the menu).</summary>
         public bool VideoShowing { get; private set; }
@@ -68,6 +69,8 @@ namespace OpenworldCrime.UI.Menu
             }
             Time.timeScale = 1f;
             ClosePanels();
+            if (Story.NewGame.HasProgress && exitPanel != null && policyPanel != null)
+                returning = ContinueOrNewGame.Build(enterGameButton, exitPanel, policyPanel, ClosePanels, EnterGame);
         }
 
         private void OnEnable()
@@ -226,6 +229,7 @@ namespace OpenworldCrime.UI.Menu
             if (sharePanel != null) sharePanel.SetActive(false);
             if (settingsPanel != null) settingsPanel.SetActive(false);
             if (exitPanel != null) exitPanel.SetActive(false);
+            if (returning != null) returning.CloseQuestion();
         }
 
         private void SetMusicVolume(float value)
@@ -246,6 +250,7 @@ namespace OpenworldCrime.UI.Menu
         private void SetButtonsInteractable(bool on)
         {
             enterGameButton.interactable = on;
+            if (returning != null) returning.SetInteractable(on);
             if (policyButton != null) policyButton.interactable = on;
             if (shareButton != null) shareButton.interactable = on;
             if (settingsButton != null) settingsButton.interactable = on;

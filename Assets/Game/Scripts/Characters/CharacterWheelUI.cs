@@ -21,7 +21,7 @@ public class CharacterWheelUI : MonoBehaviour
 
     public bool IsOpen { get; private set; }
     public int Selected { get; private set; } = -1;
-    // Where the finger holding the SWITCH button is (screen pixels), or null. Set by MobileGameButtons.
+    // Where the finger holding the character picture is (screen pixels), or null. Set by MobileGameButtons.
     public static Vector2? TouchPoint;
     int openedWith;
 
@@ -215,11 +215,14 @@ public class CharacterWheelUI : MonoBehaviour
         s.backing = NewImage("Backing", s.rect, disc, Color.black);
         s.backing.rectTransform.sizeDelta = Vector2.one * SlotSize;
         s.backing.gameObject.AddComponent<Mask>().showMaskGraphic = true;
-        s.portrait = NewImage("Portrait", s.backing.rectTransform, character.portrait, Color.white);
+        // The wheel's own picture (Assets/Game_Play_Final.png, like the one beside the minimap); the phone keeps the portrait.
+        var picture = Resources.Load<Sprite>("UI/HudButtons/" + character.id + "_wheel");
+        if (picture == null) picture = character.portrait;
+        s.portrait = NewImage("Portrait", s.backing.rectTransform, picture, Color.white);
         s.portrait.preserveAspect = true;
         s.portrait.rectTransform.sizeDelta = Vector2.one * SlotSize * 1.08f;
         s.portrait.rectTransform.anchoredPosition = new Vector2(0f, -6f);
-        if (character.portrait == null) s.portrait.color = Color.clear;
+        if (picture == null) s.portrait.color = Color.clear;
         s.rim = NewImage("Rim", s.rect, ring, Color.white);
         s.rim.rectTransform.sizeDelta = Vector2.one * SlotSize;
 

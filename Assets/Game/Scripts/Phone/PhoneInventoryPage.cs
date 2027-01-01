@@ -23,7 +23,7 @@ public class PhoneInventoryPage : MonoBehaviour
         font = gameFont;
         var info = NewText(page, "Info", "Pick 3 for your weapon circle", 19, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.75f));
         Top(info.rectTransform, new Vector2(24f, -100f), new Vector2(-90f, 28f));
-        count = NewText(page, "Count", "0 / 3", 24, FontStyle.Bold, TextAnchor.MiddleRight, Pink);
+        count = NewText(page, "Count", "0 / 3", 24, FontStyle.Normal, TextAnchor.MiddleRight, Pink);
         Top(count.rectTransform, new Vector2(-24f, -100f), new Vector2(80f, 30f), true);
         var fist = NewText(page, "Fist Note", "The fist is always on the circle", 16, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.5f));
         Top(fist.rectTransform, new Vector2(24f, -126f), new Vector2(-48f, 24f));
@@ -50,7 +50,7 @@ public class PhoneInventoryPage : MonoBehaviour
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.scrollSensitivity = 30f;
 
-        hint = NewText(page, "Hint", "", 17, FontStyle.Bold, TextAnchor.MiddleCenter, Pink);
+        hint = NewText(page, "Hint", "", 17, FontStyle.Normal, TextAnchor.MiddleCenter, Pink);
         var h = hint.rectTransform;
         h.anchorMin = new Vector2(0f, 0f);
         h.anchorMax = new Vector2(1f, 0f);
@@ -90,7 +90,7 @@ public class PhoneInventoryPage : MonoBehaviour
 
         if (owned.Count == 0)
         {
-            var none = NewText(content, "None", "No weapons yet.\nBuy some at the gun shop.", 22, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
+            var none = NewText(content, "None", "No weapons yet.\nBuy some at the gun shop.", 22, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.7f));
             var r = none.rectTransform;
             r.anchorMin = new Vector2(0f, 1f);
             r.anchorMax = new Vector2(1f, 1f);
@@ -136,10 +136,10 @@ public class PhoneInventoryPage : MonoBehaviour
         icon.raycastTarget = false;
         icon.enabled = weapon.icon != null;
 
-        var name = NewText(rect, "Name", weapon.displayName, 17, FontStyle.Bold, TextAnchor.LowerCenter, Color.white);
+        var name = NewText(rect, "Name", weapon.displayName, 17, FontStyle.Normal, TextAnchor.LowerCenter, Color.white);
         name.rectTransform.anchorMin = Vector2.zero;
         name.rectTransform.anchorMax = Vector2.one;
-        name.rectTransform.offsetMin = new Vector2(8f, 12f);
+        name.rectTransform.offsetMin = new Vector2(8f, 17f);
         name.rectTransform.offsetMax = new Vector2(-8f, -8f);
 
         if (picked)
@@ -152,7 +152,7 @@ public class PhoneInventoryPage : MonoBehaviour
             badge.sprite = PhoneArt.Disk;
             badge.color = Pink;
             badge.raycastTarget = false;
-            var number = NewText(badge.rectTransform, "Number", (spot + 1).ToString(), 18, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            var number = NewText(badge.rectTransform, "Number", (spot + 1).ToString(), 18, FontStyle.Normal, TextAnchor.MiddleCenter, Color.white);
             number.rectTransform.anchorMin = Vector2.zero;
             number.rectTransform.anchorMax = Vector2.one;
             number.rectTransform.offsetMin = number.rectTransform.offsetMax = Vector2.zero;

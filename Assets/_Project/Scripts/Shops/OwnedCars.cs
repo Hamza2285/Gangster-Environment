@@ -185,6 +185,16 @@ namespace OpenworldCrime.Shops
             holder.SetActive(true);
         }
 
+        /// <summary>A new game: no cars owned.</summary>
+        public static void Forget()
+        {
+            PlayerPrefs.DeleteKey(PrefKey);
+            cars = null;
+            Current = null;
+            currentIndex = -1;
+            deliveredAt = -1000f;
+        }
+
         private static void Load()
         {
             cars = new List<Car>();

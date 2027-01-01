@@ -218,7 +218,7 @@ public static class GameInput
     public static bool MenuBackDown => KeyDown(KeyCode.Escape) || KeyDown(KeyCode.Backspace);
     public static float TurnKeys => (KeyHeld(KeyCode.E) ? 1f : 0f) - (KeyHeld(KeyCode.Q) ? 1f : 0f);
     public static bool ResetViewDown => KeyDown(KeyCode.R);
-    // Holding Alt (or the SWITCH button) opens the character wheel; letting go switches to the picked character.
+    // Holding Alt (or the character picture) opens the character wheel; letting go switches to the picked character.
     public static bool SwitchHeld => KeyHeld(KeyCode.LeftAlt) || KeyHeld(KeyCode.RightAlt) || TouchHeld("M_Switch");
     public static bool SwitchDown => KeyDown(KeyCode.LeftAlt) || KeyDown(KeyCode.RightAlt) || Touch("M_Switch");
 

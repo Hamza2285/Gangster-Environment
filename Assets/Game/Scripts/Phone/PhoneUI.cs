@@ -102,6 +102,7 @@ public class PhoneUI : MonoBehaviour
     CursorLockMode cursorWasLock;
 
     Font font;
+    Font phoneFont;   // plain and thin: the game's headline font is too heavy for small text on the phone
     Canvas canvas;
     RectTransform canvasRect, phone, screenArea;
     readonly Dictionary<Screen, RectTransform> screens = new Dictionary<Screen, RectTransform>();
@@ -134,6 +135,7 @@ public class PhoneUI : MonoBehaviour
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
         font = GameButtonStyle.Font != null ? GameButtonStyle.Font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        phoneFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         Mia = new Contact { name = "Mia", number = "305-555-0147", portrait = FindPortrait("girl"), busy = true };
         contacts.Add(Mia);
         audioSource = gameObject.AddComponent<AudioSource>();
@@ -714,8 +716,7 @@ public class PhoneUI : MonoBehaviour
     void ShowCall(Contact who, string status, bool pulsing)
     {
         SetScreen(Screen.Call);
-        callPortrait.sprite = who.portrait != null ? who.portrait : PhoneArt.Person;
-        callPortrait.preserveAspect = true;
+        SetFace(callPortrait, who.portrait);
         callName.text = who.name;
         callStatus.text = status;
         callPulse.gameObject.SetActive(pulsing);
@@ -751,6 +752,7 @@ public class PhoneUI : MonoBehaviour
         BuildPhoneButton();
 
         subtitle = Label(canvasRect, "Call Subtitle", "", 36, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        subtitle.font = font;   // on the game screen, not on the phone: the game's own font
         var sr = subtitle.rectTransform;
         sr.anchorMin = sr.anchorMax = new Vector2(0.5f, 0f);
         sr.anchoredPosition = new Vector2(-180f, 330f);
@@ -788,10 +790,10 @@ public class PhoneUI : MonoBehaviour
         bar.rectTransform.sizeDelta = new Vector2(140f, 6f);
 
         // Status bar.
-        statusClock = Label(screenArea, "Status Clock", "12:00", 22, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-        Place(statusClock.rectTransform, new Vector2(0f, 1f), new Vector2(70f, -24f), new Vector2(110f, 30f));
-        var signal = Label(screenArea, "Status Right", "LTE  100%", 18, FontStyle.Bold, TextAnchor.MiddleRight, Color.white);
-        Place(signal.rectTransform, new Vector2(1f, 1f), new Vector2(-70f, -24f), new Vector2(140f, 30f));
+        statusClock = Label(screenArea, "Status Clock", "12:00", 22, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+        Place(statusClock.rectTransform, new Vector2(0f, 1f), new Vector2(76f, -24f), new Vector2(110f, 30f));
+        var signal = Label(screenArea, "Status Right", "LTE  100%", 18, FontStyle.Normal, TextAnchor.MiddleRight, Color.white);
+        Place(signal.rectTransform, new Vector2(1f, 1f), new Vector2(-88f, -24f), new Vector2(140f, 30f));
 
         screens[Screen.Home] = BuildHome();
         screens[Screen.Contacts] = BuildContacts();
@@ -804,7 +806,7 @@ public class PhoneUI : MonoBehaviour
         // A close button on the side of the phone (touch: there is no P key).
         var close = Round(phone, "Close", new Color(0.05f, 0.05f, 0.07f, 0.95f), 28f);
         Place(close.rectTransform, new Vector2(0f, 1f), new Vector2(-34f, -40f), new Vector2(56f, 56f));
-        var x = Label(close.rectTransform, "X", "X", 28, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        var x = Label(close.rectTransform, "X", "X", 28, FontStyle.Normal, TextAnchor.MiddleCenter, Color.white);
         Fill(x.rectTransform, 0f);
         close.gameObject.AddComponent<Button>().onClick.AddListener(() => { if (!calling) Open(false); });
         CloseRect = close.rectTransform;
@@ -821,10 +823,10 @@ public class PhoneUI : MonoBehaviour
     RectTransform BuildHome()
     {
         var page = Page("Home");
-        clock = Label(page, "Clock", "12:00", 92, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        clock = Label(page, "Clock", "12:00", 92, FontStyle.Normal, TextAnchor.MiddleCenter, Color.white);
         Place(clock.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(380f, 110f));
-        Shadowed(clock);
-        bigDate = Label(page, "Place", "VICE BEACH", 22, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.8f));
+        SoftShadow(clock);
+        bigDate = Label(page, "Place", "VICE BEACH", 22, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.8f));
         Place(bigDate.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(380f, 30f));
 
         AppIcon(page, "Contacts", PhoneArt.Person, Green, new Vector2(-118f, -280f), () => SetScreen(Screen.Contacts));
@@ -847,9 +849,9 @@ public class PhoneUI : MonoBehaviour
         appTiles[name] = tile.rectTransform;
         var icon = Img(tile.rectTransform, "Glyph", glyph, Color.white);
         Fill(icon.rectTransform, 20f);
-        var label = Label(parent, name + " Label", name, 20, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        var label = Label(parent, name + " Label", name, 20, FontStyle.Normal, TextAnchor.MiddleCenter, Color.white);
         Place(label.rectTransform, new Vector2(0.5f, 1f), at + new Vector2(0f, -66f), new Vector2(120f, 28f));
-        Shadowed(label);
+        SoftShadow(label);
         var button = tile.gameObject.AddComponent<Button>();
         button.onClick.AddListener(onClick);
         Pressable(button);
@@ -867,7 +869,7 @@ public class PhoneUI : MonoBehaviour
     RectTransform BuildInventory()
     {
         var page = Header(Page("Inventory"), "Inventory");
-        page.gameObject.AddComponent<PhoneInventoryPage>().Build(page, font);
+        page.gameObject.AddComponent<PhoneInventoryPage>().Build(page, phoneFont);
         return page;
     }
 
@@ -875,7 +877,7 @@ public class PhoneUI : MonoBehaviour
     RectTransform BuildCars()
     {
         var page = Header(Page("Cars"), "Cars");
-        page.gameObject.AddComponent<PhoneCarsPage>().Build(page, font);
+        page.gameObject.AddComponent<PhoneCarsPage>().Build(page, phoneFont);
         return page;
     }
 
@@ -887,11 +889,11 @@ public class PhoneUI : MonoBehaviour
 
     RectTransform Header(RectTransform page, string title)
     {
-        var back = Label(page, "Back", "<", 44, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        var back = Label(page, "Back", "<", 44, FontStyle.Normal, TextAnchor.MiddleCenter, Color.white);
         Place(back.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -40f), new Vector2(56f, 56f));
         back.raycastTarget = true;
         back.gameObject.AddComponent<Button>().onClick.AddListener(() => SetScreen(Screen.Home));
-        var t = Label(page, "Title", title, 36, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+        var t = Label(page, "Title", title, 36, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
         Place(t.rectTransform, new Vector2(0f, 1f), new Vector2(200f, -40f), new Vector2(260f, 50f));
         var line = Img(page, "Rule", null, new Color(1f, 1f, 1f, 0.15f));
         Place(line.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -76f), new Vector2(340f, 2f));
@@ -908,10 +910,10 @@ public class PhoneUI : MonoBehaviour
             Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, y), new Vector2(350f, 100f));
             var face = Portrait(row.rectTransform, contact.portrait, 74f);
             Place(face, new Vector2(0f, 0.5f), new Vector2(52f, 0f), new Vector2(74f, 74f));
-            var name = Label(row.rectTransform, "Name", contact.name, 30, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+            var name = Label(row.rectTransform, "Name", contact.name, 30, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
             Place(name.rectTransform, new Vector2(0f, 0.5f), new Vector2(170f, 14f), new Vector2(140f, 36f));
             var number = Label(row.rectTransform, "Number", contact.number, 18, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.6f));
-            Place(number.rectTransform, new Vector2(0f, 0.5f), new Vector2(170f, -18f), new Vector2(160f, 26f));
+            Place(number.rectTransform, new Vector2(0f, 0.5f), new Vector2(181f, -18f), new Vector2(160f, 26f));
             var call = Round(row.rectTransform, "Call", Green, 30f);
             Place(call.rectTransform, new Vector2(1f, 0.5f), new Vector2(-46f, 0f), new Vector2(60f, 60f));
             var handset = Img(call.rectTransform, "Handset", PhoneArt.Handset, Color.white);
@@ -930,7 +932,7 @@ public class PhoneUI : MonoBehaviour
         var page = Header(Page("Messages"), "Messages");
         var icon = Img(page, "Empty Icon", PhoneArt.Bubble, new Color(1f, 1f, 1f, 0.18f));
         Place(icon.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(130f, 130f));
-        var text = Label(page, "Empty", "No messages", 28, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.6f));
+        var text = Label(page, "Empty", "No messages", 28, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.6f));
         Place(text.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, -60f), new Vector2(340f, 40f));
         return page;
     }
@@ -960,7 +962,7 @@ public class PhoneUI : MonoBehaviour
         var face = Portrait(page, null, 190f);
         Place(face, new Vector2(0.5f, 1f), new Vector2(0f, -200f), new Vector2(190f, 190f));
         callPortrait = face.GetChild(0).GetComponent<Image>();
-        callName = Label(page, "Name", "", 44, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        callName = Label(page, "Name", "", 44, FontStyle.Normal, TextAnchor.MiddleCenter, Color.white);
         Place(callName.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -340f), new Vector2(360f, 56f));
         callStatus = Label(page, "Status", "", 26, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(1f, 1f, 1f, 0.75f));
         Place(callStatus.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -385f), new Vector2(360f, 36f));
@@ -1036,9 +1038,9 @@ public class PhoneUI : MonoBehaviour
     {
         var row = Round(page, title, new Color(0f, 0f, 0f, 0.35f), 18f);
         Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, y), new Vector2(350f, 84f));
-        var label = Label(row.rectTransform, "Label", title, 24, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+        var label = Label(row.rectTransform, "Label", title, 24, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
         Place(label.rectTransform, new Vector2(0f, 0.5f), new Vector2(80f, 0f), new Vector2(140f, 34f));
-        var value = Label(row.rectTransform, "Value", "-", 22, FontStyle.Bold, TextAnchor.MiddleCenter, Pink);
+        var value = Label(row.rectTransform, "Value", "-", 22, FontStyle.Normal, TextAnchor.MiddleCenter, Pink);
         Place(value.rectTransform, new Vector2(1f, 0.5f), new Vector2(-95f, 0f), new Vector2(120f, 34f));
         ArrowButton(row.rectTransform, "<", new Vector2(-170f, 0f), previous);
         ArrowButton(row.rectTransform, ">", new Vector2(-22f, 0f), next);
@@ -1050,7 +1052,7 @@ public class PhoneUI : MonoBehaviour
     {
         var b = Round(parent, glyph == "<" ? "Previous" : "Next", new Color(1f, 1f, 1f, 0.12f), 20f);
         Place(b.rectTransform, new Vector2(1f, 0.5f), at, new Vector2(40f, 40f));
-        var t = Label(b.rectTransform, "Glyph", glyph, 28, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+        var t = Label(b.rectTransform, "Glyph", glyph, 28, FontStyle.Normal, TextAnchor.MiddleCenter, Color.white);
         Fill(t.rectTransform, 0f);
         var button = b.gameObject.AddComponent<Button>();
         button.onClick.AddListener(onClick);
@@ -1061,7 +1063,7 @@ public class PhoneUI : MonoBehaviour
     {
         var row = Round(page, title, new Color(0f, 0f, 0f, 0.35f), 18f);
         Place(row.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, y), new Vector2(350f, 84f));
-        var label = Label(row.rectTransform, "Label", title, 24, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+        var label = Label(row.rectTransform, "Label", title, 24, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
         Place(label.rectTransform, new Vector2(0f, 0.5f), new Vector2(80f, 0f), new Vector2(140f, 34f));
 
         var root = Rect(row.rectTransform, "Slider", new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-96f, 0f), new Vector2(170f, 30f));
@@ -1126,13 +1128,13 @@ public class PhoneUI : MonoBehaviour
         var handset = Img(badge.rectTransform, "Handset", PhoneArt.Handset, Color.white);
         Fill(handset.rectTransform, 8f);
 
-        var name = Label(incoming, "Name", "", 32, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+        var name = Label(incoming, "Name", "", 32, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
         name.name = "Name";
         Place(name.rectTransform, new Vector2(0f, 0.5f), new Vector2(240f, 26f), new Vector2(220f, 38f));
         var what = Label(incoming, "What", "Incoming call...", 20, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 1f, 1f, 0.75f));
         Place(what.rectTransform, new Vector2(0f, 0.5f), new Vector2(240f, -4f), new Vector2(220f, 28f));
-        incomingHint = Label(incoming, "Hint", "", 20, FontStyle.Bold, TextAnchor.MiddleLeft, Green);
-        Place(incomingHint.rectTransform, new Vector2(0f, 0.5f), new Vector2(240f, -34f), new Vector2(240f, 28f));
+        incomingHint = Label(incoming, "Hint", "", 20, FontStyle.Normal, TextAnchor.MiddleLeft, Green);
+        Place(incomingHint.rectTransform, new Vector2(0f, 0.5f), new Vector2(250f, -34f), new Vector2(240f, 28f));
 
         var button = incoming.gameObject.AddComponent<Button>();
         button.targetGraphic = back;
@@ -1143,8 +1145,7 @@ public class PhoneUI : MonoBehaviour
     void SetIncoming(Contact from)
     {
         var portrait = incoming.Find("Caller").GetChild(0).GetComponent<Image>();
-        portrait.sprite = from.portrait != null ? from.portrait : PhoneArt.Person;
-        portrait.preserveAspect = true;
+        SetFace(portrait, from.portrait);
         incoming.Find("Name").GetComponent<Text>().text = from.name;
         incomingHint.text = GameInput.MobileControls ? "TAP TO ANSWER" : "PRESS ENTER TO ANSWER";
     }
@@ -1273,6 +1274,14 @@ public class PhoneUI : MonoBehaviour
     }
 
     // A picture in a circle.
+    // A picture fills its round frame; the plain person icon sits inside it.
+    static void SetFace(Image picture, Sprite face)
+    {
+        picture.sprite = face != null ? face : PhoneArt.Person;
+        picture.preserveAspect = true;
+        Fill(picture.rectTransform, face != null ? 0f : ((RectTransform)picture.transform.parent).sizeDelta.x * 0.18f);
+    }
+
     static RectTransform Portrait(RectTransform parent, Sprite sprite, float size)
     {
         var frame = Img(parent, "Portrait", PhoneArt.Disk, new Color(0.2f, 0.2f, 0.24f, 1f));
@@ -1290,7 +1299,7 @@ public class PhoneUI : MonoBehaviour
         var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
         rect.SetParent(parent, false);
         var label = rect.gameObject.AddComponent<Text>();
-        label.font = font;
+        label.font = phoneFont;
         label.text = text;
         label.fontSize = size;
         label.fontStyle = style;
@@ -1300,6 +1309,13 @@ public class PhoneUI : MonoBehaviour
         label.horizontalOverflow = HorizontalWrapMode.Overflow;
         label.verticalOverflow = VerticalWrapMode.Overflow;
         return label;
+    }
+
+    static void SoftShadow(Text text)
+    {
+        var shadow = text.gameObject.AddComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.45f);
+        shadow.effectDistance = new Vector2(1f, -1.5f);
     }
 
     static void Shadowed(Text text)

@@ -6,12 +6,11 @@ using UnityEngine.UI;
 namespace OpenworldCrime.UI
 {
     /// <summary>
-    /// Where the touch buttons sit while driving a car or bike. Gas and brake stay on the right; the handbrake, horn and exit are
-    /// in a row above the steering arrows on the left; along the bottom middle are the headlights button, the handling choice
-    /// (PRO / SIMPLE) and the camera button. RCC's lights menu with the hazard and indicator buttons is replaced by the one
-    /// headlights button (lit while they are on), and its camera button switches <see cref="VehicleCameraViews"/>.
-    /// The buttons come from three canvases with different scaling, so they are placed in screen pixels, each frame after
-    /// MobileGameButtons has placed the horn. The moment he starts getting out, the driving buttons go and the on-foot ones are
+    /// Where the touch buttons sit while driving a car or bike. Gas and brake stay on the right; the handbrake and exit are
+    /// in a row above the steering arrows on the left; in the bottom middle is the <see cref="CarQuickBar"/>
+    /// with the handling choice, headlights, horn and camera, which takes the place of <see cref="DriveStyleSwitch"/>, of RCC's
+    /// lights menu and camera button and of the HORN of MobileGameButtons.
+    /// The buttons come from three canvases with different scaling, so they are placed in screen pixels, each frame. The moment he starts getting out, the driving buttons go and the on-foot ones are
     /// there (the shared layout waited until the getting out animation was over). In a boat or aircraft, and on foot, they go back to where they were.
     /// Starts by itself; nothing in the scene, RCC or the other canvases is changed.
     /// </summary>
@@ -19,19 +18,11 @@ namespace OpenworldCrime.UI
     [DefaultExecutionOrder(500)]
     public class CarTouchLayout : MonoBehaviour
     {
-        // All in units of a 1080 high screen, from the bottom left (x) or the bottom middle (Bottom* x).
+        // All in units of a 1080 high screen, from the bottom left.
         private const float RowY = 400f;
-        private const float HandbrakeX = 125f, HornX = 290f, ExitX = 455f, NosX = 640f, NosY = 175f;
+        private const float HandbrakeX = 125f, ExitX = 290f, NosX = 640f, NosY = 240f;
         private const float RowButtonSize = 135f;
-        private const float BottomY = 72f;
-        private const float BottomIconY = 55f; // level with the PRO / SIMPLE buttons, which sit under their caption
-        private const float BottomButtonSize = 96f;
-        private const float HandlingWidth = 330f;
-        private const float BottomGap = 26f;
         private const float ScanSeconds = 1f;
-
-        private static readonly Color LightsOnColour = new Color(0.55f, 1f, 0.25f, 1f);
-        private static readonly Color LightsOffColour = new Color(1f, 1f, 1f, 0.55f);
 
         // A button and where its own canvas had it.
         private sealed class Moved
@@ -64,22 +55,26 @@ namespace OpenworldCrime.UI
         }
 
         private Transform rcc;
-        private Moved handbrake, nos, exit, horn, handling, cameraButton, lights;
-        private GameObject handlingContent;
-        private GameObject lightsMenu, lightsToggle;
-        private Image lightsIcon;
+        private Moved handbrake, nos, exit;
+        private CarQuickBar bar;
+        private GameObject handling;
+        private GameObject lightsMenu, lightsToggle, cameraButton;
         private PlayerVehicleInteraction driver;
         private float nextScan;
         private bool placed;
         private GameObject onFoot;
-        private bool hornHidden;
+        private static CarTouchLayout instance;
+
+        /// <summary>In a car or bike (also while getting out of it): the horn is on the quick bar.</summary>
+        public static bool HornOnBar => instance != null && instance.bar != null
+                                        && (instance.placed || instance.driver != null && instance.driver.CurrentVehicle is RCCVehicleAdapter);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
             var host = new GameObject("Car Touch Layout");
             DontDestroyOnLoad(host);
-            host.AddComponent<CarTouchLayout>();
+            instance = host.AddComponent<CarTouchLayout>();
         }
 
         private void LateUpdate()
@@ -103,12 +98,10 @@ namespace OpenworldCrime.UI
             Place();
             if (lightsMenu != null && lightsMenu.activeSelf) lightsMenu.SetActive(false);
             if (lightsToggle != null && lightsToggle.activeSelf) lightsToggle.SetActive(false);
+            if (cameraButton != null && bar != null && cameraButton.activeSelf) cameraButton.SetActive(false);
+            if (handling != null && bar != null && handling.activeSelf) handling.SetActive(false);
             RCC_CarControllerV3 controller = ActiveCar();
-            if (lightsIcon != null && controller != null)
-            {
-                Color colour = controller.lowBeamHeadLightsOn ? LightsOnColour : LightsOffColour;
-                if (lightsIcon.color != colour) lightsIcon.color = colour;
-            }
+            if (bar != null && controller != null) bar.ShowLights(controller.lowBeamHeadLightsOn);
         }
 
         private RCCVehicleAdapter CurrentCar()
@@ -129,14 +122,6 @@ namespace OpenworldCrime.UI
         // then finds its layout as it wants it; when the exit is called off it shows the driving buttons again by itself.
         private void ShowOnFootWhileLeaving(bool leaving)
         {
-            if (Has(horn) && (leaving || hornHidden))
-            {
-                CanvasGroup group = horn.rect.GetComponent<CanvasGroup>();
-                if (group == null) group = horn.rect.gameObject.AddComponent<CanvasGroup>();
-                group.alpha = leaving ? 0f : 1f;
-                group.blocksRaycasts = group.interactable = !leaving;
-                hornHidden = leaving;
-            }
             if (!leaving) return;
             if (rcc != null && rcc.gameObject.activeSelf) rcc.gameObject.SetActive(false);
             if (onFoot == null) return;
@@ -153,7 +138,7 @@ namespace OpenworldCrime.UI
 
         private static bool Has(Moved button) => button != null && button.rect != null;
 
-        private bool Complete() => rcc != null && Has(handbrake) && Has(nos) && Has(exit) && Has(horn) && Has(handling) && Has(cameraButton) && Has(lights);
+        private bool Complete() => rcc != null && Has(handbrake) && Has(nos) && Has(exit) && handling != null && bar != null;
 
         private void Find()
         {
@@ -162,7 +147,7 @@ namespace OpenworldCrime.UI
                 var buttons = FindFirstObjectByType<RCC_MobileButtons>(FindObjectsInactive.Include);
                 if (buttons == null) return;
                 rcc = buttons.transform;
-                handbrake = nos = cameraButton = lights = null;
+                handbrake = nos = null;
             }
             if (!Has(handbrake)) handbrake = Grab(rcc.Find("Controller Buttons/Handbrake"));
             if (!Has(nos)) nos = Grab(rcc.Find("Controller Buttons/NOS"));
@@ -172,13 +157,7 @@ namespace OpenworldCrime.UI
                 Transform menu = gauges.Find("Light Buttons"), toggle = gauges.Find("Lights Toggle"), view = gauges.Find("Change Camera Button");
                 lightsMenu = menu != null ? menu.gameObject : null;
                 lightsToggle = toggle != null ? toggle.gameObject : null;
-                if (!Has(cameraButton) && view != null)
-                {
-                    cameraButton = Grab(view);
-                    var button = view.GetComponent<Button>();
-                    if (button != null) button.onClick.AddListener(VehicleCameraViews.Switch);
-                }
-                if (!Has(lights) && toggle != null) lights = Grab(BuildLightsButton(gauges, toggle));
+                cameraButton = view != null ? view.gameObject : null;
             }
             if (!Has(exit))
                 foreach (Canvas canvas in FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -189,47 +168,15 @@ namespace OpenworldCrime.UI
                         onFoot = walking != null ? walking.gameObject : null;
                         break;
                     }
-            if (!Has(handling))
+            if (handling == null)
             {
                 var style = FindFirstObjectByType<DriveStyleSwitch>(FindObjectsInactive.Include);
-                if (style != null)
-                {
-                    handling = Grab(style.transform);
-                    Transform content = style.transform.Find("Content");
-                    handlingContent = content != null ? content.gameObject : null;
-                }
+                handling = style != null ? style.gameObject : null;
             }
-            if (!Has(horn))
-                foreach (MobileGameButtons.TapButton button in FindObjectsByType<MobileGameButtons.TapButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                    if (button.name == "HORN") { horn = Grab(button.transform); break; }
+            if (bar == null) bar = CarQuickBar.Build(rcc);
         }
 
         private static Moved Grab(Transform target) => target is RectTransform rect ? new Moved(rect) : null;
-
-        // Headlights on / off in one tap, with RCC's own headlights icon.
-        private Transform BuildLightsButton(Transform parent, Transform toggle)
-        {
-            var go = new GameObject("Headlights Button", typeof(RectTransform), typeof(Image), typeof(Button));
-            var rect = (RectTransform)go.transform;
-            rect.SetParent(parent, false);
-            rect.sizeDelta = ((RectTransform)toggle).sizeDelta;
-            lightsIcon = go.GetComponent<Image>();
-            var icon = toggle.GetComponent<Image>();
-            if (icon != null) lightsIcon.sprite = icon.sprite;
-            lightsIcon.preserveAspect = true;
-            var button = go.GetComponent<Button>();
-            button.transition = Selectable.Transition.None;
-            button.onClick.AddListener(ToggleHeadlights);
-            return rect;
-        }
-
-        private static void ToggleHeadlights()
-        {
-            RCC_CarControllerV3 car = ActiveCar();
-            if (car == null) return;
-            car.lowBeamHeadLightsOn = !car.lowBeamHeadLightsOn;
-            car.highBeamHeadLightsOn = false;
-        }
 
         // ------------------------------------------------------------------ placing
 
@@ -243,16 +190,10 @@ namespace OpenworldCrime.UI
 
             // The handbrake's and NOS's pictures are children of a larger touch area: scaled by the picture's width.
             if (Has(handbrake)) handbrake.Place(Row(HandbrakeX), size, PictureWidth(handbrake.rect));
-            if (Has(horn)) horn.Place(Row(HornX), size, horn.rect.rect.width);
             if (Has(exit)) exit.Place(Row(ExitX), size, exit.rect.rect.width);
             if (Has(nos)) nos.Place(new Vector2(left + NosX * unit, NosY * unit), size, PictureWidth(nos.rect));
 
-            float middle = Screen.width * 0.5f;
-            bool choice = Has(handling) && handlingContent != null && handlingContent.activeInHierarchy;
-            float side = ((choice ? HandlingWidth * 0.5f : 0f) + BottomGap + BottomButtonSize * 0.5f) * unit;
-            if (Has(handling)) handling.Place(new Vector2(middle, BottomY * unit), HandlingWidth * unit, handling.rect.rect.width);
-            if (Has(lights)) lights.Place(new Vector2(middle - side, BottomIconY * unit), BottomButtonSize * unit, lights.rect.rect.width);
-            if (Has(cameraButton)) cameraButton.Place(new Vector2(middle + side, BottomIconY * unit), BottomButtonSize * unit, cameraButton.rect.rect.width);
+            if (bar != null) bar.Place(Screen.width * 0.5f, unit);
         }
 
         private static float PictureWidth(RectTransform button)
@@ -263,7 +204,7 @@ namespace OpenworldCrime.UI
         private void Restore()
         {
             placed = false;
-            foreach (Moved button in new[] { handbrake, nos, exit, handling, cameraButton, horn }) button?.Restore();
+            foreach (Moved button in new[] { handbrake, nos, exit }) button?.Restore();
         }
     }
 }

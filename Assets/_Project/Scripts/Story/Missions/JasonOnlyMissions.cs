@@ -38,9 +38,9 @@ namespace OpenworldCrime.Story.Missions
             if (there && Time.unscaledTime < nextMessage) return;
             there = true;
             nextMessage = Time.unscaledTime + Repeat;
-            string how = GameInput.MobileControls ? "tap the switch button" : "hold Alt";
+            string how = GameInput.MobileControls ? "hold the character picture" : "hold Alt";
             if (GameMapUI.Instance != null)
-                GameMapUI.Instance.ShowMessage("Only Jason can do this mission - " + how + " and switch to Jason", 4f, "MISSION");
+                GameMapUI.Instance.ShowMessage("Missions can only be played with Jason - " + how + " to switch to him", 4f, "MISSION");
         }
 
         // Someone other than Jason is played and stands (or drives) where a mission wants Jason.
